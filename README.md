@@ -73,7 +73,7 @@ in a container or a virtual machine.
 
 | Binary | Runs on x86-64 Linux through | |
 |---|---|---|
-| Windows x86-64, i386 | Wine | x86-64 tested with Wine 11.22 |
+| Windows x86-64, i386 | Wine | x86-64 tested with Wine 11.22 and with Ubuntu's Wine 10.0 |
 | macOS x86-64 | Darling | tested with the nightly of 2026-12-21 |
 | macOS arm64 | not yet | that nightly rejects it |
 | Windows arm64 | not possible with Wine | |

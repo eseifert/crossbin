@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: Format, lints, tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  oldest-rust:
+    name: Oldest supported Rust
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same version as `rust-version` in Cargo.toml.
+      - run: rustup toolchain install 1.89 --profile minimal
+      - run: cargo +1.89 check --locked --all-targets
+
+  # Crossbin runs its own tests as a Windows program.
+  wine:
+    name: Windows programs with Wine
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: crossbin run --timeout 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Wine and MinGW
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends wine gcc-mingw-w64-x86-64
+      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Crossbin
+        run: |
+          cargo install --locked --path crates/crossbin
+          hook=~/.cargo/bin/go_windows_amd64_exec
+          printf '#!/bin/sh\nexec env -u GOOS -u GOARCH -u CGO_ENABLED crossbin run "$@"\n' > "$hook"
+          chmod +x "$hook"
+      - name: Build and run Windows programs with Cargo and Go
+        run: |
+          crossbin doctor | tee doctor.txt
+          test "$(grep -c 'builds and runs Windows programs' doctor.txt)" = 2
+      - run: cargo test --locked --package crossbin-check --target x86_64-pc-windows-gnu
+      - name: No process is left behind
+        run: |
+          crossbin stop
+          sleep 2
+          ! pgrep --list-full wineserver
+
+  # The same tests again, to notice when Wine and Windows disagree.
+  windows:
+    name: Windows itself
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test --locked --package crossbin-check

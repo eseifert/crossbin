@@ -150,7 +150,8 @@ fn does_not_wait_for_servers_that_setup_leaves_behind() {
 fn keeps_the_programs_output_from_the_servers() {
     let setup = Setup::new(
         r#"first="$(dirname "$0")/first"
-        [ -e "$first" ] || readlink /proc/$$/fd/1 > "$first""#,
+        output=$(readlink /proc/$$/fd/1)
+        [ -e "$first" ] || echo "$output" > "$first""#,
         "",
     );
     let program = setup.write("a.exe", &windows_program(0x8664));

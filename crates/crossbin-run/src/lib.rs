@@ -63,7 +63,7 @@ impl fmt::Display for Error {
                 path.display()
             ),
             Self::Missing(name) => {
-                write!(f, "{name} is needed to run this binary but was not found")
+                write!(f, "{name} is needed for this but was not found")
             }
             Self::Unsupported(why) => f.write_str(why),
             Self::Setup(name, output) => {

@@ -78,9 +78,21 @@ fn start(wine: &Path, prefix: &Path) -> Result<(), Error> {
 }
 
 fn server(wine: &Path) -> Option<PathBuf> {
-    Some(wine.with_file_name("wineserver"))
-        .filter(|path| path.exists())
-        .or_else(|| find("wineserver"))
+    // Wine itself uses this variable, too.
+    let chosen = env::var_os("WINESERVER").map(PathBuf::from);
+    let beside = wine.with_file_name("wineserver");
+    // Debian and Ubuntu keep it out of `PATH`, in a place that has changed.
+    let debian = [
+        "/usr/lib/wine/wineserver64".into(),
+        "/usr/lib/wine/wineserver".into(),
+        format!("/usr/lib/{}-linux-gnu/wine/wineserver", env::consts::ARCH),
+    ];
+    chosen
+        .into_iter()
+        .chain([beside])
+        .chain(find("wineserver"))
+        .chain(debian.map(PathBuf::from))
+        .find(|path| path.is_file())
 }
 
 fn base(wine: &Path, prefix: &Path) -> Command {

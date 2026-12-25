@@ -17,6 +17,23 @@ $ crossbin run --timeout 60 tests.exe --verbose
 
 **Status: early.** The command line and the JSON output may still change.
 
+## `crossbin doctor`
+
+Start here. It shows what this machine still lacks and how to get it:
+
+```console
+$ crossbin doctor
+ok       Wine: wine-11.22 (Staging) at /usr/bin/wine
+missing  Cargo: no standard library for Windows
+           rustup target add x86_64-pc-windows-gnu
+ok       Go: builds and runs Windows programs
+```
+
+To find out, it builds and runs a small Windows program with Cargo and with Go,
+if they are installed. It does not change any settings, but the first run sets up
+Wine, and Go keeps what it has compiled in its cache. For macOS it only looks for
+Darling. It exits with 1 if there is neither Wine nor Darling.
+
 ## `crossbin check`
 
 Reads binaries without running them, so it works for every architecture and

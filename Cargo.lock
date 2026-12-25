@@ -118,6 +118,7 @@ dependencies = [
  "crossbin-check",
  "crossbin-run",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

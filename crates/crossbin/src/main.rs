@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod doctor;
+
 use std::{
     ffi::OsString,
     fs, io,
@@ -53,8 +55,11 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
-    /// Show which emulators are available.
-    Backends,
+    /// Show what is missing to build and test for Windows and macOS here.
+    ///
+    /// Builds and runs a small program with Cargo and Go if they are installed.
+    /// Exits with 1 if there is neither Wine nor Darling.
+    Doctor,
     /// Stop emulator processes left over from earlier runs.
     Stop,
 }
@@ -98,15 +103,7 @@ fn main() -> ExitCode {
                 ExitCode::from(NOT_STARTED)
             }
         },
-        Command::Backends => {
-            for (name, state) in Runner::from_env().describe() {
-                match state {
-                    Ok(description) => println!("{name}: {description}"),
-                    Err(e) => println!("{name}: unavailable ({e})"),
-                }
-            }
-            ExitCode::SUCCESS
-        }
+        Command::Doctor => doctor::run(),
         Command::Stop => match Runner::from_env().stop() {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

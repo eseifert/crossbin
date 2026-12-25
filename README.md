@@ -177,6 +177,21 @@ cargo test
 `tools/win-api-versions`. It is derived from Microsoft's `windows-bindgen`
 crate (MIT OR Apache-2.0).
 
+## Releasing
+
+1. Set the new version in `Cargo.toml` (it is there three times), run
+   `cargo check`, and give the version a date in `CHANGELOG.md`.
+2. Push that to `main`.
+3. Push a signed tag:
+
+   ```sh
+   git tag -s v0.2.0 -m "Crossbin 0.2.0" && git push origin v0.2.0
+   ```
+
+GitHub does the rest: it checks the signature against
+`.github/allowed_signers`, runs all tests, publishes the packages on crates.io,
+installs the result, and creates the release with the changelog's text.
+
 ## Licence
 
 Crossbin is under the [Mozilla Public License 2.0](LICENSE). You can use it for

@@ -1,0 +1,131 @@
+# Pushing a signed tag such as v0.1.0 releases that version, see "Releasing" in
+# README.md. Nothing is published unless the tag and all tests are good. After a
+# failure, "Re-run failed jobs" continues where it stopped.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # unlike the default, notices failures inside pipes
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  tag:
+    name: Signature, version, changelog
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag is signed by a maintainer
+        run: |
+          # The checkout may hold only the commit, not the tag with its signature.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git config gpg.ssh.allowedSignersFile .github/allowed_signers
+          name=$(git verify-tag --format='%(tag)' "$TAG")
+          test "$name" = "$TAG"
+          test "$(git rev-parse "$TAG^{commit}")" = "$GITHUB_SHA"
+      - name: The commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - run: rustup toolchain install stable --profile minimal
+      - name: The packages have the tag's version
+        run: |
+          versions=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.publish != []) | .version' | sort -u)
+          echo "$versions"
+          test "$versions" = "${TAG#v}"
+      - name: The changelog describes the version
+        run: |
+          awk -v version="${TAG#v}" '
+            $1 == "##" && $2 == version && $3 ~ /^\([0-9]+-[0-9]+-[0-9]+\)$/ { found = 1 }
+            END { exit !found }' CHANGELOG.md
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish on crates.io
+    needs: [tag, tests]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # prove to crates.io which workflow this is
+    env:
+      # crates.io only trusts a workflow for packages that already exist. The
+      # first release needs a token; without one, the workflow logs in itself.
+      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+        if: env.HAS_TOKEN == 'false'
+      - name: Publish what is not published yet
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          names=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.publish != []) | .name')
+          packages=()
+          for name in $names; do
+            if cargo info --quiet --registry crates-io "$name@${TAG#v}" > /dev/null 2>&1; then
+              echo "$name ${TAG#v} is already published"
+            else
+              packages+=(--package "$name")
+            fi
+          done
+          # The tests have built the packages. Building them here again would run
+          # other people's build scripts next to the token.
+          if [ "${#packages[@]}" -gt 0 ]; then
+            cargo publish --locked --no-verify "${packages[@]}"
+          fi
+
+  install:
+    name: Install from crates.io
+    needs: publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo install --locked "crossbin@${TAG#v}"
+      - run: test "$(crossbin --version)" = "crossbin ${TAG#v}"
+
+  release:
+    name: Release on GitHub
+    needs: install
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create the release with the changelog's text
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v version="${TAG#v}" '
+            $1 == "##" { wanted = $2 == version; next }
+            wanted' CHANGELOG.md > notes.md
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --title "Crossbin ${TAG#v}" --notes-file notes.md

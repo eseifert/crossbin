@@ -1,6 +1,6 @@
 [package]
 name = "win-api-versions"
-description = "Regenerates farside-check's table of minimum Windows versions per API"
+description = "Regenerates crossbin-check's table of minimum Windows versions per API"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

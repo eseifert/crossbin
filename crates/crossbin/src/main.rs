@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 use std::{
     ffi::OsString,
     fs, io,
@@ -7,8 +11,8 @@ use std::{
 };
 
 use clap::{Parser, Subcommand, ValueEnum};
-use farside_check::{Error, Options, Report, Severity, Version, check};
-use farside_run::{Outcome, Runner};
+use crossbin_check::{Error, Options, Report, Severity, Version, check};
+use crossbin_run::{Outcome, Runner};
 
 /// Check and run Windows and macOS binaries on Linux.
 #[derive(Parser)]
@@ -86,11 +90,11 @@ fn main() -> ExitCode {
             Ok(Outcome::Exited(code)) => ExitCode::from(code as u8),
             Ok(Outcome::Signaled(signal)) => ExitCode::from(128 + signal as u8),
             Ok(Outcome::TimedOut) => {
-                eprintln!("farside: {} timed out", program.display());
+                eprintln!("crossbin: {} timed out", program.display());
                 ExitCode::from(TIMED_OUT)
             }
             Err(e) => {
-                eprintln!("farside: {e}");
+                eprintln!("crossbin: {e}");
                 ExitCode::from(NOT_STARTED)
             }
         },
@@ -106,7 +110,7 @@ fn main() -> ExitCode {
         Command::Stop => match Runner::from_env().stop() {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("farside: {e}");
+                eprintln!("crossbin: {e}");
                 ExitCode::FAILURE
             }
         },
@@ -120,7 +124,7 @@ fn check_all(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode {
         let mut files = Vec::new();
         let named = !path.is_dir();
         if let Err(e) = collect(path, &mut files) {
-            eprintln!("farside: {}: {e}", path.display());
+            eprintln!("crossbin: {}: {e}", path.display());
             failed = true;
         }
         let before = reports.len();
@@ -130,13 +134,13 @@ fn check_all(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode {
                 // Directories contain all sorts of files, but a file asked for by name must be checked.
                 Err(Error::Unsupported) if !named => {}
                 Err(e) => {
-                    eprintln!("farside: {}: {e}", file.display());
+                    eprintln!("crossbin: {}: {e}", file.display());
                     failed = true;
                 }
             }
         }
         if !named && reports.len() == before {
-            eprintln!("farside: {}: contains no binaries", path.display());
+            eprintln!("crossbin: {}: contains no binaries", path.display());
             failed = true;
         }
     }
@@ -145,7 +149,7 @@ fn check_all(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode {
         Output::Json => match serde_json::to_string_pretty(&reports) {
             Ok(json) => println!("{json}"),
             Err(e) => {
-                eprintln!("farside: {e}");
+                eprintln!("crossbin: {e}");
                 failed = true;
             }
         },

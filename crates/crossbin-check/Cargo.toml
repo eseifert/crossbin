@@ -1,0 +1,18 @@
+[package]
+name = "crossbin-check"
+description = "Finds load-time problems in Windows and macOS binaries without running them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The Windows API data is under the MIT licence, see data/LICENSE-MICROSOFT.
+license = "MPL-2.0 AND MIT"
+
+[dependencies]
+object.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Reads `Windows.Win32.winmd` and prints, for every exported Win32 function,
 //! the DLL it lives in and the first Windows version documented to support it.
 //!

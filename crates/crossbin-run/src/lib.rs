@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Runs Windows and macOS binaries on Linux through Wine and Darling.
 //!
 //! Both get an environment of their own under [`Runner::state`], so test runs
@@ -19,7 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use farside_check::{Format, Identity, identify};
+use crossbin_check::{Format, Identity, identify};
 
 /// Where to find the emulators and where to keep their files.
 #[derive(Debug, Clone)]
@@ -77,7 +81,7 @@ fn at(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
 }
 
 impl Runner {
-    /// Looks for emulators in `PATH`. State goes to `$FARSIDE_HOME`, or else
+    /// Looks for emulators in `PATH`. State goes to `$CROSSBIN_HOME`, or else
     /// into the user's cache directory.
     pub fn from_env() -> Self {
         let absolute = |name| {
@@ -85,10 +89,10 @@ impl Runner {
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute())
         };
-        let state = absolute("FARSIDE_HOME")
-            .or_else(|| absolute("XDG_CACHE_HOME").map(|dir| dir.join("farside")))
-            .or_else(|| absolute("HOME").map(|dir| dir.join(".cache/farside")))
-            .unwrap_or_else(|| env::temp_dir().join("farside"));
+        let state = absolute("CROSSBIN_HOME")
+            .or_else(|| absolute("XDG_CACHE_HOME").map(|dir| dir.join("crossbin")))
+            .or_else(|| absolute("HOME").map(|dir| dir.join(".cache/crossbin")))
+            .unwrap_or_else(|| env::temp_dir().join("crossbin"));
         Self {
             wine: find("wine"),
             darling: find("darling")
@@ -151,7 +155,7 @@ impl Runner {
         ]
     }
 
-    /// Stops whatever the emulators keep running in Farside's own prefixes.
+    /// Stops whatever the emulators keep running in Crossbin's own prefixes.
     pub fn stop(&self) -> Result<(), Error> {
         if let Some(wine) = &self.wine {
             wine::stop(wine, &self.state)?;
@@ -215,8 +219,15 @@ const SETUP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Creates a prefix by running `setup`, unless it is complete already. Test
 /// runners start many programs at once, so only one of them may do it while
 /// the others wait.
-fn prepare(prefix: &Path, name: &'static str, mut setup: Command) -> Result<(), Error> {
-    let ready = prefix.join(".farside-ready");
+///
+/// `homes` is the directory in the prefix that holds the users' home directories.
+fn prepare(
+    prefix: &Path,
+    name: &'static str,
+    mut setup: Command,
+    homes: &str,
+) -> Result<(), Error> {
+    let ready = prefix.join(".crossbin-ready");
     if ready.exists() {
         return Ok(());
     }
@@ -227,7 +238,7 @@ fn prepare(prefix: &Path, name: &'static str, mut setup: Command) -> Result<(), 
     if ready.exists() {
         return Ok(());
     }
-    eprintln!("farside: setting up {name}, only needed once ...");
+    eprintln!("crossbin: setting up {name}, only needed once ...");
     // Not a pipe: the emulators leave servers running that inherit it, and
     // reading it to the end would wait for them.
     let log_path = beside(prefix, "log");
@@ -241,13 +252,40 @@ fn prepare(prefix: &Path, name: &'static str, mut setup: Command) -> Result<(), 
         .stdout(log.try_clone().map_err(at(&log_path))?)
         .stderr(log);
     match wait(&mut setup, Some(SETUP_TIMEOUT)).map_err(at(prefix))? {
-        Outcome::Exited(0) => fs::write(&ready, "").map_err(at(&ready)),
+        Outcome::Exited(0) => {
+            detach(&prefix.join(homes)).map_err(at(prefix))?;
+            fs::write(&ready, "").map_err(at(&ready))
+        }
         failure => {
             let log = fs::read(&log_path).unwrap_or_default();
             let log = String::from_utf8_lossy(&log);
             Err(Error::Setup(name, format!("{log}{failure:?}")))
         }
     }
+}
+
+/// Replaces links to directories outside the prefix with empty directories.
+///
+/// The emulators link folders such as Documents to the user's real ones, where
+/// a test that tidies up after itself would delete the user's files.
+fn detach(dir: &Path) -> io::Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        // Does not follow links, unlike `Path::is_dir`.
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            detach(&path)?;
+        } else if kind.is_symlink() && fs::read_link(&path)?.is_absolute() {
+            fs::remove_file(&path)?;
+            fs::create_dir(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// `with_extension` would cut `wine-11.0` down to `wine-11`.

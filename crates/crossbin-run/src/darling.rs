@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 use std::{
     env, fs,
     os::unix::fs::{MetadataExt, PermissionsExt},
@@ -6,7 +10,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use farside_check::Identity;
+use crossbin_check::Identity;
 
 use crate::{Error, at, prepare, silently};
 
@@ -60,7 +64,7 @@ pub(crate) fn command(
     let prefix = prefix(darling, state)?;
     let mut setup = base(darling, &prefix);
     setup.args(["shell", "true"]);
-    prepare(&prefix, "Darling", setup)?;
+    prepare(&prefix, "Darling", setup, "Users")?;
     let mut command = base(darling, &prefix);
     command.arg("exec").arg(program);
     Ok(command)

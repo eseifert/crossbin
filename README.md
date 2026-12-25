@@ -1,23 +1,23 @@
-# Farside
+# Crossbin
 
 Check and run Windows and macOS binaries on Linux, whatever language they were
 written in.
 
-Cross-compilers can build for Windows and macOS from Linux. Farside covers the
+Cross-compilers can build for Windows and macOS from Linux. Crossbin covers the
 next step: finding out whether the result works.
 
 ```console
-$ farside check --min-macos 11.0 target/dist/
+$ crossbin check --min-macos 11.0 target/dist/
 target/dist/tool.exe (x86_64): will not run everywhere
   error: needs vcruntime140.dll: the Visual C++ runtime, which a fresh Windows installation does not have (win-vc-runtime)
     help: link it statically (Rust: -C target-feature=+crt-static, MSVC: /MT) or ship the redistributable
 
-$ farside run --timeout 60 tests.exe --verbose
+$ crossbin run --timeout 60 tests.exe --verbose
 ```
 
 **Status: early.** The command line and the JSON output may still change.
 
-## `farside check`
+## `crossbin check`
 
 Reads binaries without running them, so it works for every architecture and
 needs no emulator, virtual machine or SDK.
@@ -38,16 +38,21 @@ means that none of these problems were found, not that the program works.
 Exit codes: 0 without errors, 1 with errors, 2 if a file could not be checked.
 Use `--format json` in scripts.
 
-## `farside run`
+## `crossbin run`
 
 Runs Windows binaries through Wine and macOS binaries through Darling, and
 passes on their output and exit code. A timeout gives 124; 125 means that the
 program could not be started.
 
-Emulator files live in `~/.cache/farside` (or `$FARSIDE_HOME`), one environment
-per emulator version. `~/.wine` and `~/.darling` are never touched. The first
-run sets the environment up, which takes from under a minute to several minutes
-on a slow disk.
+Emulator files live in `~/.cache/crossbin` (or `$CROSSBIN_HOME`), one environment
+per emulator version. `~/.wine` and `~/.darling` are never touched, and folders
+such as Documents and Desktop are empty ones inside that environment, not yours.
+The first run sets the environment up, which takes from under a minute to
+several minutes on a slow disk.
+
+**This is not a sandbox.** Programs can still reach all your files through drive
+`Z:` in Wine and `/Volumes/SystemRoot` in Darling. Run code that you do not trust
+in a container or a virtual machine.
 
 | Binary | Runs on x86-64 Linux through | |
 |---|---|---|
@@ -66,7 +71,7 @@ Put this into your `PATH` as `go_windows_amd64_exec`, and make it executable:
 
 ```sh
 #!/bin/sh
-exec farside run --timeout 600 "$@"
+exec crossbin run --timeout 600 "$@"
 ```
 
 Then `GOOS=windows go test ./...` works on Linux. For macOS, name it
@@ -77,7 +82,7 @@ Then `GOOS=windows go test ./...` works on Linux. For macOS, name it
 Not tried yet, but Cargo has a setting for this:
 
 ```sh
-export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="farside run"
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run"
 cargo test --target x86_64-pc-windows-gnu
 ```
 
@@ -97,7 +102,7 @@ have to be written by a person.
 [Darling's rules](https://github.com/darlinghq/darling/blob/master/AGENTS.md)
 allow AI assistance if the contributor understands and can explain every line.
 
-For the same reason Farside only looks at what a program can observe: output,
+For the same reason Crossbin only looks at what a program can observe: output,
 exit codes, files. It must not trace or disassemble Microsoft's or Apple's code.
 
 ## Building
@@ -107,10 +112,15 @@ cargo build --release   # needs Rust 1.89
 cargo test
 ```
 
-`crates/farside-check/data/win32-api-versions.tsv` is generated; see
+`crates/crossbin-check/data/win32-api-versions.tsv` is generated; see
 `tools/win-api-versions`. It is derived from Microsoft's `windows-bindgen`
 crate (MIT OR Apache-2.0).
 
 ## Licence
 
-MIT OR Apache-2.0
+Crossbin is under the [Mozilla Public License 2.0](LICENSE). You can use it for
+software under any licence and build it into other programs, closed ones included.
+If you distribute changed versions of its files, those files stay under the MPL.
+
+The Windows API data in `crates/crossbin-check/data` comes from Microsoft and is
+under the [MIT licence](crates/crossbin-check/data/LICENSE-MICROSOFT).

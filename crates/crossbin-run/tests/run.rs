@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Runs shell scripts that stand in for Wine and Darling.
 
 use std::{
@@ -10,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use farside_run::{Error, Outcome, Runner};
+use crossbin_run::{Error, Outcome, Runner};
 use tempfile::TempDir;
 
 /// Just enough of a header to be recognised.
@@ -136,6 +140,34 @@ fn does_not_wait_for_servers_that_setup_leaves_behind() {
     let start = Instant::now();
     assert_eq!(setup.run(&program, &[]).unwrap(), Outcome::Exited(0));
     assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+/// Wine links Documents and the like to the real ones.
+#[test]
+fn keeps_programs_away_from_the_users_folders() {
+    let setup = Setup::new(
+        r#"home="$(dirname "$0")/home"; users="$WINEPREFIX/drive_c/users"
+        if [ "$1" = wineboot ]; then
+            mkdir -p "$home" "$users/me/AppData" && touch "$home/thesis.odt"
+            ln -s "$home" "$users/me/Documents" && ln -s "$home" "$users/me/AppData/Templates"
+            ln -s me "$users/alias"
+        else
+            rm -rf "$users/me/Documents/"* "$users/me/AppData/Templates/"*
+        fi"#,
+        "",
+    );
+    let program = setup.write("a.exe", &windows_program(0x8664));
+    assert_eq!(setup.run(&program, &[]).unwrap(), Outcome::Exited(0));
+    assert!(setup.dir.path().join("home/thesis.odt").exists());
+    let users = setup.runner.state.join("wine-11.0--Test/drive_c/users");
+    for folder in ["me/Documents", "me/AppData/Templates"] {
+        let kind = fs::symlink_metadata(users.join(folder))
+            .unwrap()
+            .file_type();
+        assert!(kind.is_dir(), "{folder}");
+    }
+    // Links within the prefix are none of our business.
+    assert!(users.join("alias").is_symlink());
 }
 
 /// Setting up must not open windows, but the programs themselves may.

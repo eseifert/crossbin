@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Darling in an unprivileged container, for running macOS (x86_64) test binaries.
 #
 # Darling keeps nightlies for only 7 days, so this URL will expire. Mirror the

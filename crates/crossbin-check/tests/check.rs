@@ -1,8 +1,12 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Checks hand-built binaries that contain just the headers under test.
 
 use std::{fs, path::Path};
 
-use farside_check::{Error, Finding, Options, Report, Severity, check};
+use crossbin_check::{Error, Finding, Options, Report, Severity, check};
 
 fn options(min_windows: &str, min_macos: Option<&str>) -> Options {
     Options {

@@ -1,0 +1,20 @@
+# Changelog
+
+Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new
+minor version may change the command line, the JSON output and the libraries.
+
+## 0.1.0 (2026-12-25)
+
+The first release.
+
+- `crossbin check` finds out without running a program what would keep it from
+  starting on a user's machine: missing runtimes and libraries, Windows
+  functions and macOS versions that are too new, and missing signatures.
+- `crossbin run` runs Windows programs through Wine and macOS programs through
+  Darling, in environments of their own, and passes on the exit code. It works
+  as a runner for `cargo test` and `go test`.
+- `crossbin doctor` shows what a machine lacks to build and test for Windows and
+  macOS.
+- `crossbin stop` ends the background processes of Wine and Darling.
+- The libraries `crossbin-check` and `crossbin-run` offer the same to other
+  Rust programs.

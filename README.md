@@ -17,9 +17,20 @@ $ crossbin run --timeout 60 tests.exe --verbose
 
 **Status: early.** The command line and the JSON output may still change.
 
+## Installing
+
+Crossbin runs on Linux and needs Rust 1.89 or newer to build:
+
+```sh
+cargo install --locked crossbin
+```
+
+Running programs also takes [Wine](https://www.winehq.org) for Windows and
+[Darling](https://www.darlinghq.org) for macOS. `crossbin check` needs neither.
+
 ## `crossbin doctor`
 
-Start here. It shows what this machine still lacks and how to get it:
+It shows what this machine still lacks and how to get it:
 
 ```console
 $ crossbin doctor

@@ -4,6 +4,9 @@ description = "Runs Windows and macOS binaries on Linux through Wine and Darling
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["windows", "macos", "wine", "darling", "testing"]
+categories = ["development-tools::testing", "emulators"]
 license.workspace = true
 
 [dependencies]

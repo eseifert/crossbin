@@ -4,6 +4,9 @@ description = "Finds load-time problems in Windows and macOS binaries without ru
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["windows", "macos", "pe", "mach-o", "compatibility"]
+categories = ["development-tools"]
 # The Windows API data is under the MIT licence, see data/LICENSE-MICROSOFT.
 license = "MPL-2.0 AND MIT"
 

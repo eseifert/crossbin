@@ -40,7 +40,8 @@ pub fn run() -> ExitCode {
             "Wine" => "Install Wine to run Windows programs.",
             _ => {
                 "Install Darling to run macOS programs, see https://www.darlinghq.org.\n\
-                 tools/darling.Containerfile builds a container with it."
+                 This builds a container with it:\n\
+                 https://github.com/eseifert/crossbin/blob/main/tools/darling.Containerfile"
             }
         };
         let check = state.map_err(|e| match e {

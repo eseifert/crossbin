@@ -1,0 +1,13 @@
+[package]
+name = "win-api-versions"
+description = "Regenerates farside-check's table of minimum Windows versions per API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+windows-metadata = "0.102"
+
+[lints]
+workspace = true

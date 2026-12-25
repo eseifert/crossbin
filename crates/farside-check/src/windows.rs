@@ -1,0 +1,404 @@
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::OnceLock,
+};
+
+use object::{
+    FileKind, LittleEndian as LE,
+    read::pe::{ImageNtHeaders, ImageOptionalHeader, Import, PeFile, PeFile32, PeFile64},
+};
+
+use crate::{Error, Finding, Options, Report, Severity, Version, arch_name};
+
+pub(crate) fn arch(data: &[u8]) -> Option<String> {
+    use object::Object;
+    let arch = match FileKind::parse(data).ok()? {
+        FileKind::Pe32 => PeFile32::parse(data).ok()?.architecture(),
+        _ => PeFile64::parse(data).ok()?.architecture(),
+    };
+    Some(arch_name(arch))
+}
+
+pub(crate) fn check(
+    data: &[u8],
+    neighbours: &BTreeSet<String>,
+    options: &Options,
+    report: &mut Report,
+) -> Result<(), Error> {
+    match FileKind::parse(data)? {
+        FileKind::Pe32 => check_file(&PeFile32::parse(data)?, neighbours, options, report),
+        _ => check_file(&PeFile64::parse(data)?, neighbours, options, report),
+    }
+}
+
+struct Imported {
+    dll: String,
+    /// Names only; imports by number cannot be looked up.
+    functions: Vec<String>,
+    /// Loaded on first use, so a missing one does not stop the program from starting.
+    delayed: bool,
+}
+
+fn check_file<Pe: ImageNtHeaders>(
+    file: &PeFile<'_, Pe>,
+    neighbours: &BTreeSet<String>,
+    options: &Options,
+    report: &mut Report,
+) -> Result<(), Error> {
+    let header = file.nt_headers().optional_header();
+    let declared = Version::new(
+        header.major_subsystem_version().into(),
+        header.minor_subsystem_version().into(),
+        0,
+    );
+    if declared > options.min_windows {
+        report.findings.push(Finding {
+            rule: "win-subsystem-version",
+            severity: Severity::Error,
+            arch: None,
+            message: format!(
+                "declares Windows {declared} as its minimum, newer than {}",
+                options.min_windows
+            ),
+            help: Some("lower the version passed to the linker with /SUBSYSTEM"),
+        });
+    }
+
+    let mut undocumented = 0;
+    for import in imports(file)? {
+        check_dll(&import, neighbours, report);
+        if neighbours.contains(&import.dll) {
+            continue;
+        }
+        for function in &import.functions {
+            match minimum_version(&import.dll, function) {
+                Some(version) if version > options.min_windows => {
+                    report.findings.push(Finding {
+                        rule: "win-api-too-new",
+                        severity: if import.delayed {
+                            Severity::Warning
+                        } else {
+                            Severity::Error
+                        },
+                        arch: None,
+                        message: format!(
+                            "{function} ({}) is documented for Windows {version} and later, but {} has to work",
+                            import.dll, options.min_windows
+                        ),
+                        help: Some("look it up at runtime with GetProcAddress, or raise --min-windows"),
+                    });
+                }
+                Some(_) => {}
+                None => undocumented += 1,
+            }
+        }
+    }
+    if undocumented > 0 {
+        report.not_checked.push(format!(
+            "{undocumented} imported functions without a documented minimum Windows version"
+        ));
+    }
+    Ok(())
+}
+
+fn check_dll(import: &Imported, neighbours: &BTreeSet<String>, report: &mut Report) {
+    let dll = import.dll.as_str();
+    if neighbours.contains(dll) || is_part_of_windows(dll) {
+        return;
+    }
+    let (rule, severity, problem, help) = if is_debug_runtime(dll) {
+        (
+            "win-debug-runtime",
+            Severity::Error,
+            "the debug C++ runtime, which exists only on developer machines and may not be shipped",
+            Some("build in release mode"),
+        )
+    } else if is_vc_runtime(dll) {
+        (
+            "win-vc-runtime",
+            Severity::Error,
+            "the Visual C++ runtime, which a fresh Windows installation does not have",
+            Some(
+                "link it statically (Rust: -C target-feature=+crt-static, MSVC: /MT) or ship the redistributable",
+            ),
+        )
+    } else if is_mingw_runtime(dll) {
+        (
+            "win-mingw-runtime",
+            Severity::Error,
+            "a MinGW runtime library that is not next to the binary",
+            Some("link with -static, or ship the DLL"),
+        )
+    } else {
+        (
+            "win-unknown-dll",
+            Severity::Warning,
+            "neither next to the binary nor known as part of Windows",
+            Some("ship the DLL, or ignore this if another installer provides it"),
+        )
+    };
+    let (severity, needs) = if import.delayed {
+        (Severity::Warning, "loads on first use")
+    } else {
+        (severity, "needs")
+    };
+    report.findings.push(Finding {
+        rule,
+        severity,
+        arch: None,
+        message: format!("{needs} {dll}: {problem}"),
+        help,
+    });
+}
+
+fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, Error> {
+    fn name(raw: &[u8]) -> String {
+        String::from_utf8_lossy(raw).into_owned()
+    }
+    let mut found = Vec::new();
+    if let Some(table) = file.import_table()? {
+        let mut descriptors = table.descriptors()?;
+        while let Some(descriptor) = descriptors.next()? {
+            // Some linkers leave the first list empty and only fill the second.
+            let list = match descriptor.original_first_thunk.get(LE) {
+                0 => descriptor.first_thunk.get(LE),
+                address => address,
+            };
+            let mut functions = Vec::new();
+            let mut thunks = table.thunks(list)?;
+            while let Some(thunk) = thunks.next::<Pe>()? {
+                if let Import::Name(_, function) = table.import::<Pe>(thunk)? {
+                    functions.push(name(function));
+                }
+            }
+            found.push(Imported {
+                dll: name(table.name(descriptor.name.get(LE))?).to_ascii_lowercase(),
+                functions,
+                delayed: false,
+            });
+        }
+    }
+    if let Some(table) = file.delay_load_import_table()? {
+        let mut descriptors = table.descriptors()?;
+        while let Some(descriptor) = descriptors.next()? {
+            let mut functions = Vec::new();
+            let mut thunks = table.thunks(descriptor.import_name_table_rva.get(LE))?;
+            while let Some(thunk) = thunks.next::<Pe>()? {
+                if let Import::Name(_, function) = table.import::<Pe>(thunk)? {
+                    functions.push(name(function));
+                }
+            }
+            found.push(Imported {
+                dll: name(table.name(descriptor.dll_name_rva.get(LE))?).to_ascii_lowercase(),
+                functions,
+                delayed: true,
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// Strips `prefix`, then accepts only version digits and a known suffix, so
+/// that `vcruntime140_1.dll` matches but `msvcp-tools.dll` does not.
+fn versioned(dll: &str, prefix: &str, suffixes: &[&str]) -> bool {
+    dll.strip_suffix(".dll")
+        .and_then(|stem| stem.strip_prefix(prefix))
+        .map(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()))
+        .is_some_and(|rest| suffixes.contains(&rest))
+}
+
+fn is_vc_runtime(dll: &str) -> bool {
+    versioned(dll, "vcruntime", &["", "_1", "_threads"])
+        || versioned(
+            dll,
+            "msvcp",
+            &["", "_1", "_2", "_atomic_wait", "_codecvt_ids"],
+        )
+        || versioned(dll, "msvcr", &[""])
+        || versioned(dll, "concrt", &[""])
+        || versioned(dll, "vcomp", &[""])
+        || versioned(dll, "mfc", &["", "u"])
+}
+
+fn is_debug_runtime(dll: &str) -> bool {
+    dll == "ucrtbased.dll"
+        || versioned(dll, "vcruntime", &["d", "_1d", "_threadsd"])
+        || versioned(
+            dll,
+            "msvcp",
+            &["d", "_1d", "_2d", "d_atomic_wait", "d_codecvt_ids"],
+        )
+        || versioned(dll, "msvcr", &["d"])
+        || versioned(dll, "concrt", &["d"])
+        || versioned(dll, "vcomp", &["d"])
+        || versioned(dll, "mfc", &["d", "ud"])
+}
+
+fn is_mingw_runtime(dll: &str) -> bool {
+    [
+        "libgcc_s_",
+        "libstdc++-",
+        "libwinpthread-",
+        "libgomp-",
+        "libssp-",
+    ]
+    .iter()
+    .any(|prefix| dll.starts_with(prefix))
+}
+
+/// System libraries that the metadata does not mention, mostly because they
+/// belong to the C library, COM or driver interfaces.
+const OTHER_SYSTEM_DLLS: &[&str] = &[
+    "bcryptprimitives.dll",
+    "combase.dll",
+    "cryptbase.dll",
+    "cryptsp.dll",
+    "gdiplus.dll",
+    "hal.dll",
+    "kernelbase.dll",
+    "msvcrt.dll",
+    "ntdll.dll",
+    "ntoskrnl.exe",
+    "opengl32.dll",
+    "powrprof.dll",
+    "psapi.dll",
+    "rpcrt4.dll",
+    "sechost.dll",
+    "shcore.dll",
+    "ucrtbase.dll",
+    "winspool.drv",
+    "wsock32.dll",
+];
+
+fn is_part_of_windows(dll: &str) -> bool {
+    is_api_set(dll) || OTHER_SYSTEM_DLLS.contains(&dll) || apis().dlls.contains(dll)
+}
+
+/// Virtual DLL names that Windows redirects to the real ones.
+fn is_api_set(dll: &str) -> bool {
+    dll.starts_with("api-ms-win-") || dll.starts_with("ext-ms-")
+}
+
+struct Apis {
+    dlls: HashSet<&'static str>,
+    by_dll: HashMap<(&'static str, &'static str), Version>,
+    /// Oldest version over all DLLs, for functions imported through an API set.
+    by_name: HashMap<&'static str, Version>,
+}
+
+fn apis() -> &'static Apis {
+    static APIS: OnceLock<Apis> = OnceLock::new();
+    APIS.get_or_init(|| {
+        let mut apis = Apis {
+            dlls: HashSet::new(),
+            by_dll: HashMap::new(),
+            by_name: HashMap::new(),
+        };
+        let table = include_str!("../data/win32-api-versions.tsv");
+        for line in table.lines().filter(|line| !line.starts_with('#')) {
+            let mut columns = line.split('\t');
+            let (Some(dll), Some(version), Some(functions)) =
+                (columns.next(), columns.next(), columns.next())
+            else {
+                continue;
+            };
+            apis.dlls.insert(dll);
+            let Ok(version) = version.parse::<Version>() else {
+                continue;
+            };
+            for function in functions.split(' ') {
+                apis.by_dll.insert((dll, function), version);
+                apis.by_name
+                    .entry(function)
+                    .and_modify(|known| *known = version.min(*known))
+                    .or_insert(version);
+            }
+        }
+        apis
+    })
+}
+
+fn minimum_version(dll: &str, function: &str) -> Option<Version> {
+    let apis = apis();
+    let through_api_set = || {
+        is_api_set(dll)
+            .then(|| apis.by_name.get(function))
+            .flatten()
+    };
+    apis.by_dll
+        .get(&(dll, function))
+        .or_else(through_api_set)
+        .copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_runtimes_apart() {
+        for dll in [
+            "vcruntime140.dll",
+            "vcruntime140_1.dll",
+            "msvcp140.dll",
+            "msvcr120.dll",
+            "mfc140u.dll",
+        ] {
+            assert!(is_vc_runtime(dll) && !is_debug_runtime(dll), "{dll}");
+        }
+        for dll in [
+            "vcruntime140d.dll",
+            "ucrtbased.dll",
+            "msvcp140d.dll",
+            "vcruntime140_1d.dll",
+        ] {
+            assert!(is_debug_runtime(dll) && !is_vc_runtime(dll), "{dll}");
+        }
+        for dll in [
+            "msvcrt.dll",
+            "ucrtbase.dll",
+            "msvcp-tools.dll",
+            "kernel32.dll",
+        ] {
+            assert!(!is_vc_runtime(dll) && !is_debug_runtime(dll), "{dll}");
+        }
+    }
+
+    #[test]
+    fn knows_when_apis_appeared() {
+        let version = |dll, function| minimum_version(dll, function).map(|v| v.to_string());
+        assert_eq!(
+            version("kernel32.dll", "SetThreadDescription").as_deref(),
+            Some("10.0.14393")
+        );
+        assert_eq!(
+            version("kernel32.dll", "CreateFileW").as_deref(),
+            Some("5.1.2600")
+        );
+        // Through an API set the DLL name says nothing, so the function name decides.
+        assert_eq!(
+            version("api-ms-win-core-file-l1-1-0.dll", "CreateFileW").as_deref(),
+            Some("5.1.2600")
+        );
+        assert_eq!(version("other.dll", "CreateFileW"), None);
+    }
+
+    #[test]
+    fn knows_the_system_dlls_real_programs_use() {
+        for dll in [
+            "kernel32.dll",
+            "ws2_32.dll",
+            "advapi32.dll",
+            "ntdll.dll",
+            "msvcrt.dll",
+            "user32.dll",
+            "api-ms-win-crt-runtime-l1-1-0.dll",
+            "bcryptprimitives.dll",
+            "ole32.dll",
+            "crypt32.dll",
+        ] {
+            assert!(is_part_of_windows(dll), "{dll}");
+        }
+        assert!(!is_part_of_windows("sqlite3.dll"));
+    }
+}

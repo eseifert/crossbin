@@ -1,0 +1,17 @@
+[package]
+name = "farside-check"
+description = "Finds load-time problems in Windows and macOS binaries without running them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+object.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

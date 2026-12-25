@@ -53,9 +53,34 @@ pub(crate) fn command(
     let mut setup = base(wine, &prefix);
     setup.args(["wineboot", "--init"]);
     prepare(&prefix, "Wine", setup, "drive_c/users")?;
+    start(wine, &prefix)?;
     let mut command = base(wine, &prefix);
     command.arg(program);
     Ok(command)
+}
+
+/// Starts Wine's servers unless they are running. The program would start them
+/// otherwise and hand them its output, which then stays open after the program
+/// has ended. `go test` and others that read it to the end would keep waiting.
+fn start(wine: &Path, prefix: &Path) -> Result<(), Error> {
+    // Fails at once when a server is running.
+    let running = match server(wine) {
+        Some(server) => !silently(&mut base(&server, prefix))
+            .map_err(at(&server))?
+            .success(),
+        None => false,
+    };
+    if !running {
+        // The first program starts the other servers. This one does nothing else.
+        silently(base(wine, prefix).args(["wineboot", "--help"])).map_err(at(wine))?;
+    }
+    Ok(())
+}
+
+fn server(wine: &Path) -> Option<PathBuf> {
+    Some(wine.with_file_name("wineserver"))
+        .filter(|path| path.exists())
+        .or_else(|| find("wineserver"))
 }
 
 fn base(wine: &Path, prefix: &Path) -> Command {
@@ -75,10 +100,7 @@ fn base(wine: &Path, prefix: &Path) -> Command {
 pub(crate) fn stop(wine: &Path, state: &Path) -> Result<(), Error> {
     let prefix = prefix(wine, state)?;
     // `wineboot --kill` would first start the servers that it is to stop.
-    let server = Some(wine.with_file_name("wineserver"))
-        .filter(|path| path.exists())
-        .or_else(|| find("wineserver"))
-        .ok_or(Error::Missing("wineserver"))?;
+    let server = server(wine).ok_or(Error::Missing("wineserver"))?;
     if prefix.exists() {
         // Reports failure when nothing is running, which is just as well.
         silently(base(&server, &prefix).arg("-k")).map_err(at(&server))?;

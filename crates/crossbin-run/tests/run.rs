@@ -51,7 +51,9 @@ impl Setup {
             symlink(stub, &path).unwrap();
             Some(path)
         };
-        script("wineserver", &format!("{LOG}\nsleep 20 &\nexit 1"));
+        // Without arguments it starts a server or fails if there is one already.
+        let start = r#"[ $# = 0 ] && { [ -e "$(dirname "$0")/stopped" ]; exit; }"#;
+        script("wineserver", &format!("{start}\n{LOG}\nsleep 20 &\nexit 1"));
         let runner = Runner {
             wine: script(
                 "wine",
@@ -140,6 +142,24 @@ fn does_not_wait_for_servers_that_setup_leaves_behind() {
     let start = Instant::now();
     assert_eq!(setup.run(&program, &[]).unwrap(), Outcome::Exited(0));
     assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+/// The first program after a pause starts Wine's servers. They would keep its
+/// output open, and with it everyone who reads that to the end.
+#[test]
+fn keeps_the_programs_output_from_the_servers() {
+    let setup = Setup::new(
+        r#"first="$(dirname "$0")/first"
+        [ -e "$first" ] || readlink /proc/$$/fd/1 > "$first""#,
+        "",
+    );
+    let program = setup.write("a.exe", &windows_program(0x8664));
+    setup.run(&program, &[]).unwrap();
+    let first = setup.dir.path().join("first");
+    fs::remove_file(&first).unwrap();
+    setup.write("stopped", b"");
+    setup.run(&program, &[]).unwrap();
+    assert_eq!(fs::read_to_string(first).unwrap(), "/dev/null\n");
 }
 
 /// Wine links Documents and the like to the real ones.

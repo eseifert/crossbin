@@ -71,19 +71,30 @@ Put this into your `PATH` as `go_windows_amd64_exec`, and make it executable:
 
 ```sh
 #!/bin/sh
-exec crossbin run --timeout 600 "$@"
+exec env -u GOOS -u GOARCH -u CGO_ENABLED crossbin run --timeout 600 "$@"
 ```
+
+Without `env -u`, the tests would see the settings for the compiler.
 
 Then `GOOS=windows go test ./...` works on Linux. For macOS, name it
 `go_darwin_amd64_exec`.
 
 ### From Cargo
 
-Not tried yet, but Cargo has a setting for this:
-
 ```sh
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run"
 cargo test --target x86_64-pc-windows-gnu
+```
+
+### Programs that tests call
+
+Many tests for Windows expect `sh` or `echo`, which Git for Windows brings along
+on GitHub's runners. Wine has neither. Put Windows versions of them, for example
+from [busybox-w32](https://frippery.org/busybox/), into a directory and name it
+in `WINEPATH`:
+
+```sh
+export WINEPATH='Z:\home\me\windows-tools'
 ```
 
 ## What a pass means
@@ -91,6 +102,28 @@ cargo test --target x86_64-pc-windows-gnu
 Emulators differ from the systems they imitate. A failure under Wine or Darling
 is worth looking at; a pass does not prove that the real system behaves the
 same. Keep a run on real Windows and macOS before each release.
+
+In December 2026 we ran the Windows tests of ten projects with Wine 11.22, at
+commits that had passed on real Windows:
+
+| Project | Passed | Failed | Reasons |
+|---|---|---|---|
+| ripgrep | 1360 | 0 | |
+| fd | 273 | 0 | |
+| hyperfine | 126 | 0 | needs `echo` |
+| flock | 16 | 0 | |
+| Task | 831 | 1 | symbolic links |
+| Ninja | 447 | 3 | invalid and very long file names |
+| tempfile | 108 | 2 | deleted files that are still open |
+| just | 2530 | 65 | mostly no `cygpath`, PowerShell or real `bash` |
+| gopsutil | 98 | 22 | details about processors, processes and memory |
+| fsnotify | 88 | 20 | watching subdirectories, symbolic links |
+
+We also put ten fixed Windows bugs back into six of these projects. The tests
+found eight of them every time, one only sometimes and one never.
+
+Do not rely on Wine for code that watches directories, follows symbolic links,
+inspects the system, or compares the times of files made in quick succession.
 
 ## Contributing to Wine and Darling
 

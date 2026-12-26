@@ -56,6 +56,16 @@ Or ship the DLLs next to the program, or let your installer install the redistri
 
 *warning.* The file needs a DLL that is neither in the package nor known as a part of Windows. Ship it, or ignore the warning if something else installs it, such as a driver.
 
+## `win-missing-function`
+
+*error.* The file uses functions of a DLL in the package, but that DLL does not have them. Windows then says that "the procedure entry point could not be located". Usually, the DLL comes from another version than the one that the program was linked with. Copy the DLLs from the installation that you build with, and all of them together.
+
+If several files in the package have the name, only one of them has to fit, because the program decides where Windows looks first.
+
+## `win-wrong-architecture`
+
+*error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture.
+
 ## `win-api-too-new`
 
 *error.* The file uses functions that Microsoft documents only for a newer Windows than `--min-windows`. If one of them is missing, Windows does not start the program at all. Raise `--min-windows` if you do not support older versions. Otherwise look the function up while the program runs, with `GetProcAddress`.

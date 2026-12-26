@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::OnceLock,
 };
 
@@ -13,7 +13,8 @@ use object::{
 };
 
 use crate::{
-    Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name, host::Host,
+    Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name,
+    host::Host,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
@@ -30,6 +31,8 @@ pub(crate) struct Facts {
     /// The oldest Windows version according to the header.
     declared: Version,
     imports: Vec<Imported>,
+    /// The names of the functions that others can use, if they are readable.
+    exports: Option<HashSet<String>>,
     /// A program rather than a library.
     pub program: bool,
 }
@@ -59,15 +62,16 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
             0,
         ),
         imports: imports(file)?,
+        exports: exports(file).ok(),
         program: characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0,
     })
 }
 
-/// `shipped` has the names of the DLLs that Windows would find in the package.
+/// `shipped` finds a DLL in the package, see [`crate::Dlls::find`].
 /// `host` is the program that loads the libraries of the package.
-pub(crate) fn judge(
+pub(crate) fn judge<'a>(
     facts: &Facts,
-    shipped: &BTreeSet<String>,
+    shipped: &dyn Fn(&str) -> Option<Vec<&'a Binary>>,
     host: Option<Host>,
     options: &Options,
     report: &mut Report,
@@ -96,7 +100,8 @@ pub(crate) fn judge(
         .filter(|_| !facts.program);
     let mut undocumented = 0;
     for import in &facts.imports {
-        if shipped.contains(&import.dll) {
+        if let Some(files) = shipped(&import.dll) {
+            check_shipped(import, &files, report);
             continue;
         }
         check_dll(import, host, report);
@@ -146,6 +151,60 @@ fn comparable(version: Version) -> Version {
         (11, 0, 0) => Version::new(10, 0, 22000),
         _ => version,
     }
+}
+
+/// Looks whether a DLL in the package fits. Several files can have the name,
+/// because the program decides where Windows looks first. One has to fit.
+fn check_shipped(import: &Imported, files: &[&Binary], report: &mut Report) {
+    let dll = &import.dll;
+    let fits = |file: &&&Binary| file.identity.arches == report.identity.arches;
+    let fitting: Vec<&Facts> = (files.iter().filter(fits))
+        .filter_map(|file| file.windows())
+        .collect();
+    let Some(file) = files.first() else {
+        return;
+    };
+    let (rule, message, help) = if fitting.is_empty() {
+        let other = file.identity.arches.join(", ");
+        (
+            "win-wrong-architecture",
+            format!("needs {dll}, but the one in the package is for {other}"),
+            "ship the DLL for the same architecture",
+        )
+    } else {
+        let missing = |function: &&String| {
+            !fitting.iter().any(|facts| match &facts.exports {
+                Some(exports) => exports.contains(*function),
+                None => true,
+            })
+        };
+        let functions: Vec<&str> = (import.functions.iter())
+            .filter(missing)
+            .map(String::as_str)
+            .collect();
+        let shown = match &*functions {
+            [] => return,
+            [a, b, c, _, ..] => format!("{a}, {b}, {c} and {} more", functions.len() - 3),
+            some => some.join(", "),
+        };
+        (
+            "win-missing-function",
+            format!("needs {shown} from {dll}, which the one in the package does not have"),
+            "ship the version of the DLL that the program was linked with",
+        )
+    };
+    report.findings.push(Finding {
+        rule,
+        severity: if import.delayed {
+            Severity::Warning
+        } else {
+            Severity::Error
+        },
+        arch: None,
+        message,
+        help: Some(help),
+        fix: None,
+    });
 }
 
 fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
@@ -305,6 +364,17 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
         }
     }
     Ok(found)
+}
+
+fn exports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<HashSet<String>, Error> {
+    let Some(table) = file.export_table()? else {
+        return Ok(HashSet::new());
+    };
+    let names = table.name_iter().map(|(pointer, _)| {
+        let name = table.name_from_pointer(pointer)?;
+        Ok(String::from_utf8_lossy(name).into_owned())
+    });
+    names.collect()
 }
 
 /// Strips `prefix`, then accepts only version digits and a known suffix, so

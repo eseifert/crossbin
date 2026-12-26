@@ -117,6 +117,50 @@ fn plugins_use_the_dlls_next_to_the_program() {
 }
 
 #[test]
+fn compares_programs_with_the_dlls_of_the_package() {
+    let program = || pe::build(&[("a.dll", &["one", "two"])], (6, 0));
+    let dll = |functions: &[&str]| pe::export(pe::library(&[]), functions);
+    let missing = |path| expect(path, "win-missing-function", Severity::Error);
+    let wrong = |path| expect(path, "win-wrong-architecture", Severity::Error);
+
+    let both = dll(&["one", "two", "three"]);
+    assert_eq!(
+        found(&[("app.exe", program()), ("A.DLL", both.clone())]),
+        []
+    );
+    let old = found(&[("app.exe", program()), ("A.DLL", dll(&["one"]))]);
+    assert_eq!(old, [missing("app.exe")]);
+    let arm = pe::for_arm(both.clone());
+    let other = found(&[("app.exe", program()), ("a.dll", arm.clone())]);
+    assert_eq!(other, [wrong("app.exe")]);
+    // Nobody knows what is in there.
+    assert_eq!(
+        found(&[("app.exe", program()), ("a.dll", b"text".into())]),
+        []
+    );
+
+    // Plugins use the DLL next to the program or their own, so one has to fit.
+    let mut plugin = program();
+    plugin[0x57] = 0x20;
+    let app = || ("app.exe", pe::build(&[], (6, 0)));
+    let with = |near: &Vec<u8>, own: &Vec<u8>| {
+        found(&[
+            app(),
+            ("a.dll", near.clone()),
+            ("plugins/b.dll", plugin.clone()),
+            ("plugins/a.dll", own.clone()),
+        ])
+    };
+    assert_eq!(with(&both, &dll(&[])), []);
+    assert_eq!(with(&dll(&[]), &both), []);
+    assert_eq!(with(&both, &arm), []);
+    assert_eq!(with(&dll(&[]), &arm), [missing("plugins/b.dll")]);
+    // Something else must load this plugin, as the program cannot.
+    let alone = [app(), ("a.dll", arm), ("plugins/b.dll", plugin.clone())];
+    assert_eq!(found(&alone), []);
+}
+
+#[test]
 fn knows_what_the_host_of_a_library_brings_along() {
     let runtime = || pe::library(&["VCRUNTIME140.dll"]);
     let files = [

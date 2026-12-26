@@ -14,7 +14,7 @@ mod version;
 mod windows;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt, fs, io,
     path::{Path, PathBuf},
 };
@@ -276,6 +276,13 @@ impl Binary {
         }
     }
 
+    fn windows(&self) -> Option<&windows::Facts> {
+        match &self.facts {
+            Facts::Windows(facts) => Some(facts),
+            Facts::MacOs(_) => None,
+        }
+    }
+
     fn macos(&self, arch: &str) -> Option<&macos::Facts> {
         match &self.facts {
             Facts::MacOs(slices) => Some(&slices.iter().find(|slice| slice.0 == arch)?.1),
@@ -319,6 +326,7 @@ pub fn check_all(path: &Path, options: &Options) -> Checked {
 fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     let mut reports = Vec::new();
     for package in packages {
+        let dlls = Dlls::of(package);
         for binary in &package.binaries {
             let mut report = Report {
                 path: binary.path.clone(),
@@ -329,7 +337,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
             };
             match &binary.facts {
                 Facts::Windows(facts) => {
-                    let shipped = shipped(package, binary.dir(), facts.program);
+                    let shipped = |dll: &str| dlls.find(dll, binary, facts.program);
                     windows::judge(facts, &shipped, package.host, options, &mut report);
                 }
                 Facts::MacOs(slices) => {
@@ -352,28 +360,71 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     reports
 }
 
-/// The DLLs that Windows finds: it looks into the directory of the running
-/// program, also for libraries which that program loads from elsewhere. For
-/// Python wheels, delvewheel adds a directory `NAME.libs` and makes Python look there.
-fn shipped(package: &Package, dir: &Path, program: bool) -> BTreeSet<String> {
-    let mut dirs = BTreeSet::from([dir]);
-    if !program {
-        dirs.extend(
-            package
-                .binaries
-                .iter()
-                .filter(|other| match &other.facts {
-                    Facts::Windows(facts) => {
-                        facts.program || other.dir().extension().is_some_and(|e| e == "libs")
-                    }
-                    Facts::MacOs(_) => false,
-                })
-                .map(Binary::dir),
-        );
+/// The DLLs of a package, or whatever has the name of one.
+struct Dlls<'a> {
+    /// The files of each directory by name. Not all of them are binaries.
+    dirs: BTreeMap<&'a Path, BTreeMap<String, Option<&'a Binary>>>,
+    /// Directories of programs, and those of delvewheel.
+    shared: BTreeSet<&'a Path>,
+}
+
+impl<'a> Dlls<'a> {
+    fn of(package: &'a Package) -> Self {
+        let mut dlls = Self {
+            dirs: BTreeMap::new(),
+            shared: BTreeSet::new(),
+        };
+        for binary in &package.binaries {
+            let Some(facts) = binary.windows() else {
+                continue;
+            };
+            let dir = binary.dir();
+            if facts.program || dir.extension().is_some_and(|e| e == "libs") {
+                dlls.shared.insert(dir);
+            }
+            let files = dlls.dirs.entry(dir).or_insert_with(|| {
+                let names = package.names_in(dir).into_iter();
+                names.map(|name| (name, None)).collect()
+            });
+            if let Some(name) = binary.path.file_name() {
+                files.insert(name.to_string_lossy().to_ascii_lowercase(), Some(binary));
+            }
+        }
+        dlls
     }
-    dirs.into_iter()
-        .flat_map(|dir| package.names_in(dir))
-        .collect()
+
+    /// Finds a DLL as Windows does: it looks into the directory of the running
+    /// program, also for libraries which that program loads from elsewhere. For
+    /// Python wheels, delvewheel adds a directory `NAME.libs` and makes Python
+    /// look there.
+    ///
+    /// Returns `None` if there is no such file. The list is empty if there is
+    /// one, but nothing is known about whether it fits.
+    fn find(&self, name: &str, user: &Binary, program: bool) -> Option<Vec<&'a Binary>> {
+        let own = user.dir();
+        let shared = self.shared.iter().copied();
+        let dirs = [own]
+            .into_iter()
+            .chain(shared.filter(|dir| !program && *dir != own));
+        let files: Vec<_> = dirs
+            .filter_map(|dir| Some((dir, *self.dirs.get(dir)?.get(name)?)))
+            .collect();
+        if files.is_empty() {
+            return None;
+        }
+        let known: Option<Vec<_>> = files
+            .into_iter()
+            .map(|(dir, file)| Some((dir, file?)))
+            .collect();
+        let fits = |file: &Binary| file.identity.arches == user.identity.arches;
+        // Programs for another architecture say nothing about this library.
+        let mut known = known.unwrap_or_default();
+        known.retain(|(dir, file)| *dir == own || fits(file));
+        if known.iter().any(|(_, file)| fits(file)) {
+            known.retain(|(_, file)| fits(file));
+        }
+        Some(known.into_iter().map(|(_, file)| file).collect())
+    }
 }
 
 /// The architectures of the programs that load a library, if they are known and

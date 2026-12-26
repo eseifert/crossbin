@@ -60,6 +60,42 @@ pub mod pe {
         file
     }
 
+    /// Adds a table of functions that others can use.
+    pub fn export(mut file: Vec<u8>, functions: &[&str]) -> Vec<u8> {
+        const SECTION: usize = 0x400;
+        let table = 0x1000 + (file.len() - SECTION) as u32;
+        let count = functions.len() as u32;
+        // Addresses of the functions, addresses of the names, numbers, names.
+        let start = table + 40;
+        let [pointers, numbers] = [start + 4 * count, start + 8 * count];
+        let words = [0, 0, 0, table, 1, count, count, start, pointers, numbers];
+        file.extend(words.map(u32::to_le_bytes).as_flattened());
+        file.extend(functions.iter().flat_map(|_| 0x1000_u32.to_le_bytes()));
+        let mut name = numbers + 2 * count;
+        for function in functions {
+            file.extend(name.to_le_bytes());
+            name += function.len() as u32 + 1;
+        }
+        file.extend((0..count as u16).flat_map(u16::to_le_bytes));
+        file.extend(functions.iter().flat_map(|name| name.bytes().chain([0])));
+        let size = (file.len() - SECTION) as u32;
+        for (at, value) in [
+            (0x58 + 112, table),
+            (0x58 + 116, name - table),
+            (0x58 + 240 + 8, size),
+            (0x58 + 240 + 16, size),
+        ] {
+            file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        file
+    }
+
+    /// The same for an ARM processor.
+    pub fn for_arm(mut file: Vec<u8>) -> Vec<u8> {
+        file[0x44..0x46].copy_from_slice(&0xaa64_u16.to_le_bytes());
+        file
+    }
+
     /// Like a program, but marked as a DLL.
     pub fn library(imports: &[&str]) -> Vec<u8> {
         let imports: Vec<(&str, &[&str])> = imports.iter().map(|dll| (*dll, &[][..])).collect();

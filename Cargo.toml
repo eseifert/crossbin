@@ -4,15 +4,15 @@ members = ["crates/*", "tools/win-api-versions"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MPL-2.0"
 repository = "https://github.com/eseifert/crossbin"
 
 [workspace.dependencies]
-crossbin-check = { path = "crates/crossbin-check", version = "0.2.0" }
-crossbin-run = { path = "crates/crossbin-run", version = "0.2.0" }
+crossbin-check = { path = "crates/crossbin-check", version = "0.3.0" }
+crossbin-run = { path = "crates/crossbin-run", version = "0.3.0" }
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "macho", "pe", "std"] }
 flate2 = "1.1"
 memchr = "2"
@@ -29,3 +29,10 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# For the programs that people download.
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+lto = true
+strip = true

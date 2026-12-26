@@ -41,4 +41,4 @@ For the same reason Crossbin only looks at what a program can observe: output, e
    git tag -s v0.2.0 -m "Crossbin 0.2.0" && git push origin v0.2.0
    ```
 
-GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all tests, publishes the packages on crates.io, installs the result, and creates the release with the changelog's text.
+GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all tests, builds the downloads with `tools/package.sh`, publishes the packages on crates.io, installs the result, and creates the release with the changelog's text and the downloads.

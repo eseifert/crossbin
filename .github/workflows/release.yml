@@ -1,5 +1,5 @@
 # Pushing a signed tag such as v0.1.0 releases that version, see "Releasing" in
-# README.md. Nothing is published unless the tag and all tests are good. After a
+# CONTRIBUTING.md. Nothing is published unless the tag and all tests are good. After a
 # failure, "Re-run failed jobs" continues where it stopped.
 name: Release
 
@@ -59,9 +59,40 @@ jobs:
     name: Tests
     uses: ./.github/workflows/ci.yml
 
+  downloads:
+    name: Download for ${{ matrix.target }}
+    needs: [tag, tests]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-26.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-26.04-arm
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - run: tools/package.sh "$TARGET"
+      - name: The program runs and does not need any library
+        run: |
+          tar -xzf "target/downloads/crossbin-$TARGET.tar.gz" -C "$RUNNER_TEMP"
+          test "$("$RUNNER_TEMP/crossbin" --version)" = "crossbin ${TAG#v}"
+          ! readelf --dynamic "$RUNNER_TEMP/crossbin" | grep NEEDED
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crossbin-${{ matrix.target }}
+          path: target/downloads
+          if-no-files-found: error
+
   publish:
     name: Publish on crates.io
-    needs: [tag, tests]
+    needs: downloads
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -116,10 +147,22 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # create the release
+      attestations: write # say which workflow has built the downloads
+      id-token: write # prove it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Add checksums
+        working-directory: downloads
+        run: sha256sum crossbin-*.tar.gz | tee SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: downloads/crossbin-*.tar.gz
       - name: Create the release with the changelog's text
         env:
           GH_TOKEN: ${{ github.token }}
@@ -128,4 +171,4 @@ jobs:
             $1 == "##" { wanted = $2 == version; next }
             wanted' CHANGELOG.md > notes.md
           gh release view "$TAG" > /dev/null 2>&1 ||
-            gh release create "$TAG" --verify-tag --title "Crossbin ${TAG#v}" --notes-file notes.md
+            gh release create "$TAG" --verify-tag --title "Crossbin ${TAG#v}" --notes-file notes.md downloads/*

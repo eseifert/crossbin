@@ -63,7 +63,14 @@ It opens `.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz` and `.tgz` files, and knows w
 
 ## Installing
 
-Crossbin runs on Linux. You need [Rust](https://rustup.rs) 1.89 or newer to install it:
+Crossbin is a single program for Linux. This downloads it to `~/.local/bin`:
+
+```sh
+curl -sSfL https://github.com/eseifert/crossbin/releases/latest/download/crossbin-x86_64-unknown-linux-musl.tar.gz |
+  tar -xz -C ~/.local/bin crossbin
+```
+
+For ARM processors, replace `x86_64` with `aarch64`. The [releases](https://github.com/eseifert/crossbin/releases) also have checksums. Or compile it yourself with [Rust](https://rustup.rs) 1.89 or newer:
 
 ```sh
 cargo install --locked crossbin

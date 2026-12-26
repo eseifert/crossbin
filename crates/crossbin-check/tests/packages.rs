@@ -67,11 +67,13 @@ fn findings(dir: &Path, checked: &Checked) -> Vec<(String, &'static str, Severit
     let mut all = Vec::new();
     for report in &checked.reports {
         let path = report.path.strip_prefix(dir).unwrap().to_str().unwrap();
+        // Windows separates directories with the other slash.
+        let path = path.replace('\\', "/");
         all.extend(
             report
                 .findings
                 .iter()
-                .map(|f| (path.to_owned(), f.rule, f.severity)),
+                .map(|f| (path.clone(), f.rule, f.severity)),
         );
     }
     all

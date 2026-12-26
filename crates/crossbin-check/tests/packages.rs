@@ -510,6 +510,74 @@ fn compares_programs_with_the_dylibs_of_the_package() {
 }
 
 #[test]
+fn misses_the_plugin_that_qt_needs() {
+    let app_with_library = || {
+        let mut library = pe::build(&[("Qt6Widgets.dll", &["??0QApplication@@Q"])], (6, 0));
+        library[0x57] = 0x20;
+        let qt = pe::export(pe::library(&[]), &["??0QApplication@@Q"]);
+        [("main.dll", library), ("Qt6Widgets.dll", qt)]
+    };
+    for constructor in [
+        "??0QApplication@@QEAA@AEAHPEAPEADH@Z",
+        "_ZN15QGuiApplicationC1ERiPPci",
+    ] {
+        let program = || pe::build(&[("Qt6Widgets.dll", &[constructor])], (6, 0));
+        let qt = || pe::export(pe::library(&[]), &[constructor]);
+        let error = expect("app.exe", "win-missing-qt-plugin", Severity::Error);
+        let app = || [("app.exe", program()), ("Qt6Widgets.dll", qt())];
+        assert_eq!(found(&app()), [error]);
+        let [exe, dll] = app();
+        let plugin = ("platforms/qwindows.dll", pe::library(&[]));
+        assert_eq!(found(&[exe, dll, plugin]), []);
+    }
+    // A launcher with everything in a library, and a library of Qt itself.
+    let [_, qt] = app_with_library();
+    for (name, errors) in [("main.dll", 1), ("Qt6QuickTest.dll", 0)] {
+        let [library, _] = app_with_library();
+        let files = [(name, library.1), ("Qt6Widgets.dll", qt.1.clone())];
+        assert_eq!(found(&files).len(), errors);
+    }
+    // Qt comes from somewhere else, and so may the plugin.
+    let program = pe::build(&[("Qt6Widgets.dll", &["??0QApplication@@Q"])], (6, 0));
+    let unknown = expect("app.exe", "win-unknown-dll", Severity::Warning);
+    assert_eq!(found(&[("app.exe", program)]), [unknown]);
+
+    let constructor = "__ZN12QApplicationC1ERiPPci";
+    let widgets = "@loader_path/../Frameworks/QtWidgets";
+    let start = |more: &[Vec<u8>]| [&[macho::min_version(11), macho::signature()], more].concat();
+    let program = macho::build(
+        macho::ARM64,
+        &start(&[macho::path(macho::LOAD_DYLIB, widgets)]),
+    );
+    let library = || macho::library(macho::ARM64, &start(&[]));
+    let app = || {
+        let program = macho::with_symbols(program.clone(), &[(1, constructor)], &[]);
+        let qt = macho::with_symbols(library(), &[], &[constructor]);
+        [
+            ("A.app/Contents/MacOS/a", program),
+            ("A.app/Contents/Frameworks/QtWidgets", qt),
+        ]
+    };
+    let rules = |files: &[File<'_>]| {
+        let mut found = found(files);
+        found.retain(|(_, _, severity)| *severity != Severity::Info);
+        found
+    };
+    let error = expect(
+        "A.app/Contents/MacOS/a",
+        "mac-missing-qt-plugin",
+        Severity::Error,
+    );
+    assert_eq!(rules(&app()), [error]);
+    let [exe, dylib] = app();
+    let plugin = (
+        "A.app/Contents/PlugIns/platforms/libqcocoa.dylib",
+        library(),
+    );
+    assert_eq!(rules(&[exe, dylib, plugin]), []);
+}
+
+#[test]
 fn compares_an_app_with_what_it_promises() {
     let plist = |version: &str| {
         let text = "<dict>\n<key>LSMinimumSystemVersion</key>\n\t<string>VERSION</string></dict>";

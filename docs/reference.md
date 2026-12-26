@@ -85,6 +85,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`win-missing-function`](../crates/crossbin-check/RULES.md#win-missing-function) | error | A DLL of the package lacks a function that is needed |
 | [`win-wrong-architecture`](../crates/crossbin-check/RULES.md#win-wrong-architecture) | error | A DLL of the package is for another processor |
 | [`win-old-vc-runtime`](../crates/crossbin-check/RULES.md#win-old-vc-runtime) | warning | The Visual C++ runtime of the package is older than the compiler |
+| [`win-missing-qt-plugin`](../crates/crossbin-check/RULES.md#win-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`win-api-too-new`](../crates/crossbin-check/RULES.md#win-api-too-new) | error | A function is newer than `--min-windows` |
 | [`win-subsystem-version`](../crates/crossbin-check/RULES.md#win-subsystem-version) | error | The file asks for a newer Windows than `--min-windows` |
 | [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version) | any | The file needs a newer macOS than it should |
@@ -92,6 +93,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`mac-foreign-dylib`](../crates/crossbin-check/RULES.md#mac-foreign-dylib) | error | A library is expected where only a package manager puts it |
 | [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error | A library of the package is missing |
 | [`mac-missing-symbol`](../crates/crossbin-check/RULES.md#mac-missing-symbol) | error | A library of the package lacks something that is needed |
+| [`mac-missing-qt-plugin`](../crates/crossbin-check/RULES.md#mac-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`mac-duplicate-rpath`](../crates/crossbin-check/RULES.md#mac-duplicate-rpath) | error | The same rpath twice, which newer versions of macOS refuse |
 | [`mac-broken-signature`](../crates/crossbin-check/RULES.md#mac-broken-signature) | error | The file was changed after it was signed |
 | [`mac-unsigned`](../crates/crossbin-check/RULES.md#mac-unsigned) | error | arm64 code without a signature |

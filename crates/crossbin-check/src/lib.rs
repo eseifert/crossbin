@@ -8,6 +8,7 @@
 mod host;
 mod macos;
 mod package;
+mod qt;
 mod rules;
 mod toolchain;
 mod version;
@@ -340,6 +341,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                 Facts::Windows(facts) => {
                     let shipped = |dll: &str| dlls.find(dll, binary, facts.program);
                     windows::judge(facts, &shipped, package.host, options, &mut report);
+                    if !dlls.qt_platform {
+                        windows::judge_qt(facts, &shipped, &mut report);
+                    }
                 }
                 Facts::MacOs(slices) => {
                     let used = used_arches(package, binary);
@@ -375,6 +379,8 @@ struct Dlls<'a> {
     dirs: BTreeMap<&'a Path, BTreeMap<String, Option<&'a Binary>>>,
     /// Directories of programs, and those of delvewheel.
     shared: BTreeSet<&'a Path>,
+    /// The package has a plugin that Qt needs for windows.
+    qt_platform: bool,
 }
 
 impl<'a> Dlls<'a> {
@@ -382,6 +388,7 @@ impl<'a> Dlls<'a> {
         let mut dlls = Self {
             dirs: BTreeMap::new(),
             shared: BTreeSet::new(),
+            qt_platform: qt::has_platform(&package.binaries, Format::Pe),
         };
         for binary in &package.binaries {
             let Some(facts) = binary.windows() else {

@@ -14,7 +14,7 @@ use object::{
 
 use crate::{
     Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name,
-    host::Host, shorten,
+    host::Host, qt, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
@@ -153,6 +153,39 @@ pub(crate) fn judge<'a>(
     }
     if undocumented > 0 {
         report.not_checked.push(Gap::WindowsFunctions(undocumented));
+    }
+}
+
+/// Reports programs that need a plugin of Qt. The package has none.
+pub(crate) fn judge_qt<'a>(
+    facts: &Facts,
+    shipped: &dyn Fn(&str) -> Option<Vec<&'a Binary>>,
+    report: &mut Report,
+) {
+    let starts = |import: &&Imported| import.functions.iter().any(|name| qt::starts(name));
+    // Some programs only consist of a small launcher and a library.
+    let Some(import) = facts.imports.iter().find(starts) else {
+        return;
+    };
+    if qt::is_own(&report.path) {
+        return;
+    }
+    // Otherwise Qt and its plugins come from somewhere else.
+    if shipped(&import.dll).is_some_and(|files| !files.is_empty()) {
+        report.findings.push(Finding {
+            rule: "win-missing-qt-plugin",
+            severity: Severity::Error,
+            arch: None,
+            message:
+                "uses Qt, but the package has no platforms\\qwindows.dll, which Qt loads by itself"
+                    .into(),
+            help: Some("copy the plugins of Qt into the package"),
+            fix: Some(Fix {
+                toolchain: None,
+                how: "this program of Qt copies them, along with all DLLs",
+                line: "windeployqt FILE".into(),
+            }),
+        });
     }
 }
 

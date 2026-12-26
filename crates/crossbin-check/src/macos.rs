@@ -15,8 +15,8 @@ use object::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Binary, Error, Finding, Fix, Options, Report, Severity, Toolchain, Version, arch_name,
-    package::Package, shorten,
+    Binary, Error, Finding, Fix, Format, Options, Report, Severity, Toolchain, Version, arch_name,
+    package::Package, qt, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
@@ -66,7 +66,11 @@ enum Signature {
 }
 
 /// The libraries of a package by the name of the file.
-pub(crate) struct Dylibs<'a>(HashMap<&'a OsStr, Vec<&'a Binary>>);
+pub(crate) struct Dylibs<'a> {
+    files: HashMap<&'a OsStr, Vec<&'a Binary>>,
+    /// The package has a plugin that Qt needs for windows.
+    qt_platform: bool,
+}
 
 impl<'a> Dylibs<'a> {
     pub fn of(package: &'a Package) -> Self {
@@ -76,13 +80,16 @@ impl<'a> Dylibs<'a> {
                 files.entry(name).or_default().push(binary);
             }
         }
-        Self(files)
+        Self {
+            files,
+            qt_platform: qt::has_platform(&package.binaries, Format::MachO),
+        }
     }
 
-    fn find(&self, path: &str, arch: &str) -> impl Iterator<Item = &'a Binary> {
+    pub fn find(&self, path: &str, arch: &str) -> impl Iterator<Item = &'a Binary> {
         let files = Path::new(path)
             .file_name()
-            .and_then(|name| self.0.get(name));
+            .and_then(|name| self.files.get(name));
         (files.into_iter().flatten().copied())
             .filter(move |file| file.macos(arch).is_some_and(|facts| !facts.program))
     }
@@ -134,6 +141,7 @@ pub(crate) fn judge(
     report: &mut Report,
 ) {
     let toolchain = report.toolchain;
+    let own_qt = qt::is_own(&report.path);
     let twice = (facts.rpaths.iter().enumerate())
         .find(|(index, rpath)| facts.rpaths[..*index].contains(rpath));
     let mut add = |rule, severity, message, help, fix| {
@@ -227,6 +235,24 @@ pub(crate) fn judge(
                 toolchain: None,
                 how: "or run this for the file before you sign it, which removes one of them",
                 line: format!("install_name_tool -delete_rpath {rpath} FILE"),
+            }),
+        );
+    }
+
+    let starts_qt = |dylib: &&Dylib| {
+        dylib.symbols.iter().any(|name| qt::starts(name))
+            && around.libraries.find(&dylib.path, arch).next().is_some()
+    };
+    if !around.libraries.qt_platform && !own_qt && facts.dylibs.iter().any(|d| starts_qt(&d)) {
+        add(
+            "mac-missing-qt-plugin",
+            Severity::Error,
+            "uses Qt, but the package has no libqcocoa.dylib, which Qt loads by itself".into(),
+            Some("copy the plugins of Qt into the app"),
+            Some(Fix {
+                toolchain: None,
+                how: "this program of Qt copies them, along with all libraries",
+                line: "macdeployqt MyApp.app".into(),
             }),
         );
     }

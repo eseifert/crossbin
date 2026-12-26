@@ -72,6 +72,12 @@ Ship the DLLs that come with your compiler, from its directory `VC\Redist`. The 
 
 *error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture. Hybrid files (ARM64EC and ARM64X), which work for arm64 and x86-64, are not reported.
 
+## `win-missing-qt-plugin`
+
+*error.* The program uses Qt, and the package has Qt's DLLs, but not the plugin `platforms\qwindows.dll`. Qt loads it by itself when the program starts, so no file mentions it. Without it, the program ends with "no Qt platform plugin could be initialized".
+
+`windeployqt` from Qt copies it together with all DLLs and other plugins. If your program keeps the plugins in another directory, it needs a file `qt.conf` that says so, see [Qt's documentation](https://doc.qt.io/qt-6/windows-deployment.html). Crossbin only looks whether the package has the plugin, not whether it is in the right place.
+
 ## `win-api-too-new`
 
 *error.* The file uses functions that Microsoft documents only for a newer Windows than `--min-windows`. If one of them is missing, Windows does not start the program at all. Raise `--min-windows` if you do not support older versions. Otherwise look the function up while the program runs, with `GetProcAddress`.
@@ -139,6 +145,10 @@ install_name_tool -delete_rpath @loader_path/../lib FILE
 ## `mac-missing-symbol`
 
 *error.* The file uses functions or data of a library in the package, but that library does not have them. macOS then stops the program with "Symbol not found". Usually, the library comes from another version than the one that the program was linked with. Copy the libraries from the installation that you build with, and all of them together.
+
+## `mac-missing-qt-plugin`
+
+*error.* The program uses Qt, and the package has Qt's libraries, but not the plugin `libqcocoa.dylib`. Qt loads it by itself when the program starts, so no file mentions it. [`macdeployqt`](https://doc.qt.io/qt-6/macos-deployment.html) from Qt copies it to `Contents/PlugIns/platforms` in the app, together with all libraries.
 
 ## `mac-unsigned`
 

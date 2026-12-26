@@ -205,7 +205,13 @@ fn judge_dylib(
             let problem = if rpaths.is_empty() {
                 "the binary has no rpath to look it up in".to_owned()
             } else {
-                let tried: Vec<&str> = rpaths.iter().map(|(_, rpath)| *rpath).collect();
+                // Programs of a package often have the same.
+                let mut tried: Vec<&str> = Vec::new();
+                for (_, rpath) in &rpaths {
+                    if !tried.contains(rpath) {
+                        tried.push(rpath);
+                    }
+                }
                 format!("not found in any rpath ({})", tried.join(", "))
             };
             (

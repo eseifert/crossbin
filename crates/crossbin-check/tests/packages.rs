@@ -232,6 +232,66 @@ fn libraries_use_the_rpaths_of_the_program() {
 }
 
 #[test]
+fn ignores_the_part_of_a_library_that_no_program_uses() {
+    let library = |cpu| {
+        let dependency = macho::path(macho::LOAD_DYLIB, "@rpath/libb.dylib");
+        let commands = [macho::min_version(11), macho::signature(), dependency];
+        (cpu, macho::library(cpu, &commands))
+    };
+    let program = |cpu| {
+        let rpath = macho::path(macho::RPATH, "@executable_path/lib");
+        macho::build(cpu, &[macho::min_version(11), macho::signature(), rpath])
+    };
+    let both = macho::universal(&[library(macho::X86_64), library(macho::ARM64)]);
+    let (arm64, _) = library(macho::ARM64);
+    let errors = |files: &[File<'_>]| {
+        let mut errors = found(files);
+        errors.retain(|(_, _, severity)| *severity != Severity::Info);
+        errors
+    };
+
+    let libraries = || {
+        [
+            ("lib/liba.dylib", both.clone()),
+            ("lib/libb.dylib", both.clone()),
+        ]
+    };
+    let [a, b] = libraries();
+    assert_eq!(errors(&[("app", program(arm64)), a, b]), []);
+    // Without the program, nobody knows who loads the library and how.
+    assert_eq!(errors(&libraries()).len(), 4);
+    // A helper inside the app does not load the libraries of the app.
+    let app = |helper| {
+        let [(_, a), _] = libraries();
+        found(&[
+            ("My.app/Contents/MacOS/app", program(arm64)),
+            ("My.app/Contents/Frameworks/liba.dylib", a),
+            (helper, program(macho::X86_64)),
+        ])
+    };
+    let parts = |helper| {
+        let missing = |f: &&(_, &str, _)| f.1 == "mac-missing-dylib";
+        app(helper).iter().filter(missing).count()
+    };
+    assert_eq!(
+        parts("My.app/Contents/Frameworks/Update.framework/update"),
+        1
+    );
+    assert_eq!(parts("My.app/Contents/MacOS/other"), 2);
+    // The part that the program uses still counts.
+    let [a, _] = libraries();
+    let missing = errors(&[("app", program(arm64)), a]);
+    assert_eq!(
+        missing,
+        [expect(
+            "lib/liba.dylib",
+            "mac-missing-dylib",
+            Severity::Error
+        )]
+    );
+}
+
+#[test]
 fn notices_binaries_for_a_newer_macos_than_the_rest() {
     let library =
         |version, sdk| macho::library(ARM64, &[macho::versions(version, sdk), macho::signature()]);

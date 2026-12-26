@@ -333,7 +333,11 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     windows::judge(facts, &shipped, package.host, options, &mut report);
                 }
                 Facts::MacOs(slices) => {
+                    let used = used_arches(package, binary);
                     for (arch, facts) in slices {
+                        if used.as_ref().is_some_and(|used| !used.contains(arch)) {
+                            continue;
+                        }
                         let label = (slices.len() > 1).then(|| arch.clone());
                         let around = surroundings(packages, package, binary, arch);
                         macos::judge(facts, arch, label, &around, options, &mut report);
@@ -370,6 +374,37 @@ fn shipped(package: &Package, dir: &Path, program: bool) -> BTreeSet<String> {
     dirs.into_iter()
         .flat_map(|dir| package.names_in(dir))
         .collect()
+}
+
+/// The architectures of the programs that load a library, if they are known and
+/// the library has at least one of them. Nobody loads its other parts.
+fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> {
+    fn slices(binary: &Binary) -> impl Iterator<Item = &(String, macos::Facts)> {
+        match &binary.facts {
+            Facts::MacOs(slices) => slices.iter(),
+            Facts::Windows(_) => [].iter(),
+        }
+    }
+    let app = library
+        .path
+        .ancestors()
+        .find(|dir| dir.extension().is_some_and(|extension| extension == "app"));
+    let own: BTreeSet<&str> = slices(library).map(|(arch, _)| arch.as_str()).collect();
+    if own.len() < 2 || slices(library).any(|(_, facts)| facts.program) {
+        return None;
+    }
+    let used: BTreeSet<String> = package
+        .binaries
+        .iter()
+        // An app may contain helpers for more systems than it runs on itself.
+        .filter(|other| app.is_none_or(|app| other.dir() == app.join("Contents/MacOS")))
+        .flat_map(slices)
+        .filter(|(_, facts)| facts.program)
+        .map(|(arch, _)| arch.clone())
+        .collect();
+    used.iter()
+        .any(|arch| own.contains(arch.as_str()))
+        .then_some(used)
 }
 
 fn surroundings<'a>(

@@ -3,6 +3,7 @@
 - [`crossbin check`](#crossbin-check)
 - [Rules](#rules)
 - [JSON output](#json-output)
+- [Reports for GitHub and GitLab](#reports-for-github-and-gitlab)
 - [`crossbin explain`](#crossbin-explain)
 - [`crossbin run`](#crossbin-run)
 - [`crossbin doctor`](#crossbin-doctor)
@@ -28,7 +29,8 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `--min-macos <VERSION>` | The oldest macOS that has to work, such as `11.0`. For arm64, anything older counts as `11.0`, the first version for Apple silicon | what each file asks for |
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
 | `--strict` | Exit with 1 for warnings, too | |
-| `--format <FORMAT>` | `text` for people, `json` for scripts | `text` |
+| `--format <FORMAT>` | `text` for people and AI agents, [`json`](#json-output) for scripts, [`github`](#reports-for-github-and-gitlab) or [`gitlab`](#reports-for-github-and-gitlab) | `text` |
+| `--output <FILE>` | Write the report to this file, and the text to the screen | the report goes to the screen |
 
 | Exit code | Meaning |
 |---|---|
@@ -133,6 +135,14 @@ All loose files of a directory count as one package, and so do the contents of e
 | `not_checked` | Questions that the check could not answer |
 
 Files that could not be read are not in the list. They are reported on the standard error output, and the exit code is 2.
+
+## Reports for GitHub and GitLab
+
+`--format github` prints the text, followed by notes for GitHub Actions. They appear on the page of the workflow run, and in the "Checks" tab of a pull request. Each problem gets one note, however many files have it, because GitHub shows only ten errors and ten warnings of each step. If the environment variable `GITHUB_STEP_SUMMARY` is set, as in every job, Crossbin also adds a summary to the page of the run.
+
+`--format gitlab` makes a [code quality report](https://docs.gitlab.com/ci/testing/code_quality/), which GitLab shows in merge requests. Errors have the severity `critical` there, and warnings `minor`. GitLab only shows what differs from the target branch, so the report has to exist there, too.
+
+Both leave out findings of the severity `info`.
 
 ## `crossbin explain`
 

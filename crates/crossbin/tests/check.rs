@@ -5,7 +5,7 @@
 #[path = "../../crossbin-check/tests/binaries/mod.rs"]
 mod binaries;
 
-use std::{fs, path::Path, process::Command};
+use std::{collections::BTreeSet, fs, path::Path, process::Command};
 
 use binaries::pe;
 
@@ -89,6 +89,76 @@ fn people_decide_what_counts() {
     let (code, out, err) = check(dir.path(), &["a.dll", "--ignore", "win-nonsense"]);
     assert_eq!((code, &*out), (Some(2), ""));
     assert!(err.contains("no such rule"), "{err}");
+}
+
+#[test]
+fn reports_to_github() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("50%_app")).unwrap();
+    for name in ["a.dll", "b.dll"] {
+        let library = pe::library(&["VCRUNTIME140.dll", "driver.dll"]);
+        fs::write(dir.path().join("50%_app").join(name), library).unwrap();
+    }
+    let summary = dir.path().join("summary.md");
+    fs::write(&summary, "From an earlier command\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
+        .args(["check", "--format", "github", ".", "50%_app/a.dll"])
+        .current_dir(dir.path())
+        .env("GITHUB_STEP_SUMMARY", &summary)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let out = String::from_utf8(output.stdout).unwrap();
+    assert!(out.starts_with(".: 2 binaries, 2 will not run everywhere\n"));
+    let notes: Vec<&str> = out.lines().filter(|line| line.starts_with("::")).collect();
+    // One for both files, and one for the file that was named as well.
+    assert_eq!(notes.len(), 4, "{notes:?}");
+    assert!(notes[0].starts_with("::error title=Crossbin%3A win-vc-runtime::needs vcruntime140"));
+    assert!(notes[0].contains("%0Ain 50%25_app/a.dll, 50%25_app/b.dll%0Ahelp: "));
+    assert!(notes[1].starts_with("::warning title=Crossbin%3A win-unknown-dll::"));
+
+    let summary = fs::read_to_string(summary).unwrap();
+    assert!(summary.starts_with("From an earlier command\n### Crossbin\n"));
+    assert!(
+        summary.contains("<br>in 50%\\_app/a.dll, 50%\\_app/b.dll\n"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn reports_to_gitlab() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("dist")).unwrap();
+    for name in ["a.dll", "b.dll"] {
+        let library = pe::library(&["VCRUNTIME140.dll", "driver.dll"]);
+        fs::write(dir.path().join("dist").join(name), library).unwrap();
+    }
+    let args = ["--format", "gitlab", "--output", "report.json", "./dist"];
+    let (code, out, _) = check(dir.path(), &args);
+    assert_eq!(code, Some(1));
+    assert!(out.starts_with("./dist: 2 binaries, 2 will not run everywhere\n"));
+    let report = fs::read(dir.path().join("report.json")).unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&report).unwrap();
+    let issues = report.as_array().unwrap();
+    assert_eq!(issues.len(), 4);
+    assert_eq!(issues[0]["check_name"], "win-vc-runtime");
+    assert_eq!(issues[0]["severity"], "critical");
+    assert_eq!(issues[0]["location"]["path"], "dist/a.dll");
+    assert_eq!(issues[0]["location"]["lines"]["begin"], 1);
+    let fingerprint = |issue: &serde_json::Value| issue["fingerprint"].to_string();
+    let different: BTreeSet<_> = issues.iter().map(fingerprint).collect();
+    assert_eq!(different.len(), 4);
+    // It has to stay the same in later versions, or GitLab reports old
+    // problems as new.
+    assert_eq!(issues[0]["fingerprint"], "8233956c82a245e2");
+
+    // Nothing found is an empty list, not an empty file.
+    let args = ["--format", "gitlab", "dist", "--ignore", "win-vc-runtime"];
+    let (code, out, _) = check(
+        dir.path(),
+        &[&args[..], &["--ignore", "win-unknown-dll"]].concat(),
+    );
+    assert_eq!((code, &*out), (Some(0), "[]\n"));
 }
 
 #[test]

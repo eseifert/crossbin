@@ -1,0 +1,314 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Turns the results of `crossbin check` into text for people and CI systems.
+
+use std::{
+    cmp::Reverse,
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
+
+use crossbin_check::{Finding, Fix, Gap, Report, Severity};
+use serde_json::json;
+
+/// What was found in one of the paths on the command line.
+pub struct Checked {
+    pub path: PathBuf,
+    pub reports: Vec<Report>,
+    /// Something could not be checked.
+    pub incomplete: bool,
+}
+
+pub fn text(checked: &[Checked]) -> String {
+    let lines: Vec<String> = checked.iter().flat_map(text_of).collect();
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+fn text_of(checked: &Checked) -> Vec<String> {
+    let mut lines = vec![match checked.reports.as_slice() {
+        [] => return Vec::new(),
+        [report] => {
+            let arches = report.identity.arches.join(", ");
+            let verdict = match worst(report) {
+                Some(Severity::Error) => "will not run everywhere",
+                Some(Severity::Warning) => "may not run everywhere",
+                _ => "no problems found",
+            };
+            format!("{} ({arches}): {verdict}", report.path.display())
+        }
+        _ => headline(checked),
+    }];
+    let mut advice = Advice::default();
+    for problem in problems(checked) {
+        lines.push(format!(
+            "  {}: {} ({})",
+            problem.kind(),
+            problem.finding.message,
+            problem.finding.rule
+        ));
+        if checked.reports.len() > 1 {
+            lines.push(format!("    in {}", problem.places(str::to_owned)));
+        }
+        for (help, fix) in advice.unsaid(&problem) {
+            lines.extend(help.map(|help| format!("    help: {help}")));
+            if let Some(fix) = fix {
+                lines.push(format!("    fix{}: {}", audience(fix), fix.how));
+                lines.push(format!("      {}", fix.line));
+            }
+        }
+    }
+    let gaps = || {
+        checked
+            .reports
+            .iter()
+            .flat_map(|report| &report.not_checked)
+    };
+    let functions = gaps()
+        .map(|gap| match gap {
+            Gap::WindowsFunctions(count) => *count,
+            Gap::MacFunctions => 0,
+        })
+        .sum();
+    if functions > 0 {
+        lines.push(format!(
+            "  not checked: {}",
+            Gap::WindowsFunctions(functions)
+        ));
+    }
+    if gaps().any(|gap| *gap == Gap::MacFunctions) {
+        lines.push(format!("  not checked: {}", Gap::MacFunctions));
+    }
+    lines
+}
+
+/// Fails for names of files that are not Unicode.
+pub fn json(checked: &[Checked]) -> serde_json::Result<String> {
+    let reports: Vec<&Report> = checked.iter().flat_map(|c| &c.reports).collect();
+    Ok(serde_json::to_string_pretty(&reports)? + "\n")
+}
+
+/// Commands for the log of GitHub Actions, which turn into notes on the page of
+/// the run and in the checks of the pull request.
+///
+/// GitHub shows only ten errors and ten warnings of each step. So each problem
+/// gets one note, however many files have it.
+pub fn github_notes(checked: &[Checked]) -> String {
+    let mut out = String::new();
+    for problem in checked.iter().flat_map(problems) {
+        let command = match problem.finding.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Info => continue,
+        };
+        let mut message = format!(
+            "{}\nin {}",
+            problem.finding.message,
+            problem.places(str::to_owned)
+        );
+        for (help, fix) in Advice::default().unsaid(&problem) {
+            message.extend(help.map(|help| format!("\nhelp: {help}")));
+            if let Some(fix) = fix {
+                message += &format!("\nfix{}: {}\n{}", audience(fix), fix.how, fix.line);
+            }
+        }
+        // As in https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
+        let message = message
+            .replace('%', "%25")
+            .replace('\r', "%0D")
+            .replace('\n', "%0A");
+        let title = format!("Crossbin%3A {}", problem.finding.rule);
+        out += &format!("::{command} title={title}::{message}\n");
+    }
+    out
+}
+
+/// Markdown for the page of a run in GitHub Actions.
+pub fn github_summary(checked: &[Checked]) -> String {
+    let mut out = "### Crossbin\n".to_owned();
+    for checked in checked {
+        out += &format!("\n{}\n", markdown(&headline(checked)));
+        let mut advice = Advice::default();
+        for problem in problems(checked) {
+            if problem.finding.severity == Severity::Info {
+                continue;
+            }
+            out += &format!(
+                "\n- **{}**: {} (`{}`)<br>in {}\n",
+                problem.kind(),
+                markdown(&problem.finding.message),
+                problem.finding.rule,
+                problem.places(markdown)
+            );
+            for (help, fix) in advice.unsaid(&problem) {
+                out.extend(help.map(|help| format!("\n  Help: {}\n", markdown(help))));
+                if let Some(fix) = fix {
+                    out += &format!(
+                        "\n  Fix{}: {}\n\n  ```sh\n  {}\n  ```\n",
+                        audience(fix),
+                        markdown(fix.how),
+                        fix.line
+                    );
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A report for GitLab, see <https://docs.gitlab.com/ci/testing/code_quality/>.
+pub fn gitlab(checked: &[Checked]) -> String {
+    let mut issues = Vec::new();
+    for report in checked.iter().flat_map(|checked| &checked.reports) {
+        for finding in &report.findings {
+            let severity = match finding.severity {
+                Severity::Error => "critical",
+                Severity::Warning => "minor",
+                Severity::Info => continue,
+            };
+            let path = report.path.display().to_string().replace('\\', "/");
+            let path = path.trim_start_matches("./");
+            let arch = finding.arch.as_deref().unwrap_or_default();
+            let advice = finding.help.map_or_else(String::new, |s| format!(" ({s})"));
+            issues.push(json!({
+                "description": format!("{}{advice}", finding.message),
+                "check_name": finding.rule,
+                "fingerprint": fingerprint(&[path, arch, finding.rule, &finding.message]),
+                "severity": severity,
+                // Binaries have no lines, but GitLab wants one.
+                "location": {"path": path, "lines": {"begin": 1}},
+            }));
+        }
+    }
+    format!("{:#}\n", json!(issues))
+}
+
+/// GitLab compares problems with those of the target branch by this value, so
+/// it must never depend on the version of a library: FNV-1a with 64 bits.
+fn fingerprint(parts: &[&str]) -> String {
+    let bytes = parts.iter().flat_map(|part| part.bytes().chain([0]));
+    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
+}
+
+/// Keeps names of files and libraries from being read as Markdown or HTML.
+fn markdown(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        if "\\`*_[]<>|#&~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A finding that several files may share.
+struct Problem<'a> {
+    root: &'a Path,
+    finding: &'a Finding,
+    found: Vec<(&'a Path, &'a Finding)>,
+}
+
+impl Problem<'_> {
+    /// The severity, and the architecture if the file has several.
+    fn kind(&self) -> String {
+        let arch = self.finding.arch.as_ref();
+        let arch = arch.map_or_else(String::new, |arch| format!(" [{arch}]"));
+        format!("{}{arch}", self.finding.severity)
+    }
+
+    fn places(&self, escape: impl Fn(&str) -> String) -> String {
+        const SHOWN: usize = 3;
+        let names: Vec<String> = self
+            .found
+            .iter()
+            .take(SHOWN)
+            .map(|(file, _)| match file.strip_prefix(self.root) {
+                Ok(inside) if inside != Path::new("") => escape(&inside.display().to_string()),
+                _ => escape(&file.display().to_string()),
+            })
+            .collect();
+        let more = match self.found.len().saturating_sub(SHOWN) {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        names.join(", ") + &more
+    }
+}
+
+/// Lists each problem once, however many files have it. The worst come first.
+fn problems(checked: &Checked) -> Vec<Problem<'_>> {
+    let mut problems: Vec<Problem<'_>> = Vec::new();
+    for report in &checked.reports {
+        for finding in &report.findings {
+            // The advice may differ, because it depends on the compiler.
+            let same = |other: &Finding| {
+                (other.rule, other.severity) == (finding.rule, finding.severity)
+                    && (&other.arch, &other.message) == (&finding.arch, &finding.message)
+            };
+            let found = (report.path.as_path(), finding);
+            match problems.iter_mut().find(|problem| same(problem.finding)) {
+                Some(problem) => problem.found.push(found),
+                None => problems.push(Problem {
+                    root: &checked.path,
+                    finding,
+                    found: vec![found],
+                }),
+            }
+        }
+    }
+    problems.sort_by_key(|problem| (problem.finding.severity, Reverse(problem.found.len())));
+    problems
+}
+
+fn headline(checked: &Checked) -> String {
+    let count = |severity| {
+        let reports = checked.reports.iter();
+        reports.filter(|r| worst(r) == Some(severity)).count()
+    };
+    let verdict = match (count(Severity::Error), count(Severity::Warning)) {
+        (0, 0) => "no problems found".to_owned(),
+        (0, some) => format!("{some} may not run everywhere"),
+        (some, _) => format!("{some} will not run everywhere"),
+    };
+    let binaries = match checked.reports.len() {
+        1 => "1 binary".to_owned(),
+        count => format!("{count} binaries"),
+    };
+    format!("{}: {binaries}, {verdict}", checked.path.display())
+}
+
+fn worst(report: &Report) -> Option<Severity> {
+    report.findings.iter().map(|f| f.severity).min()
+}
+
+fn audience(fix: &Fix) -> String {
+    let toolchain = fix.toolchain;
+    toolchain.map_or_else(String::new, |toolchain| format!(" for {toolchain}"))
+}
+
+/// Says everything only once.
+#[derive(Default)]
+struct Advice {
+    helps: BTreeSet<&'static str>,
+    fixes: BTreeSet<String>,
+}
+
+impl Advice {
+    fn unsaid<'a>(
+        &mut self,
+        problem: &Problem<'a>,
+    ) -> Vec<(Option<&'static str>, Option<&'a Fix>)> {
+        let mut new = Vec::new();
+        for (_, finding) in &problem.found {
+            let help = finding.help.filter(|help| self.helps.insert(help));
+            let fix = finding.fix.as_ref();
+            new.push((help, fix.filter(|f| self.fixes.insert(f.line.clone()))));
+        }
+        new
+    }
+}

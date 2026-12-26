@@ -3,19 +3,22 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 mod doctor;
+mod report;
 
 use std::{
-    cmp::Reverse,
-    collections::BTreeSet,
+    env,
     ffi::OsString,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
 };
 
 use clap::{Parser, Subcommand, ValueEnum};
-use crossbin_check::{Finding, Gap, Options, Report, Severity, Version, check_all};
+use crossbin_check::{Options, Severity, Version, check_all};
 use crossbin_run::{Outcome, Runner};
+use report::Checked;
 
 const MORE: &str = "\
 Examples:
@@ -75,9 +78,12 @@ enum Command {
         /// Exit with 1 for warnings, too.
         #[arg(long)]
         strict: bool,
-        /// Text for people or JSON for scripts.
-        #[arg(long, value_enum, default_value_t = Output::Text)]
-        format: Output,
+        /// How to report the results.
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+        /// Write the report to this file, and the text to the screen.
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
     },
     /// Explain a rule of `check` and how to solve the problem.
     ///
@@ -116,9 +122,15 @@ enum Command {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-enum Output {
+enum Format {
+    /// For people and AI agents.
     Text,
+    /// For scripts.
     Json,
+    /// Text with notes for GitHub Actions.
+    Github,
+    /// A code quality report for GitLab.
+    Gitlab,
 }
 
 const TIMED_OUT: u8 = 124;
@@ -133,17 +145,26 @@ fn main() -> ExitCode {
             ignore,
             strict,
             format,
+            output,
         } => {
             let options = Options {
                 min_windows,
                 min_macos,
             };
-            let worst = check_paths(&paths, &options, &ignore, format);
-            match worst {
-                Err(Incomplete) => ExitCode::from(2),
-                Ok(Some(Severity::Error)) => ExitCode::from(1),
-                Ok(Some(Severity::Warning)) if strict => ExitCode::from(1),
-                Ok(_) => ExitCode::SUCCESS,
+            let checked = check_paths(&paths, &options, &ignore);
+            if let Err(e) = write_report(&checked, format, output.as_deref()) {
+                eprintln!("crossbin: {e}");
+                return ExitCode::from(2);
+            }
+            let reports = checked.iter().flat_map(|checked| &checked.reports);
+            let findings = reports.flat_map(|report| &report.findings);
+            let worst = findings.map(|finding| finding.severity).min();
+            if checked.iter().any(|checked| checked.incomplete) {
+                ExitCode::from(2)
+            } else if worst == Some(Severity::Error) || strict && worst == Some(Severity::Warning) {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
             }
         }
         Command::Explain { rule } => explain(rule.as_deref()),
@@ -206,183 +227,56 @@ fn known_rule(name: &str) -> Result<String, &'static str> {
         .ok_or("no such rule; `crossbin explain` lists all")
 }
 
-/// Something could not be checked.
-struct Incomplete;
-
-/// Returns the worst severity that was found.
-fn check_paths(
-    paths: &[PathBuf],
-    options: &Options,
-    ignore: &[String],
-    format: Output,
-) -> Result<Option<Severity>, Incomplete> {
-    let mut reports = Vec::new();
-    let mut failed = false;
-    for path in paths {
+fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<Checked> {
+    let check = |path: &PathBuf| {
         let mut checked = check_all(path, options);
+        for (file, e) in &checked.failures {
+            eprintln!("crossbin: {}: {e}", file.display());
+        }
+        let empty = checked.reports.is_empty() && checked.failures.is_empty();
+        if empty {
+            eprintln!("crossbin: {}: contains no binaries", path.display());
+        }
         for report in &mut checked.reports {
             report
                 .findings
                 .retain(|finding| !ignore.iter().any(|rule| rule == finding.rule));
         }
-        for (file, e) in &checked.failures {
-            eprintln!("crossbin: {}: {e}", file.display());
-            failed = true;
+        Checked {
+            path: path.clone(),
+            incomplete: empty || !checked.failures.is_empty(),
+            reports: checked.reports,
         }
-        if checked.reports.is_empty() && checked.failures.is_empty() {
-            eprintln!("crossbin: {}: contains no binaries", path.display());
-            failed = true;
-        }
-        if let Output::Text = format {
-            match checked.reports.as_slice() {
-                [report] => print(report),
-                reports => print_together(path, reports),
-            }
-        }
-        reports.extend(checked.reports);
-    }
-    if let Output::Json = format {
-        match serde_json::to_string_pretty(&reports) {
-            Ok(json) => println!("{json}"),
-            Err(e) => {
-                eprintln!("crossbin: {e}");
-                failed = true;
-            }
-        }
-    }
-    if failed {
-        return Err(Incomplete);
-    }
-    let findings = reports.iter().flat_map(|report| &report.findings);
-    Ok(findings.map(|finding| finding.severity).min())
-}
-
-/// Lists each problem once, however many files have it.
-fn print_together(path: &Path, reports: &[Report]) {
-    if reports.is_empty() {
-        return;
-    }
-    let count = |severity| {
-        let has = |r: &&Report| r.findings.iter().map(|f| f.severity).min() == Some(severity);
-        reports.iter().filter(has).count()
     };
-    let verdict = match (count(Severity::Error), count(Severity::Warning)) {
-        (0, 0) => "no problems found".to_owned(),
-        (0, some) => format!("{some} may not run everywhere"),
-        (some, _) => format!("{some} will not run everywhere"),
-    };
-    println!("{}: {} binaries, {verdict}", path.display(), reports.len());
+    paths.iter().map(check).collect()
+}
 
-    let mut groups: Vec<Vec<(&Report, &Finding)>> = Vec::new();
-    for report in reports {
-        for finding in &report.findings {
-            // The advice may differ, because it depends on the compiler.
-            let same = |other: &Finding| {
-                (other.rule, other.severity, &other.arch, &other.message)
-                    == (
-                        finding.rule,
-                        finding.severity,
-                        &finding.arch,
-                        &finding.message,
-                    )
-            };
-            match groups.iter_mut().find(|group| same(group[0].1)) {
-                Some(group) => group.push((report, finding)),
-                None => groups.push(vec![(report, finding)]),
+fn write_report(checked: &[Checked], format: Format, output: Option<&Path>) -> io::Result<()> {
+    let report = match format {
+        Format::Text => report::text(checked),
+        Format::Json => report::json(checked)?,
+        Format::Gitlab => report::gitlab(checked),
+        Format::Github => {
+            if let Some(file) = env::var_os("GITHUB_STEP_SUMMARY") {
+                let mut file = fs::OpenOptions::new()
+                    .append(true)
+                    .create(true)
+                    .open(file)?;
+                file.write_all(report::github_summary(checked).as_bytes())?;
             }
+            report::text(checked) + &report::github_notes(checked)
         }
-    }
-    groups.sort_by_key(|group| (group[0].1.severity, Reverse(group.len())));
-    let mut advice = Advice::default();
-    for group in groups {
-        const SHOWN: usize = 3;
-        print_finding(group[0].1);
-        let names: Vec<String> = group
-            .iter()
-            .take(SHOWN)
-            .map(|(report, _)| {
-                let file = &report.path;
-                file.strip_prefix(path)
-                    .unwrap_or(file)
-                    .display()
-                    .to_string()
-            })
-            .collect();
-        let more = match group.len().saturating_sub(SHOWN) {
-            0 => String::new(),
-            more => format!(" and {more} more"),
-        };
-        println!("    in {}{more}", names.join(", "));
-        for (_, finding) in group {
-            advice.print(finding);
-        }
-    }
-
-    let gaps = || reports.iter().flat_map(|report| &report.not_checked);
-    let functions = gaps()
-        .map(|gap| match gap {
-            Gap::WindowsFunctions(count) => *count,
-            Gap::MacFunctions => 0,
-        })
-        .sum();
-    if functions > 0 {
-        println!("  not checked: {}", Gap::WindowsFunctions(functions));
-    }
-    if gaps().any(|gap| *gap == Gap::MacFunctions) {
-        println!("  not checked: {}", Gap::MacFunctions);
-    }
-}
-
-fn print(report: &Report) {
-    let worst = report.findings.iter().map(|f| f.severity).min();
-    let verdict = match worst {
-        Some(Severity::Error) => "will not run everywhere",
-        Some(Severity::Warning) => "may not run everywhere",
-        _ => "no problems found",
     };
-    let arches = report.identity.arches.join(", ");
-    println!("{} ({arches}): {verdict}", report.path.display());
-    let mut advice = Advice::default();
-    for finding in &report.findings {
-        print_finding(finding);
-        advice.print(finding);
-    }
-    for question in &report.not_checked {
-        println!("  not checked: {question}");
-    }
-}
-
-fn print_finding(finding: &Finding) {
-    let arch = finding
-        .arch
-        .as_ref()
-        .map_or_else(String::new, |arch| format!(" [{arch}]"));
-    println!(
-        "  {}{arch}: {} ({})",
-        finding.severity, finding.message, finding.rule
-    );
-}
-
-/// Says everything only once.
-#[derive(Default)]
-struct Advice {
-    helps: BTreeSet<&'static str>,
-    fixes: BTreeSet<String>,
-}
-
-impl Advice {
-    fn print(&mut self, finding: &Finding) {
-        if let Some(help) = finding.help.filter(|help| self.helps.insert(help)) {
-            println!("    help: {help}");
-        }
-        if let Some(fix) = &finding.fix
-            && self.fixes.insert(fix.line.clone())
-        {
-            let toolchain = fix
-                .toolchain
-                .map_or_else(String::new, |toolchain| format!(" for {toolchain}"));
-            println!("    fix{toolchain}: {}", fix.how);
-            println!("      {}", fix.line);
-        }
+    let screen = if let Some(file) = output {
+        fs::write(file, report)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", file.display())))?;
+        report::text(checked)
+    } else {
+        report
+    };
+    match io::stdout().write_all(screen.as_bytes()) {
+        // Someone has seen enough, as with `crossbin check dist | head`.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result,
     }
 }

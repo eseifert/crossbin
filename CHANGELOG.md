@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` recognises programs made with Rust, Go, Visual C++ and MinGW, and prints a line to copy that solves the problem. The JSON output has it in `fix`, and the compiler in `toolchain`.
 - `crossbin explain` prints what a rule finds and how to solve the problem.
 - `crossbin check --ignore RULE` leaves out what a rule finds, and `--strict` fails for warnings, too.
+- `crossbin check --format github` adds notes and a summary to the results of GitHub Actions, and `--format gitlab` makes a code quality report. `--output FILE` writes a report to a file, while the text is still on the screen.
+- `crossbin check` no longer fails with an error message if a program such as `head` stops reading its output.
 - `crossbin check` no longer suggests linking `vcomp140.dll` statically, which is not possible.
 
 ## 0.2.0 (2026-12-26)

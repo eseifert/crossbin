@@ -59,9 +59,13 @@ For GitHub Actions, add this job. `build` stands for the jobs that upload your f
       - uses: actions/download-artifact@v8
         with:
           path: dist
-      - run: cargo install --locked crossbin
-      - run: crossbin check --min-macos 11.0 dist
+      - uses: eseifert/crossbin@v0.3.0
+        with:
+          path: dist
+          min-macos: "11.0"
 ```
+
+The problems then appear on the page of the workflow run, and in the "Checks" tab of a pull request. The [reference](reference.md#github-action) lists all inputs. Without `path`, the action only installs Crossbin, so that later steps can call it.
 
 For GitLab, where `build` stands for the jobs that keep `dist` as an artifact:
 

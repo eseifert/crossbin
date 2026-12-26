@@ -45,6 +45,40 @@ jobs:
       - run: rustup toolchain install 1.89 --profile minimal
       - run: cargo +1.89 check --locked --all-targets
 
+  # The downloads and the GitHub action, before anything is released.
+  action:
+    name: GitHub action
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install MinGW
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends gcc-mingw-w64-x86-64
+      - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: tools/package.sh x86_64-unknown-linux-musl
+      - run: action/test.sh
+      - name: Prepare a file, and the download as if it were released
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          mkdir -p "target/release-files/v$version"
+          cd "target/release-files/v$version"
+          cp ../../downloads/*.tar.gz .
+          sha256sum -- *.tar.gz > SHA256SUMS
+          echo 'int main(void) {}' > app.c
+          x86_64-w64-mingw32-gcc app.c -o app.exe
+          echo "CROSSBIN_DOWNLOADS=file://$GITHUB_WORKSPACE/target/release-files" >> "$GITHUB_ENV"
+      - uses: ./
+        with:
+          path: target/release-files
+          min-windows: 10.0.17763
+          strict: true
+      - run: crossbin --version
+
   # Crossbin runs its own tests as a Windows program.
   wine:
     name: Windows programs with Wine

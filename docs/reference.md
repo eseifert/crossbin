@@ -4,6 +4,7 @@
 - [Rules](#rules)
 - [JSON output](#json-output)
 - [Reports for GitHub and GitLab](#reports-for-github-and-gitlab)
+- [GitHub action](#github-action)
 - [`crossbin explain`](#crossbin-explain)
 - [`crossbin run`](#crossbin-run)
 - [`crossbin doctor`](#crossbin-doctor)
@@ -151,6 +152,20 @@ Files that could not be read are not in the list. They are reported on the stand
 `--format gitlab` makes a [code quality report](https://docs.gitlab.com/ci/testing/code_quality/), which GitLab shows in merge requests. Errors have the severity `critical` there, and warnings `minor`. GitLab only shows what differs from the target branch, so the report has to exist there, too.
 
 Both leave out findings of the severity `info`.
+
+## GitHub action
+
+`uses: eseifert/crossbin@v0.3.0` downloads this version of Crossbin, compares the checksum, and runs `crossbin check --format github`. It needs a runner with Linux, on x86-64 or ARM.
+
+| Input | Meaning | Default |
+|---|---|---|
+| `path` | Files, packages or directories to check, one per line | only install Crossbin |
+| `min-windows` | As `--min-windows` | as in `crossbin check` |
+| `min-macos` | As `--min-macos` | as in `crossbin check` |
+| `ignore` | Rules to leave out, separated by spaces | none |
+| `strict` | `true` to fail for warnings, too | `false` |
+
+Put quotes around versions such as `"11.0"`. Otherwise, YAML takes them for numbers.
 
 ## `crossbin explain`
 

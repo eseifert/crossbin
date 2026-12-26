@@ -80,6 +80,39 @@ fn every_rule_is_explained() {
     assert_eq!(documented, rules);
 }
 
+#[test]
+fn the_reference_has_every_input_of_the_action() {
+    let action = read("action.yml");
+    let inputs = action.split("\ninputs:\n").nth(1).unwrap();
+    let inputs: BTreeSet<_> = (inputs.lines().take_while(|line| line.starts_with(' ')))
+        .filter_map(|line| line.strip_prefix("  ")?.strip_suffix(':'))
+        .filter(|name| !name.starts_with(' '))
+        .collect();
+    let section = section("GitHub action");
+    let documented = (section.lines())
+        .filter_map(|line| Some(line.strip_prefix("| `")?.split_once('`')?.0))
+        .collect();
+    assert_eq!(inputs, documented);
+}
+
+/// Readers copy these lines, so they have to name a version with that feature.
+#[test]
+fn examples_have_the_current_version() {
+    let mut examples = 0;
+    for file in ["README.md", "docs/guide.md", "docs/reference.md"] {
+        let text = read(file);
+        for before in ["eseifert/crossbin@v"] {
+            for version in text.split(before).skip(1) {
+                let version = version.split(|c: char| !c.is_ascii_digit() && c != '.');
+                let version = version.map(|v| v.trim_end_matches('.')).next();
+                assert_eq!(version, Some(env!("CARGO_PKG_VERSION")), "{file}: {before}");
+                examples += 1;
+            }
+        }
+    }
+    assert!(examples > 1, "{examples}");
+}
+
 /// The anchor that GitHub gives a heading.
 fn anchor(heading: &str) -> String {
     heading

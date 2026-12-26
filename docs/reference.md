@@ -26,12 +26,14 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `<PATHS>...` | One or more files, packages or directories | |
 | `--min-windows <VERSION>` | The oldest [Windows version](#windows-versions) that has to work, such as `8.1`, `10` or `10.0.17763` | `10.0.10240`, the first Windows 10 |
 | `--min-macos <VERSION>` | The oldest macOS that has to work, such as `11.0`. For arm64, anything older counts as `11.0`, the first version for Apple silicon | what each file asks for |
+| `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
+| `--strict` | Exit with 1 for warnings, too | |
 | `--format <FORMAT>` | `text` for people, `json` for scripts | `text` |
 
 | Exit code | Meaning |
 |---|---|
 | 0 | No errors. There may be [warnings](#rules) |
-| 1 | At least one error |
+| 1 | At least one error, or with `--strict` a warning |
 | 2 | A file could not be read, a path contains no binaries, or the command line is wrong |
 
 ### What it reads

@@ -45,7 +45,7 @@ crossbin check unpacked
 
 `crossbin check` fails if there are errors, so it works in any CI system. Run it on Linux, after the jobs that build your packages, even if those run on Windows and macOS. Let the job that publishes wait for it.
 
-Warnings do not make it fail. One of them matters here: `win-unknown-dll` may mean that you forgot to ship a DLL. [Use the results in scripts](#use-the-results-in-scripts) shows how to fail for warnings as well.
+Warnings do not make it fail. One of them matters here: `win-unknown-dll` may mean that you forgot to ship a DLL. With `--strict`, warnings count as well. If you have a good reason for something that Crossbin reports, leave it out with `--ignore`, for example `--ignore win-vc-runtime` if your installer installs the Visual C++ runtime.
 
 For GitHub Actions, add this job. `build` stands for the jobs that upload your files:
 
@@ -283,21 +283,6 @@ $ crossbin check --format json dist |
     jq -r '.[] | .path as $path | .findings[] | select(.severity == "error") | "\($path): \(.rule)"'
 dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe: win-vc-runtime
 dist/mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll: win-vc-runtime
-```
-
-With JSON you can also decide yourself what counts as a failure. This fails for warnings, too:
-
-```sh
-crossbin check --format json dist > report.json || test $? = 1
-jq -e '[.[].findings[] | select(.severity != "info")] == []' report.json
-```
-
-The first line lets errors pass, so that `jq` decides about them. It still fails if something could not be checked.
-
-There is no option for ignoring a rule yet. If you install the Visual C++ runtime in another way, replace the second line:
-
-```sh
-jq -e '[.[].findings[] | select(.severity == "error" and .rule != "win-vc-runtime")] == []' report.json
 ```
 
 ## Find mistakes that Wine does not show

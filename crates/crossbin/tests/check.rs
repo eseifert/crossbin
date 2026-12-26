@@ -71,6 +71,27 @@ fn directories_without_binaries_are_a_mistake() {
 }
 
 #[test]
+fn people_decide_what_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = pe::library(&["VCRUNTIME140.dll", "driver.dll"]);
+    fs::write(dir.path().join("a.dll"), library).unwrap();
+    let code = |args: &[&str]| check(dir.path(), &[&["a.dll"], args].concat()).0;
+    let (runtime, unknown) = (
+        ["--ignore", "win-vc-runtime"],
+        ["--ignore", "win-unknown-dll"],
+    );
+    assert_eq!(code(&[]), Some(1));
+    assert_eq!(code(&runtime), Some(0));
+    assert_eq!(code(&[&runtime[..], &["--strict"]].concat()), Some(1));
+    let both = [&runtime[..], &unknown, &["--strict"]].concat();
+    assert_eq!(code(&both), Some(0));
+
+    let (code, out, err) = check(dir.path(), &["a.dll", "--ignore", "win-nonsense"]);
+    assert_eq!((code, &*out), (Some(2), ""));
+    assert!(err.contains("no such rule"), "{err}");
+}
+
+#[test]
 fn explains_its_rules() {
     let explain = |args: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))

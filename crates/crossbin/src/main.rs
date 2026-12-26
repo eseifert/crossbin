@@ -69,6 +69,12 @@ enum Command {
         /// version that a file asks for is accepted.
         #[arg(long, value_name = "VERSION")]
         min_macos: Option<Version>,
+        /// Leave out what this rule finds. Can be used several times.
+        #[arg(long, value_name = "RULE", value_parser = known_rule)]
+        ignore: Vec<String>,
+        /// Exit with 1 for warnings, too.
+        #[arg(long)]
+        strict: bool,
         /// Text for people or JSON for scripts.
         #[arg(long, value_enum, default_value_t = Output::Text)]
         format: Output,
@@ -124,13 +130,21 @@ fn main() -> ExitCode {
             paths,
             min_windows,
             min_macos,
+            ignore,
+            strict,
             format,
         } => {
             let options = Options {
                 min_windows,
                 min_macos,
             };
-            check_paths(&paths, &options, format)
+            let worst = check_paths(&paths, &options, &ignore, format);
+            match worst {
+                Err(Incomplete) => ExitCode::from(2),
+                Ok(Some(Severity::Error)) => ExitCode::from(1),
+                Ok(Some(Severity::Warning)) if strict => ExitCode::from(1),
+                Ok(_) => ExitCode::SUCCESS,
+            }
         }
         Command::Explain { rule } => explain(rule.as_deref()),
         Command::Run {
@@ -185,11 +199,32 @@ fn explain(rule: Option<&str>) -> ExitCode {
     }
 }
 
-fn check_paths(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode {
+fn known_rule(name: &str) -> Result<String, &'static str> {
+    crossbin_check::rules()
+        .find(|rule| *rule == name)
+        .map(str::to_owned)
+        .ok_or("no such rule; `crossbin explain` lists all")
+}
+
+/// Something could not be checked.
+struct Incomplete;
+
+/// Returns the worst severity that was found.
+fn check_paths(
+    paths: &[PathBuf],
+    options: &Options,
+    ignore: &[String],
+    format: Output,
+) -> Result<Option<Severity>, Incomplete> {
     let mut reports = Vec::new();
     let mut failed = false;
     for path in paths {
-        let checked = check_all(path, options);
+        let mut checked = check_all(path, options);
+        for report in &mut checked.reports {
+            report
+                .findings
+                .retain(|finding| !ignore.iter().any(|rule| rule == finding.rule));
+        }
         for (file, e) in &checked.failures {
             eprintln!("crossbin: {}: {e}", file.display());
             failed = true;
@@ -216,12 +251,10 @@ fn check_paths(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode
         }
     }
     if failed {
-        ExitCode::from(2)
-    } else if reports.iter().any(Report::has_errors) {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
+        return Err(Incomplete);
     }
+    let findings = reports.iter().flat_map(|report| &report.findings);
+    Ok(findings.map(|finding| finding.severity).min())
 }
 
 /// Lists each problem once, however many files have it.

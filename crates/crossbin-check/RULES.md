@@ -62,6 +62,12 @@ Or ship the DLLs next to the program, or let your installer install the redistri
 
 If several files in the package have the name, only one of them has to fit, because the program decides where Windows looks first.
 
+## `win-old-vc-runtime`
+
+*warning.* The package has the Visual C++ runtime `msvcp140.dll`, but from an older version than the compiler that built the file. Microsoft [wants](https://learn.microsoft.com/en-us/cpp/porting/binary-compat-2015-2017) it to be at least as new. Otherwise programs may crash. A known case: files built with version 14.40 or later that use `std::mutex` crash with an older runtime.
+
+Ship the DLLs that come with your compiler, from its directory `VC\Redist`. The number 14.40 belongs to Visual Studio 2022 17.10, 14.44 to 17.14.
+
 ## `win-wrong-architecture`
 
 *error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture.

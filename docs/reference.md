@@ -84,6 +84,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`win-unknown-dll`](../crates/crossbin-check/RULES.md#win-unknown-dll) | warning | A DLL is neither in the package nor known as part of Windows |
 | [`win-missing-function`](../crates/crossbin-check/RULES.md#win-missing-function) | error | A DLL of the package lacks a function that is needed |
 | [`win-wrong-architecture`](../crates/crossbin-check/RULES.md#win-wrong-architecture) | error | A DLL of the package is for another processor |
+| [`win-old-vc-runtime`](../crates/crossbin-check/RULES.md#win-old-vc-runtime) | warning | The Visual C++ runtime of the package is older than the compiler |
 | [`win-api-too-new`](../crates/crossbin-check/RULES.md#win-api-too-new) | error | A function is newer than `--min-windows` |
 | [`win-subsystem-version`](../crates/crossbin-check/RULES.md#win-subsystem-version) | error | The file asks for a newer Windows than `--min-windows` |
 | [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version) | any | The file needs a newer macOS than it should |

@@ -161,6 +161,34 @@ fn compares_programs_with_the_dlls_of_the_package() {
 }
 
 #[test]
+fn compares_the_runtime_with_the_compiler() {
+    let program = |minor| {
+        let mut file = pe::build(&[("MSVCP140.dll", &[])], (6, 0));
+        (file[0x5a], file[0x5b]) = (14, minor);
+        // The mark of Microsoft's linker. The section has to stay in its place.
+        file.splice(0x40..0x40, *b"Rich\0\0\0\0");
+        file.drain(0x200..0x208);
+        file[0x3c] = 0x48;
+        file
+    };
+    let runtime = |minor| {
+        let mut file = pe::export(pe::library(&[]), &[]);
+        file.extend([0xbd, 0x04, 0xef, 0xfe, 0, 0, 1, 0, minor, 0, 14, 0]);
+        file
+    };
+    let with = |compiler, version| {
+        found(&[
+            ("app.exe", program(compiler)),
+            ("msvcp140.dll", runtime(version)),
+        ])
+    };
+    let old = expect("app.exe", "win-old-vc-runtime", Severity::Warning);
+    assert_eq!(with(40, 38), [old]);
+    assert_eq!(with(40, 40), []);
+    assert_eq!(with(29, 40), []);
+}
+
+#[test]
 fn knows_what_the_host_of_a_library_brings_along() {
     let runtime = || pe::library(&["VCRUNTIME140.dll"]);
     let files = [

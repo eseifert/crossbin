@@ -31,6 +31,10 @@ pub(crate) struct Facts {
     /// The oldest Windows version according to the header.
     declared: Version,
     imports: Vec<Imported>,
+    /// The linker's version. That of Visual C++ is also the one of the compiler.
+    linker: Version,
+    /// The version of the file, which only some have.
+    version: Option<Version>,
     /// The names of the functions that others can use, if they are readable.
     exports: Option<HashSet<String>>,
     /// A program rather than a library.
@@ -46,10 +50,12 @@ struct Imported {
 }
 
 pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
-    match FileKind::parse(data)? {
+    let mut facts = match FileKind::parse(data)? {
         FileKind::Pe32 => read_file(&PeFile32::parse(data)?),
         _ => read_file(&PeFile64::parse(data)?),
-    }
+    }?;
+    facts.version = file_version(data);
+    Ok(facts)
 }
 
 fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> {
@@ -62,6 +68,12 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
             0,
         ),
         imports: imports(file)?,
+        linker: Version::new(
+            header.major_linker_version().into(),
+            header.minor_linker_version().into(),
+            0,
+        ),
+        version: None,
         exports: exports(file).ok(),
         program: characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0,
     })
@@ -102,6 +114,7 @@ pub(crate) fn judge<'a>(
     for import in &facts.imports {
         if let Some(files) = shipped(&import.dll) {
             check_shipped(import, &files, report);
+            check_age(facts, import, &files, report);
             continue;
         }
         check_dll(import, host, report);
@@ -205,6 +218,34 @@ fn check_shipped(import: &Imported, files: &[&Binary], report: &mut Report) {
         help: Some(help),
         fix: None,
     });
+}
+
+/// Microsoft wants the runtime to be at least as new as the compiler. Since
+/// version 14.40, for example, programs crash with an older `msvcp140.dll` when
+/// they use `std::mutex`.
+fn check_age(facts: &Facts, import: &Imported, files: &[&Binary], report: &mut Report) {
+    // The runtime for C needs less care, as other languages use it, too.
+    if import.dll != "msvcp140.dll" || report.toolchain != Some(Toolchain::VisualCpp) {
+        return;
+    }
+    let versions = files.iter().map(|file| file.windows()?.version);
+    let Some(Some(newest)) = versions.max() else {
+        return;
+    };
+    if newest < facts.linker {
+        let compiler = format!("{}.{}", facts.linker.major, facts.linker.minor);
+        report.findings.push(Finding {
+            rule: "win-old-vc-runtime",
+            severity: Severity::Warning,
+            arch: None,
+            message: format!(
+                "was made with Visual C++ {compiler}, but msvcp140.dll in the package is version {}.{}",
+                newest.major, newest.minor
+            ),
+            help: Some("ship the runtime that comes with the compiler, or a newer one"),
+            fix: None,
+        });
+    }
 }
 
 fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
@@ -364,6 +405,15 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
         }
     }
     Ok(found)
+}
+
+/// Reads the first two numbers of the version.
+fn file_version(data: &[u8]) -> Option<Version> {
+    // `VS_FIXEDFILEINFO` begins with this number and the version of its format.
+    const START: &[u8] = &[0xbd, 0x04, 0xef, 0xfe, 0, 0, 1, 0];
+    let info = &data[memchr::memmem::find(data, START)?..];
+    let number = |at| Some(u16::from_le_bytes([*info.get(at)?, *info.get(at + 1)?]));
+    Some(Version::new(number(10)?.into(), number(8)?.into(), 0))
 }
 
 fn exports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<HashSet<String>, Error> {

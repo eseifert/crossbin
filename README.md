@@ -1,15 +1,10 @@
 # Crossbin
 
-**Find out on Linux what would keep your Windows and macOS programs from starting, and
-run their tests.**
+**Find out on Linux what would keep your Windows and macOS programs from starting, and run their tests.**
 
-You build programs, libraries or packages for Windows and macOS, but you work on
-Linux. Compiling them is only the first half. Crossbin tells you why the result would not start
-on somebody else's computer, and runs it, or its tests, through
-[Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).
+You build programs, libraries or packages for Windows and macOS, but you work on Linux. Compiling them is only the first half. Crossbin tells you why the result would not start on somebody else's computer, and runs it, or its tests, through [Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).
 
-It looks at finished files, so it does not matter whether they were written in Rust,
-Go, C, C++ or anything else that produces native code, or which system built them.
+It looks at finished files, so it does not matter whether they were written in Rust, Go, C, C++ or anything else that produces native code, or which system built them.
 
 ```console
 $ crossbin check --min-macos 11.0 dist
@@ -28,8 +23,7 @@ dist: 5 binaries, 3 will not run everywhere
 
 `not checked` names what Crossbin could not find out. It is not a mistake in your files.
 
-Tests rarely find the errors above, because the computer that builds has the missing
-files. GitHub's Windows machines, for example, have the Visual C++ runtime installed.
+Tests rarely find the errors above, because the computer that builds has the missing files. GitHub's Windows machines, for example, have the Visual C++ runtime installed.
 
 ## What it does
 
@@ -48,28 +42,17 @@ files. GitHub's Windows machines, for example, have the Visual C++ runtime insta
 - macOS libraries that exist only on the build machine, for example from Homebrew
 - arm64 programs without a signature, which Macs with Apple silicon refuse to run
 
-It opens `.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz` and `.tgz` files, and knows what
-Python, Java and PHP bring along for their extensions.
+It opens `.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz` and `.tgz` files, and knows what Python, Java and PHP bring along for their extensions.
 
 ## What it does not do
 
-- **It does not prove that a program works.** A clean report means that none of the
-  problems above were found.
-- **It does not replace Windows and macOS.** Wine and Darling behave differently in
-  places, see [How far to trust the results](https://github.com/eseifert/crossbin/blob/main/docs/accuracy.md).
-  Test on the real systems before a release.
-- **It does not compile, and does not change your files.** It works with whatever
-  compiler you use.
+- **It does not prove that a program works.** A clean report means that none of the problems above were found.
+- **It does not replace Windows and macOS.** Wine and Darling behave differently in places, see [How far to trust the results](https://github.com/eseifert/crossbin/blob/main/docs/accuracy.md). Test on the real systems before a release.
+- **It does not compile, and does not change your files.** It works with whatever compiler you use.
 - **It is not a sandbox.** Programs that you run can reach all your files.
-- **It does not tell whether Windows and macOS trust your program.** macOS blocks
-  downloaded programs that Apple has not notarised, and Windows may warn about unknown
-  publishers.
-- **It does not open installers, disk images and other archives** such as `.msi`, `.dmg`
-  or `.tar.xz`. In a directory, it skips them without a message, and of a `setup.exe` it
-  only checks the installer itself. Unpack them first.
-- **It cannot run everything.** Windows programs for x86-64 work well. Running macOS
-  programs for Intel is an experiment, as Darling is far from complete. Programs for
-  arm64 can only be checked.
+- **It does not tell whether Windows and macOS trust your program.** macOS blocks downloaded programs that Apple has not notarised, and Windows may warn about unknown publishers.
+- **It does not open installers, disk images and other archives** such as `.msi`, `.dmg` or `.tar.xz`. In a directory, it skips them without a message, and of a `setup.exe` it only checks the installer itself. Unpack them first.
+- **It cannot run everything.** Windows programs for x86-64 work well. Running macOS programs for Intel is an experiment, as Darling is far from complete. Programs for arm64 can only be checked.
 
 ## Installing
 
@@ -79,15 +62,11 @@ Crossbin runs on Linux. You need [Rust](https://rustup.rs) 1.89 or newer to inst
 cargo install --locked crossbin
 ```
 
-That is all for `crossbin check`. To run Windows programs, install Wine from your
-distribution. For macOS programs, the guide describes
-[a container with Darling](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-macos-programs).
-Then `crossbin doctor` tells you whether anything is missing.
+That is all for `crossbin check`. To run Windows programs, install Wine from your distribution. For macOS programs, the guide describes [a container with Darling](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-macos-programs). Then `crossbin doctor` tells you whether anything is missing.
 
 ## First steps
 
-Take a small C++ program and compile it for Windows, here with the compiler from the
-package `g++-mingw-w64-x86-64` of Debian and Ubuntu:
+Take a small C++ program and compile it for Windows, here with the compiler from the package `g++-mingw-w64-x86-64` of Debian and Ubuntu:
 
 ```console
 $ cat hello.cpp
@@ -102,8 +81,7 @@ hello.exe (x86_64): will not run everywhere
   not checked: 26 imported functions without a documented minimum Windows version
 ```
 
-The compiler did not complain, but the program would not start on any normal Windows.
-Follow the advice, and it does:
+The compiler did not complain, but the program would not start on any normal Windows. Follow the advice, and it does:
 
 ```console
 $ x86_64-w64-mingw32-g++ -static hello.cpp -o hello.exe
@@ -115,8 +93,7 @@ $ crossbin run hello.exe
 Hello from Windows
 ```
 
-The first `crossbin run` sets up Wine, which takes from under a minute to several
-minutes on a slow disk. Your own `~/.wine` is not touched.
+The first `crossbin run` sets up Wine, which takes from under a minute to several minutes on a slow disk. Your own `~/.wine` is not touched.
 
 ## Common tasks
 
@@ -139,25 +116,16 @@ The guide has complete examples for each:
 
 `crossbin help` and `crossbin help check` show a summary in the terminal.
 
-Rust programs can use the same checks through the libraries
-[`crossbin-check`](https://docs.rs/crossbin-check) and
-[`crossbin-run`](https://docs.rs/crossbin-run).
+Rust programs can use the same checks through the libraries [`crossbin-check`](https://docs.rs/crossbin-check) and [`crossbin-run`](https://docs.rs/crossbin-run).
 
 ## Status
 
-Crossbin is young. The command line, the JSON output and the libraries may still change
-between versions; the changelog tells what did. Please
-[report](https://github.com/eseifert/crossbin/issues) false alarms and problems that it
-misses.
+Crossbin is young. The command line, the JSON output and the libraries may still change between versions; the changelog tells what did. Please [report](https://github.com/eseifert/crossbin/issues) false alarms and problems that it misses.
 
 To help, see [Contributing](https://github.com/eseifert/crossbin/blob/main/CONTRIBUTING.md).
 
 ## Licence
 
-Crossbin is under the [Mozilla Public License 2.0](https://github.com/eseifert/crossbin/blob/main/LICENSE).
-You can use it for software under any licence and build it into other programs, closed
-ones included. If you distribute changed versions of its files, those files stay under
-the MPL.
+Crossbin is under the [Mozilla Public License 2.0](https://github.com/eseifert/crossbin/blob/main/LICENSE). You can use it for software under any licence and build it into other programs, closed ones included. If you distribute changed versions of its files, those files stay under the MPL.
 
-The Windows API data comes from Microsoft and is under the
-[MIT licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-MICROSOFT).
+The Windows API data comes from Microsoft and is under the [MIT licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-MICROSOFT).

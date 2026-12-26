@@ -1,48 +1,28 @@
 # Changelog
 
-Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new
-minor version may change the command line, the JSON output and the libraries.
+Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
 ## 0.2.0 (2026-12-26)
 
-- `crossbin check` reads packages (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), also
-  inside directories.
-- `crossbin check` judges a package as a whole: plugins find the DLLs next to the
-  program, and libraries for Python, Java and PHP may use the runtimes that these
-  bring along. DLLs that delvewheel adds to a wheel count as shipped.
-- `crossbin check` notices binaries that need a newer macOS than the others or than
-  the name of their wheel promises.
-- `crossbin check` lists a problem that many files share only once. The JSON output
-  still has every file.
-- `crossbin run --fresh` hides the Visual C++ runtimes of Wine, as a newly installed
-  Windows does not have them.
-- `crossbin check --min-windows` understands `7`, `8`, `8.1`, `10` and `11`. It used to
-  report functions of Windows 8.1 with `6.3`, and those of Windows 10 with `10`.
-- `crossbin check --min-macos` with versions before 11.0 no longer reports arm64
-  binaries that need 11.0, as nothing older exists for Apple silicon.
-- `crossbin check` skips object files and debug symbols for macOS. It used to report
-  that their signature is missing.
-- `crossbin doctor`: the advice for MinGW compilers without `libgcc_eh` also covers
-  documentation tests.
-- New documentation: a guide with examples for common tasks, a reference of all
-  options and rules, and examples in `--help`.
-- The container for Darling uses the newest build unless you choose one. Before, the
-  address stopped working after 7 days.
-- Libraries: `check_all` is new, `Report::not_checked` holds values of the type
-  `Gap`, and `Runner` has a field `fresh`.
+- `crossbin check` reads packages (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), also inside directories.
+- `crossbin check` judges a package as a whole: plugins find the DLLs next to the program, and libraries for Python, Java and PHP may use the runtimes that these bring along. DLLs that delvewheel adds to a wheel count as shipped.
+- `crossbin check` notices binaries that need a newer macOS than the others or than the name of their wheel promises.
+- `crossbin check` lists a problem that many files share only once. The JSON output still has every file.
+- `crossbin run --fresh` hides the Visual C++ runtimes of Wine, as a newly installed Windows does not have them.
+- `crossbin check --min-windows` understands `7`, `8`, `8.1`, `10` and `11`. It used to report functions of Windows 8.1 with `6.3`, and those of Windows 10 with `10`.
+- `crossbin check --min-macos` with versions before 11.0 no longer reports arm64 binaries that need 11.0, as nothing older exists for Apple silicon.
+- `crossbin check` skips object files and debug symbols for macOS. It used to report that their signature is missing.
+- `crossbin doctor`: the advice for MinGW compilers without `libgcc_eh` also covers documentation tests.
+- New documentation: a guide with examples for common tasks, a reference of all options and rules, and examples in `--help`.
+- The container for Darling uses the newest build unless you choose one. Before, the address stopped working after 7 days.
+- Libraries: `check_all` is new, `Report::not_checked` holds values of the type `Gap`, and `Runner` has a field `fresh`.
 
 ## 0.1.0 (2026-12-25)
 
 The first release.
 
-- `crossbin check` finds out without running a program what would keep it from
-  starting on a user's machine: missing runtimes and libraries, Windows
-  functions and macOS versions that are too new, and missing signatures.
-- `crossbin run` runs Windows programs through Wine and macOS programs through
-  Darling, in environments of their own, and passes on the exit code. It works
-  as a runner for `cargo test` and `go test`.
-- `crossbin doctor` shows what a machine lacks to build and test for Windows and
-  macOS.
+- `crossbin check` finds out without running a program what would keep it from starting on a user's machine: missing runtimes and libraries, Windows functions and macOS versions that are too new, and missing signatures.
+- `crossbin run` runs Windows programs through Wine and macOS programs through Darling, in environments of their own, and passes on the exit code. It works as a runner for `cargo test` and `go test`.
+- `crossbin doctor` shows what a machine lacks to build and test for Windows and macOS.
 - `crossbin stop` ends the background processes of Wine and Darling.
-- The libraries `crossbin-check` and `crossbin-run` offer the same to other
-  Rust programs.
+- The libraries `crossbin-check` and `crossbin-run` offer the same to other Rust programs.

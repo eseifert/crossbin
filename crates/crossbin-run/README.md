@@ -1,10 +1,8 @@
 # crossbin-run
 
-Runs Windows and macOS programs on Linux through [Wine](https://www.winehq.org) and
-[Darling](https://www.darlinghq.org), which have to be installed.
+Runs Windows and macOS programs on Linux through [Wine](https://www.winehq.org) and [Darling](https://www.darlinghq.org), which have to be installed.
 
-This is the library behind `crossbin run`. If you want a program for the command line,
-take [Crossbin](https://github.com/eseifert/crossbin) itself.
+This is the library behind `crossbin run`. If you want a program for the command line, take [Crossbin](https://github.com/eseifert/crossbin) itself.
 
 ```no_run
 use std::{path::Path, time::Duration};
@@ -23,5 +21,4 @@ match runner.run(Path::new("tests.exe"), &["--verbose".into()], timeout)? {
 # }
 ```
 
-Wine and Darling get environments of their own, so nothing touches the user's `~/.wine`
-or `~/.darling`. This is not a sandbox: programs can still reach all files of the user.
+Wine and Darling get environments of their own, so nothing touches the user's `~/.wine` or `~/.darling`. This is not a sandbox: programs can still reach all files of the user.

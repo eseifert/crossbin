@@ -1,11 +1,8 @@
 # crossbin-check
 
-Finds out why a Windows or macOS binary would not start on somebody else's computer,
-without running it: missing DLLs and libraries, functions and system versions that are
-too new, missing signatures. It works on Linux and Windows and needs no other tools.
+Finds out why a Windows or macOS binary would not start on somebody else's computer, without running it: missing DLLs and libraries, functions and system versions that are too new, missing signatures. It works on Linux and Windows and needs no other tools.
 
-This is the library behind `crossbin check`. If you want a program for the command line,
-take [Crossbin](https://github.com/eseifert/crossbin) itself.
+This is the library behind `crossbin check`. If you want a program for the command line, take [Crossbin](https://github.com/eseifert/crossbin) itself.
 
 ```no_run
 use std::path::Path;
@@ -28,8 +25,6 @@ for (path, error) in &checked.failures {
 }
 ```
 
-The [reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md#rules)
-explains all rules. An empty list of findings does not mean that the program works. What
-could not be decided is in `Report::not_checked`.
+The [reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md#rules) explains all rules. An empty list of findings does not mean that the program works. What could not be decided is in `Report::not_checked`.
 
 The Windows API data in `data` comes from Microsoft and is under the MIT licence.

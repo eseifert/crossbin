@@ -10,8 +10,7 @@
 - [Files](#files)
 - [Supported systems](#supported-systems)
 
-`crossbin help` lists the commands, `crossbin help COMMAND` or `--help` explains one, and
-`crossbin --version` prints the version.
+`crossbin help` lists the commands, `crossbin help COMMAND` or `--help` explains one, and `crossbin --version` prints the version.
 
 ## `crossbin check`
 
@@ -36,34 +35,21 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 ### What it reads
 
-- **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs,
-  `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
-- **Packages:** `.whl`, `.jar`, `.zip`, `.gem`, `.tar.gz` and `.tgz`, also those of npm.
-  Packages inside packages are not opened.
-- **Directories** with any of these, including subdirectories. Other files, Linux binaries
-  among them, are skipped. Symbolic links are not followed.
+- **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
+- **Packages:** `.whl`, `.jar`, `.zip`, `.gem`, `.tar.gz` and `.tgz`, also those of npm. Packages inside packages are not opened.
+- **Directories** with any of these, including subdirectories. Other files, Linux binaries among them, are skipped. Symbolic links are not followed.
 
-Not supported: installers, disk images (`.dmg`), other archives such as `.tar.xz` and
-`.7z`, object files, and static libraries. In directories they are skipped without a
-message. An installer that is a program, such as `setup.exe`, is checked like any other
-program, but not what is inside.
+Not supported: installers, disk images (`.dmg`), other archives such as `.tar.xz` and `.7z`, object files, and static libraries. In directories they are skipped without a message. An installer that is a program, such as `setup.exe`, is checked like any other program, but not what is inside.
 
 ### How it judges a package
 
-All loose files of a directory count as one package, and so do the contents of each
-archive.
+All loose files of a directory count as one package, and so do the contents of each archive.
 
-- Windows programs find the DLLs in their own directory. Libraries also find those next to
-  the programs of the package, as plugins do.
-- Python extensions also find the DLLs in a directory `*.libs`, where
-  [delvewheel](https://github.com/adang1345/delvewheel) puts them.
+- Windows programs find the DLLs in their own directory. Libraries also find those next to the programs of the package, as plugins do.
+- Python extensions also find the DLLs in a directory `*.libs`, where [delvewheel](https://github.com/adang1345/delvewheel) puts them.
 - macOS libraries can use the rpaths of the programs of the package.
-- Extensions find what their host brings along: Python has `vcruntime140.dll` and
-  `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Ruby for Windows has none
-  of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`) or by
-  the host's DLL that they use, so check packages as they are, not unpacked.
-- The macOS versions of libraries are compared with those of other files, see
-  [`mac-min-version`](#mac-min-version).
+- Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Ruby for Windows has none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`) or by the host's DLL that they use, so check packages as they are, not unpacked.
+- The macOS versions of libraries are compared with those of other files, see [`mac-min-version`](#mac-min-version).
 
 ### Windows versions
 
@@ -88,14 +74,11 @@ Each finding has a rule and a severity:
 - **warning**: may not start; the file alone cannot settle it
 - **info**: worth knowing, nothing to do
 
-What Windows loads only on first use (delay-loaded DLLs), and what macOS may leave out
-(weak libraries), gives a warning instead of an error.
+What Windows loads only on first use (delay-loaded DLLs), and what macOS may leave out (weak libraries), gives a warning instead of an error.
 
 ### `win-vc-runtime`
 
-*error.* The file needs a Visual C++ runtime such as `vcruntime140.dll` or
-`msvcp140.dll`. Windows does not have them until some program installs the
-"Visual C++ Redistributable".
+*error.* The file needs a Visual C++ runtime such as `vcruntime140.dll` or `msvcp140.dll`. Windows does not have them until some program installs the "Visual C++ Redistributable".
 
 Build the runtime into the file:
 
@@ -106,28 +89,22 @@ Build the runtime into the file:
 | CMake 3.15 or newer | `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` |
 | Meson | `-Db_vscrt=mt` |
 
-For Rust, put this into `.cargo/config.toml` of your project. It only affects builds with
-Visual C++. Cargo ignores it if the variable `RUSTFLAGS` is set:
+For Rust, put this into `.cargo/config.toml` of your project. It only affects builds with Visual C++. Cargo ignores it if the variable `RUSTFLAGS` is set:
 
 ```toml
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
 ```
 
-Or ship the DLLs next to the program, or let your installer install the redistributable.
-For Python wheels, [delvewheel](https://github.com/adang1345/delvewheel) adds the DLLs.
+Or ship the DLLs next to the program, or let your installer install the redistributable. For Python wheels, [delvewheel](https://github.com/adang1345/delvewheel) adds the DLLs.
 
 ### `win-debug-runtime`
 
-*error.* The file needs the debug version of a runtime, such as `vcruntime140d.dll` or
-`ucrtbased.dll`. These exist only where Visual Studio is installed, and you may not ship
-them. Build in release mode, or remove the file if it got into the package by accident.
+*error.* The file needs the debug version of a runtime, such as `vcruntime140d.dll` or `ucrtbased.dll`. These exist only where Visual Studio is installed, and you may not ship them. Build in release mode, or remove the file if it got into the package by accident.
 
 ### `win-mingw-runtime`
 
-*error.* The file needs a library of MinGW, such as `libstdc++-6.dll`,
-`libgcc_s_seh-1.dll` or `libwinpthread-1.dll`, which is not next to it. Link with
-`-static`, or ship the DLL.
+*error.* The file needs a library of MinGW, such as `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll`, which is not next to it. Link with `-static`, or ship the DLL.
 
 ### `win-host-runtime`
 
@@ -135,38 +112,26 @@ them. Build in release mode, or remove the file if it got into the package by ac
 
 ### `win-unknown-dll`
 
-*warning.* The file needs a DLL that is neither in the package nor known as a part of
-Windows. Ship it, or ignore the warning if something else installs it, such as a driver.
+*warning.* The file needs a DLL that is neither in the package nor known as a part of Windows. Ship it, or ignore the warning if something else installs it, such as a driver.
 
 ### `win-api-too-new`
 
-*error.* The file uses functions that Microsoft documents only for a newer Windows than
-`--min-windows`. If one of them is missing, Windows does not start the program at all.
-Raise `--min-windows` if you do not support older versions. Otherwise look the function
-up while the program runs, with `GetProcAddress`.
+*error.* The file uses functions that Microsoft documents only for a newer Windows than `--min-windows`. If one of them is missing, Windows does not start the program at all. Raise `--min-windows` if you do not support older versions. Otherwise look the function up while the program runs, with `GetProcAddress`.
 
 ### `win-subsystem-version`
 
-*error.* The file itself says that it needs a newer Windows than `--min-windows`. Windows
-refuses to start it on anything older. Lower the version with the linker's option
-`/SUBSYSTEM`, for example `/SUBSYSTEM:CONSOLE,10.0`.
+*error.* The file itself says that it needs a newer Windows than `--min-windows`. Windows refuses to start it on anything older. Lower the version with the linker's option `/SUBSYSTEM`, for example `/SUBSYSTEM:CONSOLE,10.0`.
 
 ### `mac-min-version`
 
 The file asks for a certain version of macOS. This is
 
-- an *error* if it is newer than `--min-macos`, or than the version in the name of a
-  Python wheel (`macosx_11_0_arm64`)
-- a *warning* if a library needs a newer version than the programs of its package. If
-  there are none, it is compared with all files for the same architecture in the path that
-  you gave. Only the first number counts, so 13.0 and 13.3 are the same
-- a *warning* if it is the version of the SDK, and newer than macOS 11. Compilers choose
-  that if nobody tells them another
+- an *error* if it is newer than `--min-macos`, or than the version in the name of a Python wheel (`macosx_11_0_arm64`)
+- a *warning* if a library needs a newer version than the programs of its package. If there are none, it is compared with all files for the same architecture in the path that you gave. Only the first number counts, so 13.0 and 13.3 are the same
+- a *warning* if it is the version of the SDK, and newer than macOS 11. Compilers choose that if nobody tells them another
 - an *info* otherwise
 
-With `--min-macos`, or a version in the name of a wheel, only that version counts, and
-there are no warnings. This is the most reliable way. Programs are not compared with each
-other.
+With `--min-macos`, or a version in the name of a wheel, only that version counts, and there are no warnings. This is the most reliable way. Programs are not compared with each other.
 
 Set the oldest version that you support when you build:
 
@@ -179,31 +144,21 @@ Set the oldest version that you support when you build:
 
 ### `mac-no-version`
 
-*warning.* The file does not say which version of macOS it needs. Pass
-`-platform_version` or `-macosx_version_min` to the linker.
+*warning.* The file does not say which version of macOS it needs. Pass `-platform_version` or `-macosx_version_min` to the linker.
 
 ### `mac-foreign-dylib`
 
-*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only
-where somebody has installed that library. Link it statically, or ship it and change the
-path with `install_name_tool`. For Python wheels,
-[delocate](https://github.com/matthew-brett/delocate) does this.
+*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only where somebody has installed that library. Link it statically, or ship it and change the path with `install_name_tool`. For Python wheels, [delocate](https://github.com/matthew-brett/delocate) does this.
 
 ### `mac-missing-dylib`
 
-*error.* The file expects a library inside the package (`@rpath`, `@loader_path`,
-`@executable_path`), but it is not there. Ship it, and add an rpath such as
-`@executable_path/../lib`.
+*error.* The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`.
 
 ### `mac-unsigned`
 
-*error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse
-to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or
-[`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign
-last, because later changes to the file make the signature invalid.
+*error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.
 
-Crossbin does not check whether an existing signature is valid. Such a signature lets the
-program start, but macOS still blocks it after a download, unless Apple has notarised it.
+Crossbin does not check whether an existing signature is valid. Such a signature lets the program start, but macOS still blocks it after a download, unless Apple has notarised it.
 
 ## JSON output
 
@@ -241,8 +196,7 @@ program start, but macOS still blocks it after a download, unless Apple has nota
 | `findings[].help` | What to do about it, if there is a hint |
 | `not_checked` | Questions that the check could not answer |
 
-Files that could not be read are not in the list. They are reported on the standard error
-output, and the exit code is 2.
+Files that could not be read are not in the list. They are reported on the standard error output, and the exit code is 2.
 
 ## `crossbin run`
 
@@ -250,8 +204,7 @@ output, and the exit code is 2.
 crossbin run [OPTIONS] <PROGRAM> [ARGS]...
 ```
 
-Runs a Windows program through Wine or a macOS program through Darling. Linux programs
-are started directly, so scripts need not tell them apart.
+Runs a Windows program through Wine or a macOS program through Darling. Linux programs are started directly, so scripts need not tell them apart.
 
 | Argument or option | Meaning |
 |---|---|
@@ -272,12 +225,9 @@ Input, output, the current directory and environment variables are passed on.
 | 2 | The command line is wrong, or the program's own exit code |
 | any other | The exit code of the program. Wine itself uses 53 if a DLL is missing |
 
-Linux only keeps the lowest 8 bits of an exit code. A crash on Windows with 0xC0000005
-becomes 5, and 256 becomes 0.
+Linux only keeps the lowest 8 bits of an exit code. A crash on Windows with 0xC0000005 becomes 5, and 256 becomes 0.
 
-The first run for each version of Wine or Darling creates an environment, which takes from
-under a minute to several minutes on a slow disk. If several programs start at once, the
-others wait for it.
+The first run for each version of Wine or Darling creates an environment, which takes from under a minute to several minutes on a slow disk. If several programs start at once, the others wait for it.
 
 ## `crossbin doctor`
 
@@ -298,18 +248,13 @@ ok       Go: builds and runs Windows programs
 
 `missing` only matters if you need that part.
 
-It looks for Wine, Darling, and Windows versions of `sh` and `echo`, which only some tests
-need. If Cargo or Go are installed, it builds and runs a small Windows program with them.
-It does not change any settings, but the first run sets up Wine, and Go keeps what it has
-compiled in its cache.
+It looks for Wine, Darling, and Windows versions of `sh` and `echo`, which only some tests need. If Cargo or Go are installed, it builds and runs a small Windows program with them. It does not change any settings, but the first run sets up Wine, and Go keeps what it has compiled in its cache.
 
 Exit code: 0 if there is Wine or Darling, otherwise 1. It has no options.
 
 ## `crossbin stop`
 
-Wine and Darling keep running in the background for a while, so that the next program
-starts faster. This ends them in Crossbin's own environments. Your own Wine programs are
-not affected. It has no options.
+Wine and Darling keep running in the background for a while, so that the next program starts faster. This ends them in Crossbin's own environments. Your own Wine programs are not affected. It has no options.
 
 Exit code: 0, or 1 if something went wrong.
 
@@ -330,9 +275,7 @@ Exit code: 0, or 1 if something went wrong.
 
 ## Files
 
-Everything is in `~/.cache/crossbin`, unless one of the variables above says otherwise.
-There is one environment for each version of Wine and Darling, with a `.log` file about
-its creation. You can delete all of it after `crossbin stop`.
+Everything is in `~/.cache/crossbin`, unless one of the variables above says otherwise. There is one environment for each version of Wine and Darling, with a `.log` file about its creation. You can delete all of it after `crossbin stop`.
 
 `~/.wine` and `~/.darling` are never touched.
 

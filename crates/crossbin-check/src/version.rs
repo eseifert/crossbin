@@ -9,12 +9,16 @@ use serde::Serialize;
 /// An operating system version such as `10.0.17763` or `11.0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version {
+    /// `10` in `10.0.17763`.
     pub major: u32,
+    /// `0` in `10.0.17763`.
     pub minor: u32,
+    /// `17763` in `10.0.17763`, which Windows calls the build.
     pub patch: u32,
 }
 
 impl Version {
+    /// Puts the three parts together.
     pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
         Self {
             major,

@@ -1,0 +1,57 @@
+# Contributing
+
+Bug reports help most: false alarms, problems that `crossbin check` misses, and programs
+that behave differently with `crossbin run` than on the real system. Please attach or
+link the binary if you can. For anything bigger than a small fix, open an issue first.
+
+## Building and testing
+
+You need Rust 1.89 or newer. The tests need neither Wine nor Darling:
+
+```sh
+cargo build
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test
+```
+
+| Directory | Content |
+|---|---|
+| `crates/crossbin` | the command line program |
+| `crates/crossbin-check` | the library behind `crossbin check` |
+| `crates/crossbin-run` | the library behind `crossbin run` |
+| `docs` | guide and reference. A test compares the reference with the options and rules |
+| `tools` | the container with Darling, and the generator for the Windows API data |
+
+`crates/crossbin-check/data/win32-api-versions.tsv` is generated from Microsoft's
+`windows-bindgen` crate (MIT OR Apache-2.0), see `tools/win-api-versions`. Do not edit it.
+
+Add every change that users notice to `CHANGELOG.md`.
+
+## Wine and Darling
+
+**Do not submit code from this repository to Wine.** Parts of it were written with an AI
+model, and
+[Wine does not accept such code](https://gitlab.winehq.org/wine/wine/-/wikis/Clean-Room-Guidelines).
+Reports about behaviour are a different matter, but tests and patches for Wine have to be
+written by a person.
+[Darling's rules](https://github.com/darlinghq/darling/blob/master/AGENTS.md) allow AI
+assistance if the contributor understands and can explain every line.
+
+For the same reason Crossbin only looks at what a program can observe: output, exit
+codes, files. It must not trace or disassemble Microsoft's or Apple's code.
+
+## Releasing
+
+1. Set the new version in `Cargo.toml` (it is there three times), run `cargo check`, and
+   give the version a date in `CHANGELOG.md`.
+2. Push that to `main`.
+3. Push a signed tag:
+
+   ```sh
+   git tag -s v0.2.0 -m "Crossbin 0.2.0" && git push origin v0.2.0
+   ```
+
+GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all
+tests, publishes the packages on crates.io, installs the result, and creates the release
+with the changelog's text.

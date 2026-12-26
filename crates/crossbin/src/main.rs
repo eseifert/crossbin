@@ -17,9 +17,34 @@ use clap::{Parser, Subcommand, ValueEnum};
 use crossbin_check::{Finding, Gap, Options, Report, Severity, Version, check_all};
 use crossbin_run::{Outcome, Runner};
 
+const MORE: &str = "\
+Examples:
+  crossbin check dist             Check a program, a package or a directory
+  crossbin run tests.exe --all    Run a Windows program with its arguments
+
+Documentation: https://github.com/eseifert/crossbin#documentation";
+
+const CHECK_EXAMPLES: &str = "\
+Examples:
+  crossbin check mytool.exe
+  crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
+  crossbin check --format json mytool-1.0-py3-none-win_amd64.whl
+
+Rules: https://github.com/eseifert/crossbin/blob/main/docs/reference.md#rules";
+
+const RUN_EXAMPLES: &str = "\
+Examples:
+  crossbin run tests.exe --verbose
+  crossbin run --timeout 60 --fresh mytool.exe
+  CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=\"crossbin run\" \\
+    cargo test --target x86_64-pc-windows-gnu
+
+For Go, CMake and Meson, see
+https://github.com/eseifert/crossbin/blob/main/docs/guide.md";
+
 /// Check and run Windows and macOS binaries on Linux.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, after_help = MORE)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -31,24 +56,29 @@ enum Command {
     ///
     /// Nothing is executed. Exits with 1 if there are errors, and with 2 if a
     /// file could not be checked.
+    #[command(after_long_help = CHECK_EXAMPLES)]
     Check {
-        /// Binaries, packages (.whl, .gem, .jar, .zip, .tar.gz), or directories
-        /// to search for both.
+        /// Binaries, packages (.whl, .gem, .jar, .zip, .tar.gz, .tgz), or
+        /// directories to search for both.
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-        /// Oldest Windows version that has to work.
+        /// Oldest Windows version that has to work, such as 8.1, 10 or 10.0.17763.
         #[arg(long, value_name = "VERSION", default_value_t = Options::default().min_windows)]
         min_windows: Version,
-        /// Oldest macOS version that has to work.
+        /// Oldest macOS version that has to work, such as 11.0. Without it, the
+        /// version that a file asks for is accepted.
         #[arg(long, value_name = "VERSION")]
         min_macos: Option<Version>,
+        /// Text for people or JSON for scripts.
         #[arg(long, value_enum, default_value_t = Output::Text)]
         format: Output,
     },
     /// Run a binary, using Wine or Darling as needed.
     ///
     /// Exits with the program's own exit code, with 124 after a timeout, and
-    /// with 125 if the program could not be started.
+    /// with 125 if the program could not be started. This is not a sandbox: the
+    /// program can reach all your files.
+    #[command(after_long_help = RUN_EXAMPLES)]
     Run {
         /// Give up after this many seconds.
         #[arg(long, value_name = "SECONDS")]
@@ -57,11 +87,13 @@ enum Command {
         /// installed Windows does not have them. Only for Windows programs.
         #[arg(long)]
         fresh: bool,
+        /// A Windows, macOS or Linux program.
         program: PathBuf,
+        /// Everything after the program is passed on to it.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
-    /// Show what is missing to build and test for Windows and macOS here.
+    /// Show what is missing to run programs and tests for Windows and macOS here.
     ///
     /// Builds and runs a small program with Cargo and Go if they are installed.
     /// Exits with 1 if there is neither Wine nor Darling.

@@ -24,6 +24,10 @@ minor version may change the command line, the JSON output and the libraries.
   that their signature is missing.
 - `crossbin doctor`: the advice for MinGW compilers without `libgcc_eh` also covers
   documentation tests.
+- New documentation: a guide with examples for common tasks, a reference of all
+  options and rules, and examples in `--help`.
+- The container for Darling uses the newest build unless you choose one. Before, the
+  address stopped working after 7 days.
 - Libraries: `check_all` is new, `Report::not_checked` holds values of the type
   `Gap`, and `Runner` has a field `fresh`.
 

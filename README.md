@@ -1,228 +1,163 @@
 # Crossbin
 
-Check and run Windows and macOS binaries on Linux, whatever language they were
-written in.
+**Find out on Linux what would keep your Windows and macOS programs from starting, and
+run their tests.**
 
-Cross-compilers can build for Windows and macOS from Linux. Crossbin covers the
-next step: finding out whether the result works.
+You build programs, libraries or packages for Windows and macOS, but you work on
+Linux. Compiling them is only the first half. Crossbin tells you why the result would not start
+on somebody else's computer, and runs it, or its tests, through
+[Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).
+
+It looks at finished files, so it does not matter whether they were written in Rust,
+Go, C, C++ or anything else that produces native code, or which system built them.
 
 ```console
-$ crossbin check --min-macos 11.0 target/dist/
-target/dist/tool.exe (x86_64): will not run everywhere
+$ crossbin check --min-macos 11.0 dist
+dist: 5 binaries, 3 will not run everywhere
   error: needs vcruntime140.dll: the Visual C++ runtime, which a fresh Windows installation does not have (win-vc-runtime)
+    in mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe, mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll
     help: link it statically (Rust: -C target-feature=+crt-static, MSVC: /MT) or ship the redistributable
-
-$ crossbin run --timeout 60 tests.exe --verbose
+  error: requires macOS 26.0, but 11.0 has to work (mac-min-version)
+    in php_mytool-1.0-macos-arm64.tgz/mytool.so
+    help: set MACOSX_DEPLOYMENT_TARGET when building
+  info: needs vcruntime140.dll, which Python for Windows brings along (win-host-runtime)
+    in mytool-1.0-py3-none-win_amd64.whl/mytool/mytool.dll
+  not checked: 109 imported functions without a documented minimum Windows version
+  not checked: whether every system function it uses exists on the oldest macOS version
 ```
 
-**Status: early.** The command line and the JSON output may still change.
+`not checked` names what Crossbin could not find out. It is not a mistake in your files.
+
+Tests rarely find the errors above, because the computer that builds has the missing
+files. GitHub's Windows machines, for example, have the Visual C++ runtime installed.
+
+## What it does
+
+| Command | |
+|---|---|
+| `crossbin check` | Reads binaries and packages without running them, and reports what would keep them from starting. Needs neither Wine nor Darling. |
+| `crossbin run` | Runs a Windows or macOS program like a Linux one, with its output and exit code. `cargo test`, `go test`, CTest and Meson can use it to run your tests. |
+| `crossbin doctor` | Shows whether Wine and Darling are there, and whether Cargo and Go can build and run Windows programs. If not, it tells what to do. |
+| `crossbin stop` | Ends what Wine and Darling keep running in the background. |
+
+`crossbin check` finds:
+
+- DLLs that Windows does not have, such as the runtimes of Visual C++ and MinGW
+- other DLLs that are neither in the package nor known as part of Windows, as a warning
+- Windows functions and macOS versions that are newer than what you want to support
+- macOS libraries that exist only on the build machine, for example from Homebrew
+- arm64 programs without a signature, which Macs with Apple silicon refuse to run
+
+It opens `.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz` and `.tgz` files, and knows what
+Python, Java and PHP bring along for their extensions.
+
+## What it does not do
+
+- **It does not prove that a program works.** A clean report means that none of the
+  problems above were found.
+- **It does not replace Windows and macOS.** Wine and Darling behave differently in
+  places, see [How far to trust the results](https://github.com/eseifert/crossbin/blob/main/docs/accuracy.md).
+  Test on the real systems before a release.
+- **It does not compile, and does not change your files.** It works with whatever
+  compiler you use.
+- **It is not a sandbox.** Programs that you run can reach all your files.
+- **It does not tell whether Windows and macOS trust your program.** macOS blocks
+  downloaded programs that Apple has not notarised, and Windows may warn about unknown
+  publishers.
+- **It does not open installers, disk images and other archives** such as `.msi`, `.dmg`
+  or `.tar.xz`. In a directory, it skips them without a message, and of a `setup.exe` it
+  only checks the installer itself. Unpack them first.
+- **It cannot run everything.** Windows programs for x86-64 work well. Running macOS
+  programs for Intel is an experiment, as Darling is far from complete. Programs for
+  arm64 can only be checked.
 
 ## Installing
 
-Crossbin runs on Linux and needs Rust 1.89 or newer to build:
+Crossbin runs on Linux. You need [Rust](https://rustup.rs) 1.89 or newer to install it:
 
 ```sh
 cargo install --locked crossbin
 ```
 
-Running programs also takes [Wine](https://www.winehq.org) for Windows and
-[Darling](https://www.darlinghq.org) for macOS. `crossbin check` needs neither.
+That is all for `crossbin check`. To run Windows programs, install Wine from your
+distribution. For macOS programs, the guide describes
+[a container with Darling](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-macos-programs).
+Then `crossbin doctor` tells you whether anything is missing.
 
-## `crossbin doctor`
+## First steps
 
-It shows what this machine still lacks and how to get it:
+Take a small C++ program and compile it for Windows, here with the compiler from the
+package `g++-mingw-w64-x86-64` of Debian and Ubuntu:
 
 ```console
-$ crossbin doctor
-ok       Wine: wine-11.22 (Staging) at /usr/bin/wine
-missing  Cargo: no standard library for Windows
-           rustup target add x86_64-pc-windows-gnu
-ok       Go: builds and runs Windows programs
+$ cat hello.cpp
+#include <iostream>
+int main() { std::cout << "Hello from Windows\n"; }
+
+$ x86_64-w64-mingw32-g++ hello.cpp -o hello.exe
+$ crossbin check hello.exe
+hello.exe (x86_64): will not run everywhere
+  error: needs libstdc++-6.dll: a MinGW runtime library that is not next to the binary (win-mingw-runtime)
+    help: link with -static, or ship the DLL
+  not checked: 26 imported functions without a documented minimum Windows version
 ```
 
-To find out, it builds and runs a small Windows program with Cargo and with Go,
-if they are installed. It does not change any settings, but the first run sets up
-Wine, and Go keeps what it has compiled in its cache. For macOS it only looks for
-Darling. It exits with 1 if there is neither Wine nor Darling.
+The compiler did not complain, but the program would not start on any normal Windows.
+Follow the advice, and it does:
 
-## `crossbin check`
+```console
+$ x86_64-w64-mingw32-g++ -static hello.cpp -o hello.exe
+$ crossbin check hello.exe
+hello.exe (x86_64): no problems found
+  not checked: 84 imported functions without a documented minimum Windows version
 
-Reads binaries without running them, so it works for every architecture and
-needs no emulator, virtual machine or SDK.
-
-Give it a binary, a package (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), or a
-directory with any of these, such as all files of a release. It looks at a package
-as a whole:
-
-- Plugins find the DLLs that lie next to the program.
-- Python and Java bring the Visual C++ runtime along for their libraries. Ruby does
-  not, so a gem that needs it only works by chance.
-- A binary that needs a much newer macOS than the others was probably built without
-  `MACOSX_DEPLOYMENT_TARGET`. A Python wheel must keep what its name promises.
-
-| Rule | Finds |
-|---|---|
-| `win-vc-runtime`, `win-debug-runtime`, `win-mingw-runtime` | compiler runtimes that a fresh Windows lacks |
-| `win-host-runtime` | nothing wrong: runtimes that come with Python, Java or PHP |
-| `win-unknown-dll` | DLLs that are neither shipped nor known to be part of Windows |
-| `win-api-too-new` | functions documented only for a Windows newer than `--min-windows` |
-| `win-subsystem-version` | a declared minimum newer than `--min-windows` |
-| `mac-min-version`, `mac-no-version` | a declared minimum newer than `--min-macos`, the name of the wheel or the other binaries, or none |
-| `mac-foreign-dylib`, `mac-missing-dylib` | libraries that exist only on the build machine, or were not shipped |
-| `mac-unsigned` | arm64 code without the signature that Apple silicon insists on |
-
-Questions a report cannot answer are listed as "not checked". A clean report
-means that none of these problems were found, not that the program works.
-
-Exit codes: 0 without errors, 1 with errors, 2 if a file could not be checked.
-Use `--format json` in scripts.
-
-## `crossbin run`
-
-Runs Windows binaries through Wine and macOS binaries through Darling, and
-passes on their output and exit code. A timeout gives 124; 125 means that the
-program could not be started.
-
-**Missing runtimes:** Wine has its own versions of the Visual C++ runtimes, so
-programs start there that fail on a newly installed Windows. `crossbin run --fresh`
-hides them and names the DLL that is missing. GitHub's Windows runners have these
-runtimes, too, and hide the same mistakes.
-
-Emulator files live in `~/.cache/crossbin` (or `$CROSSBIN_HOME`), one environment
-per emulator version. `~/.wine` and `~/.darling` are never touched, and folders
-such as Documents and Desktop are empty ones inside that environment, not yours.
-The first run sets the environment up, which takes from under a minute to
-several minutes on a slow disk.
-
-**This is not a sandbox.** Programs can still reach all your files through drive
-`Z:` in Wine and `/Volumes/SystemRoot` in Darling. Run code that you do not trust
-in a container or a virtual machine.
-
-| Binary | Runs on x86-64 Linux through | |
-|---|---|---|
-| Windows x86-64, i386 | Wine | x86-64 tested with Wine 11.22 and with Ubuntu's Wine 10.0 |
-| macOS x86-64 | Darling | tested with the nightly of 2026-12-21 |
-| macOS arm64 | not yet | that nightly rejects it |
-| Windows arm64 | not possible with Wine | |
-
-`tools/darling.Containerfile` builds a container with Darling that needs no
-special privileges.
-
-### From `go test`
-
-Go looks for a program with a fixed name when it has to run a foreign binary.
-Put this into your `PATH` as `go_windows_amd64_exec`, and make it executable:
-
-```sh
-#!/bin/sh
-exec env -u GOOS -u GOARCH -u CGO_ENABLED crossbin run --timeout 600 "$@"
+$ crossbin run hello.exe
+Hello from Windows
 ```
 
-Without `env -u`, the tests would see the settings for the compiler.
+The first `crossbin run` sets up Wine, which takes from under a minute to several
+minutes on a slow disk. Your own `~/.wine` is not touched.
 
-Then `GOOS=windows go test ./...` works on Linux. For macOS, name it
-`go_darwin_amd64_exec`.
+## Common tasks
 
-### From Cargo
+The guide has complete examples for each:
 
-```sh
-export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run"
-cargo test --target x86_64-pc-windows-gnu
-```
+- [Check a release before you publish it](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#check-a-release-before-you-publish-it)
+- [Let GitHub or GitLab check every build](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#let-github-or-gitlab-check-every-build)
+- [Run your tests as Windows programs](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-your-tests-as-windows-programs) with Cargo, Go, CMake or Meson
+- [Test a Python wheel for Windows](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#test-a-python-wheel-for-windows)
+- [Try a program on a newly installed Windows](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#try-a-program-on-a-newly-installed-windows)
+- [Run macOS programs](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-macos-programs)
+- [Use the results in scripts](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#use-the-results-in-scripts)
 
-### Line endings
+## Documentation
 
-Git for Windows usually changes line endings to CRLF when it checks out files.
-Tests that compare files can fail because of that, and Wine does not show it. To
-try it, test a second copy:
+- [Guide](https://github.com/eseifert/crossbin/blob/main/docs/guide.md): how to do common tasks, and what to do when something goes wrong
+- [Reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md): all commands, options, rules, exit codes, environment variables and the JSON output
+- [How far to trust the results](https://github.com/eseifert/crossbin/blob/main/docs/accuracy.md): where Wine and Windows differ, measured with ten projects
+- [Changelog](https://github.com/eseifert/crossbin/blob/main/CHANGELOG.md)
 
-```sh
-git clone -c core.autocrlf=true . ../project-crlf
-```
+`crossbin help` and `crossbin help check` show a summary in the terminal.
 
-### Programs that tests call
+Rust programs can use the same checks through the libraries
+[`crossbin-check`](https://docs.rs/crossbin-check) and
+[`crossbin-run`](https://docs.rs/crossbin-run).
 
-Many tests for Windows expect `sh` or `echo`, which Git for Windows brings along
-on GitHub's runners. Wine has neither. Put Windows versions of them, for example
-from [busybox-w32](https://frippery.org/busybox/), into a directory and name it
-in `WINEPATH`:
+## Status
 
-```sh
-export WINEPATH='Z:\home\me\windows-tools'
-```
+Crossbin is young. The command line, the JSON output and the libraries may still change
+between versions; the changelog tells what did. Please
+[report](https://github.com/eseifert/crossbin/issues) false alarms and problems that it
+misses.
 
-## What a pass means
-
-Emulators differ from the systems they imitate. A failure under Wine or Darling
-is worth looking at; a pass does not prove that the real system behaves the
-same. Keep a run on real Windows and macOS before each release.
-
-In December 2026 we ran the Windows tests of ten projects with Wine 11.22, at
-commits that had passed on real Windows:
-
-| Project | Passed | Failed | Reasons |
-|---|---|---|---|
-| ripgrep | 1360 | 0 | |
-| fd | 273 | 0 | |
-| hyperfine | 126 | 0 | needs `echo` |
-| flock | 16 | 0 | |
-| Task | 831 | 1 | symbolic links |
-| Ninja | 447 | 3 | invalid and very long file names |
-| tempfile | 108 | 2 | deleted files that are still open |
-| just | 2530 | 65 | mostly no `cygpath`, PowerShell or real `bash` |
-| gopsutil | 98 | 22 | details about processors, processes and memory |
-| fsnotify | 88 | 20 | watching subdirectories, symbolic links |
-
-We also put ten fixed Windows bugs back into six of these projects. The tests
-found eight of them every time, one only sometimes and one never.
-
-Do not rely on Wine for code that watches directories, follows symbolic links,
-inspects the system, or compares the times of files made in quick succession.
-
-## Contributing to Wine and Darling
-
-**Do not submit code from this repository to Wine.** Parts of it were written
-with an AI model, and
-[Wine does not accept such code](https://gitlab.winehq.org/wine/wine/-/wikis/Clean-Room-Guidelines).
-Reports about behaviour are a different matter, but tests and patches for Wine
-have to be written by a person.
-[Darling's rules](https://github.com/darlinghq/darling/blob/master/AGENTS.md)
-allow AI assistance if the contributor understands and can explain every line.
-
-For the same reason Crossbin only looks at what a program can observe: output,
-exit codes, files. It must not trace or disassemble Microsoft's or Apple's code.
-
-## Building
-
-```sh
-cargo build --release   # needs Rust 1.89
-cargo test
-```
-
-`crates/crossbin-check/data/win32-api-versions.tsv` is generated; see
-`tools/win-api-versions`. It is derived from Microsoft's `windows-bindgen`
-crate (MIT OR Apache-2.0).
-
-## Releasing
-
-1. Set the new version in `Cargo.toml` (it is there three times), run
-   `cargo check`, and give the version a date in `CHANGELOG.md`.
-2. Push that to `main`.
-3. Push a signed tag:
-
-   ```sh
-   git tag -s v0.2.0 -m "Crossbin 0.2.0" && git push origin v0.2.0
-   ```
-
-GitHub does the rest: it checks the signature against
-`.github/allowed_signers`, runs all tests, publishes the packages on crates.io,
-installs the result, and creates the release with the changelog's text.
+To help, see [Contributing](https://github.com/eseifert/crossbin/blob/main/CONTRIBUTING.md).
 
 ## Licence
 
-Crossbin is under the [Mozilla Public License 2.0](LICENSE). You can use it for
-software under any licence and build it into other programs, closed ones included.
-If you distribute changed versions of its files, those files stay under the MPL.
+Crossbin is under the [Mozilla Public License 2.0](https://github.com/eseifert/crossbin/blob/main/LICENSE).
+You can use it for software under any licence and build it into other programs, closed
+ones included. If you distribute changed versions of its files, those files stay under
+the MPL.
 
-The Windows API data in `crates/crossbin-check/data` comes from Microsoft and is
-under the [MIT licence](crates/crossbin-check/data/LICENSE-MICROSOFT).
+The Windows API data comes from Microsoft and is under the
+[MIT licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-MICROSOFT).

@@ -2,12 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Finds load-time problems in Windows (PE) and macOS (Mach-O) binaries
-//! without running them, from any host.
-//!
-//! Every rule reports what it can prove from the file and its neighbours. What
-//! could not be decided is listed in [`Report::not_checked`], so that an empty
-//! list of findings is never mistaken for "works everywhere".
+#![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
 
 mod host;
 mod macos;
@@ -48,6 +44,7 @@ impl Default for Options {
     }
 }
 
+/// How bad a [`Finding`] is. The worst comes first in the order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -69,39 +66,55 @@ impl fmt::Display for Severity {
     }
 }
 
+/// One problem of one binary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
-    /// Stable identifier, for filtering in scripts.
+    /// Stable identifier, for filtering in scripts. The
+    /// [reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md#rules)
+    /// explains each of them.
     pub rule: &'static str,
+    /// Whether the binary will fail or only may fail.
     pub severity: Severity,
     /// The architecture concerned, in a universal macOS binary.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arch: Option<String>,
+    /// One sentence for people.
     pub message: String,
+    /// What to do about it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<&'static str>,
 }
 
+/// The kind of binary, and with it the system that it is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
+    /// Windows.
     Pe,
+    /// macOS.
     MachO,
+    /// Linux and others. [`identify`] knows it, but there are no checks for it.
     Elf,
 }
 
 /// What a file is, as far as choosing a way to run it is concerned.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Identity {
+    /// Tells the system.
     pub format: Format,
+    /// Such as `x86_64` or `arm64`. Universal macOS binaries have several.
     pub arches: Vec<String>,
 }
 
+/// The result for one binary.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
+    /// The file. In a package, the path of the package and the one inside it.
     pub path: PathBuf,
+    /// What the file is.
     #[serde(flatten)]
     pub identity: Identity,
+    /// Problems, the worst first.
     pub findings: Vec<Finding>,
     /// Questions this report does not answer.
     pub not_checked: Vec<Gap>,
@@ -137,13 +150,16 @@ impl Serialize for Gap {
 }
 
 impl Report {
+    /// Whether the binary will not start on some system it is meant for.
     pub fn has_errors(&self) -> bool {
         self.findings.iter().any(|f| f.severity == Severity::Error)
     }
 }
 
+/// Why a file could not be checked.
 #[derive(Debug)]
 pub enum Error {
+    /// It could not be read.
     Io(io::Error),
     /// Not a Windows or macOS binary.
     Unsupported,
@@ -258,6 +274,7 @@ pub fn check(path: &Path, options: &Options) -> Result<Report, Error> {
 /// The result of [`check_all`].
 #[derive(Debug, Default)]
 pub struct Checked {
+    /// One for each binary.
     pub reports: Vec<Report>,
     /// Files that could not be checked.
     pub failures: Vec<(PathBuf, Error)>,

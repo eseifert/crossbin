@@ -1,0 +1,134 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Keeps the documentation in step with the program.
+
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn read(path: &str) -> String {
+    fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// The part of the reference below this heading.
+fn section(heading: &str) -> String {
+    let text = read("docs/reference.md");
+    let start = text.find(&format!("\n## {heading}\n")).expect(heading) + 1;
+    let length = text[start + 1..]
+        .find("\n## ")
+        .unwrap_or(text.len() - start - 1);
+    text[start..start + 1 + length].to_owned()
+}
+
+/// All words in `text` that start with `prefix`.
+fn words(text: &str, prefix: &str) -> BTreeSet<String> {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|word| word.starts_with(prefix) && word.len() > prefix.len())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_reference_has_every_option() {
+    for command in ["check", "run", "doctor", "stop"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
+            .args([command, "--help"])
+            .output()
+            .unwrap();
+        let help = String::from_utf8(output.stdout).unwrap();
+        // The examples also have options of other programs.
+        let help = help.split("\nExamples:").next().unwrap();
+        let mut options = words(help, "--");
+        options.remove("--help");
+        let documented: BTreeSet<_> = section(&format!("`crossbin {command}`"))
+            .lines()
+            .filter(|line| line.starts_with("| `--"))
+            .flat_map(|line| words(line.split(" | ").next().unwrap(), "--"))
+            .collect();
+        assert_eq!(documented, options, "crossbin {command}");
+    }
+}
+
+#[test]
+fn the_reference_has_every_rule() {
+    let mut rules = BTreeSet::new();
+    for system in ["windows", "macos"] {
+        let code = read(&format!("crates/crossbin-check/src/{system}.rs"));
+        let quoted = code.split('"').skip(1).step_by(2);
+        rules.extend(
+            quoted
+                .filter(|text| text.starts_with("win-") || text.starts_with("mac-"))
+                .map(str::to_owned),
+        );
+    }
+    assert!(rules.len() > 10, "{rules:?}");
+    let documented: BTreeSet<_> = section("Rules")
+        .lines()
+        .filter_map(|line| line.strip_prefix("### `")?.strip_suffix('`'))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(documented, rules);
+}
+
+/// The anchor that GitHub gives a heading.
+fn anchor(heading: &str) -> String {
+    heading
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || [' ', '-', '_'].contains(c))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+#[test]
+fn links_within_the_project_lead_somewhere() {
+    // Readers of crates.io need the full address.
+    const HOME: &str = "https://github.com/eseifert/crossbin/blob/main/";
+    let mut links = 0;
+    for file in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "docs/accuracy.md",
+        "docs/guide.md",
+        "docs/reference.md",
+        "crates/crossbin-check/README.md",
+        "crates/crossbin-run/README.md",
+    ] {
+        let text = read(file);
+        for link in text.split("](").skip(1) {
+            let link = link.split(')').next().unwrap();
+            let (path, target) = link.split_once('#').unwrap_or((link, ""));
+            let path = if let Some(path) = path.strip_prefix(HOME) {
+                root().join(path)
+            } else if path.contains("://") {
+                continue;
+            } else {
+                assert!(!file.ends_with("README.md"), "{file}: {link} is relative");
+                match path {
+                    "" => root().join(file),
+                    path => root().join(file).parent().unwrap().join(path),
+                }
+            };
+            links += 1;
+            assert!(path.is_file(), "{file}: {link}");
+            if !target.is_empty() {
+                let text = fs::read_to_string(&path).unwrap();
+                let mut headings = text
+                    .lines()
+                    .filter(|line| line.starts_with('#'))
+                    .map(|line| anchor(line.trim_start_matches('#').trim()));
+                assert!(headings.any(|heading| heading == target), "{file}: {link}");
+            }
+        }
+    }
+    assert!(links > 30, "{links}");
+}

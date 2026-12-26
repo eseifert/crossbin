@@ -2,10 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Runs Windows and macOS binaries on Linux through Wine and Darling.
-//!
-//! Both get an environment of their own under [`Runner::state`], so test runs
-//! neither see nor touch the user's `~/.wine` or `~/.darling`.
+#![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
 
 mod darling;
 mod wine;
@@ -28,25 +26,34 @@ use crossbin_check::{Format, Identity, identify};
 /// Where to find the emulators and where to keep their files.
 #[derive(Debug, Clone)]
 pub struct Runner {
+    /// The program `wine`, if there is one.
     pub wine: Option<PathBuf>,
+    /// The program `darling`, if there is one.
     pub darling: Option<PathBuf>,
-    /// Holds one prefix per emulator version.
+    /// The directory that holds one environment per emulator version.
     pub state: PathBuf,
     /// Hides the Visual C++ runtimes that Wine brings along from Windows
     /// programs, as a newly installed Windows does not have them.
     pub fresh: bool,
 }
 
+/// How a program ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
+    /// By itself, with this exit code.
     Exited(i32),
+    /// By this signal.
     Signaled(i32),
+    /// It took too long and was ended.
     TimedOut,
 }
 
+/// Why a program could not be started.
 #[derive(Debug)]
 pub enum Error {
+    /// This file could not be used.
     Io(PathBuf, io::Error),
+    /// The file is not a program.
     NotABinary(PathBuf),
     /// The emulator that this binary needs is not installed.
     Missing(&'static str),

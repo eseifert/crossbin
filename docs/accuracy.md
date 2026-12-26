@@ -1,0 +1,69 @@
+# How far to trust the results
+
+## `crossbin check`
+
+The check reads what a file says about itself: which libraries and functions it needs,
+which system version it asks for, and whether it is signed. An **error** means that the
+program will not start on at least one of the systems you asked for. A **warning** means
+that it may not, but the file alone cannot settle it. Read the warnings, too: a DLL that
+you forgot to ship is one, because Crossbin cannot know whether something else installs
+it.
+
+It does not see:
+
+- DLLs and functions that a program looks up only while it runs, with `LoadLibrary`,
+  `GetProcAddress` or `dlopen`
+- when a function appeared in Windows, if Microsoft's data does not say so. The report
+  counts these functions as "not checked", including those of DLLs that are not part of
+  Windows
+- functions that a file imports by number instead of by name. They are not counted
+- when a function appeared in macOS, because there is no free data about it
+- whether a signature is valid, only whether there is one
+- whether Windows and macOS trust the program after a download. For macOS, Apple has to
+  notarise it
+- mistakes in the program itself
+
+## `crossbin run`
+
+Wine and Darling are not Windows and macOS. A failure is worth looking at. A pass is a
+good sign, but no proof. Keep a run on the real systems before each release.
+
+### Windows tests of ten projects
+
+In December 2026 we ran the Windows tests of ten projects with Wine 11.22, at commits
+that had passed on real Windows:
+
+| Project | Passed | Failed | Reasons |
+|---|---|---|---|
+| ripgrep | 1360 | 0 | |
+| fd | 273 | 0 | |
+| hyperfine | 126 | 0 | needs `echo`, see the [guide](guide.md#provide-programs-that-tests-call) |
+| flock | 16 | 0 | |
+| Task | 831 | 1 | symbolic links |
+| Ninja | 447 | 3 | invalid and very long file names |
+| tempfile | 108 | 2 | deleted files that are still open |
+| just | 2530 | 65 | mostly no `cygpath`, PowerShell or real `bash` |
+| gopsutil | 98 | 22 | details about processors, processes and memory |
+| fsnotify | 88 | 20 | watching subdirectories, symbolic links |
+
+That is 98 % of about 6,000 tests.
+
+### Do they find real bugs?
+
+We also put ten Windows bugs, which had been fixed, back into six of these projects. The
+tests found eight of them every time, one only sometimes and one never.
+
+### Do not rely on Wine for
+
+- watching directories for changes
+- symbolic links
+- information about the computer, such as processors and memory
+- the order of files that were made in quick succession
+- file names that Windows does not allow
+
+### macOS
+
+There are no such numbers for Darling yet, so treat running macOS programs as an
+experiment. Darling is less complete than Wine, and its nightly builds are untested: of
+three builds of December 2026, one did not start at all. The other two ran our small
+programs for the command line.

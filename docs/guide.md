@@ -1,0 +1,403 @@
+# Guide
+
+How to do common tasks with Crossbin. Every option is explained in the
+[reference](reference.md).
+
+- [Check a release before you publish it](#check-a-release-before-you-publish-it)
+- [Let GitHub or GitLab check every build](#let-github-or-gitlab-check-every-build)
+- [Before you run programs](#before-you-run-programs)
+- [Run your tests as Windows programs](#run-your-tests-as-windows-programs)
+- [Test a Python wheel for Windows](#test-a-python-wheel-for-windows)
+- [Try a program on a newly installed Windows](#try-a-program-on-a-newly-installed-windows)
+- [Run macOS programs](#run-macos-programs)
+- [Use the results in scripts](#use-the-results-in-scripts)
+- [Find mistakes that Wine does not show](#find-mistakes-that-wine-does-not-show)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Clean up](#clean-up)
+
+## Check a release before you publish it
+
+Put everything that you want to publish into one directory, and check it as a whole:
+
+```sh
+crossbin check dist
+```
+
+Crossbin looks at all Windows and macOS binaries in there, also inside packages, and
+skips everything else.
+
+Say which systems you want to support:
+
+```sh
+crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
+```
+
+Without these options, Crossbin assumes the first version of Windows 10. For macOS it
+warns if a library needs a newer version than the other files, which usually means that a
+setting was forgotten. The
+[reference](reference.md#windows-versions) lists the numbers of Windows versions.
+
+Each problem comes with a hint. The [rules](reference.md#rules) explain them in detail,
+with the settings for common compilers.
+
+**Installers and disk images** have to be unpacked first. 7-Zip opens `.dmg` files and
+installers made with NSIS. For Inno Setup, use `innoextract`, and for `.msi` files
+`msiextract` from msitools:
+
+```sh
+7z x -ounpacked mytool-setup.exe
+crossbin check unpacked
+```
+
+## Let GitHub or GitLab check every build
+
+`crossbin check` fails if there are errors, so it works in any CI system. Run it on
+Linux, after the jobs that build your packages, even if those run on Windows and macOS.
+Let the job that publishes wait for it.
+
+Warnings do not make it fail. One of them matters here: `win-unknown-dll` may mean that
+you forgot to ship a DLL. [Use the results in scripts](#use-the-results-in-scripts) shows
+how to fail for warnings as well.
+
+For GitHub Actions, add this job. `build` stands for the jobs that upload your files:
+
+```yaml
+  check-release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+      - run: cargo install --locked crossbin
+      - run: crossbin check --min-macos 11.0 dist
+```
+
+For GitLab, where `build` stands for the jobs that keep `dist` as an artifact:
+
+```yaml
+check-release:
+  stage: test
+  needs: [build]
+  image: rust:1-slim
+  script:
+    - cargo install --locked crossbin
+    - crossbin check --min-macos 11.0 dist
+```
+
+`cargo install` compiles Crossbin, which takes about 20 seconds on GitHub's machines.
+
+### Run Windows tests without a Windows machine
+
+A job on Linux can also run your tests with Wine. This example is for GitLab and a Rust
+project; the job for GitHub needs the same commands, with `sudo` for `apt-get`:
+
+```yaml
+windows-tests:
+  image: rust:1-slim
+  variables:
+    CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: crossbin run --timeout 300
+  script:
+    - apt-get update
+    - apt-get install --yes --no-install-recommends wine gcc-mingw-w64-x86-64
+    - rustup target add x86_64-pc-windows-gnu
+    - cargo install --locked crossbin
+    - cargo test --target x86_64-pc-windows-gnu
+```
+
+## Before you run programs
+
+**Crossbin is not a sandbox.** Programs that you run can reach all your files, through
+drive `Z:` in Wine and `/Volumes/SystemRoot` in Darling. Only folders such as Documents
+and Desktop are empty ones of their own. Run code that you do not trust in a container
+without access to your files, or in a virtual machine.
+
+Install Wine from your distribution, and let Crossbin look for problems:
+
+```sh
+crossbin doctor
+```
+
+This also tries whether Cargo and Go can build and run Windows programs, if they are
+installed. It does not look for C and C++ compilers. You need MinGW for these, which is
+the package `g++-mingw-w64-x86-64` on Debian and Ubuntu.
+
+## Run your tests as Windows programs
+
+### Cargo
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run"
+cargo test --target x86_64-pc-windows-gnu
+```
+
+`cargo run` works the same way. To keep the setting, put it into `~/.cargo/config.toml`:
+
+```toml
+[target.x86_64-pc-windows-gnu]
+runner = ["crossbin", "run"]
+```
+
+Do not commit it with your project. Cargo would also use it on Windows, where Crossbin
+is not needed.
+
+This tests a build with MinGW. If you publish one made with Visual C++, try that file,
+too: `crossbin run mytool.exe --version`.
+
+### Go
+
+Go looks for a program with a fixed name when it has to run a foreign binary. Save this
+as `go_windows_amd64_exec` in a directory of your `PATH`, and make it executable:
+
+```sh
+#!/bin/sh
+exec env -u GOOS -u GOARCH -u CGO_ENABLED crossbin run --timeout 600 "$@"
+```
+
+Then this runs your tests on Linux:
+
+```sh
+GOOS=windows go test ./...
+```
+
+Without `env -u`, your tests would see the settings that are meant for the compiler.
+For macOS, name the file `go_darwin_amd64_exec`.
+
+### CMake
+
+Name Crossbin in the toolchain file, and CTest uses it:
+
+```cmake
+# windows.cmake
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
+set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
+# Otherwise the tests need DLLs of MinGW, which Wine does not find.
+set(CMAKE_EXE_LINKER_FLAGS_INIT -static)
+set(CMAKE_CROSSCOMPILING_EMULATOR crossbin run)
+```
+
+```sh
+cmake -B build --toolchain windows.cmake
+cmake --build build
+ctest --test-dir build
+```
+
+### Meson
+
+Set `exe_wrapper` in the cross file:
+
+```ini
+# windows.ini
+[binaries]
+c = 'x86_64-w64-mingw32-gcc'
+cpp = 'x86_64-w64-mingw32-g++'
+ar = 'x86_64-w64-mingw32-ar'
+strip = 'x86_64-w64-mingw32-strip'
+exe_wrapper = ['crossbin', 'run']
+
+[built-in options]
+# Otherwise the tests need DLLs of MinGW, which Wine does not find.
+c_link_args = ['-static']
+cpp_link_args = ['-static']
+
+[host_machine]
+system = 'windows'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+```
+
+```sh
+meson setup build --cross-file windows.ini
+meson test -C build
+```
+
+### Anything else
+
+Put `crossbin run` in front of the program. Its output, input and exit code are passed
+on:
+
+```sh
+crossbin run --timeout 60 build/tests.exe --verbose
+```
+
+### Provide programs that tests call
+
+Many tests for Windows expect `sh` or `echo`, because Git for Windows installs them on
+GitHub's machines. Wine has neither. Take Windows versions of them, for example from
+[busybox-w32](https://frippery.org/busybox/): copy `busybox64.exe` to `sh.exe` and
+`echo.exe` in one directory, and name that directory in `WINEPATH`:
+
+```sh
+export WINEPATH='Z:\home\me\windows-tools'
+```
+
+## Test a Python wheel for Windows
+
+Python for Windows is available as a NuGet package, which only has to be unpacked. This
+installs your wheel and pytest next to it, and runs your tests:
+
+```sh
+curl -Lo python.zip https://www.nuget.org/api/v2/package/python/3.14.2
+unzip -q python.zip -d python
+
+python3 -m pip install --target site --platform win_amd64 --python-version 3.14 \
+  --only-binary=:all: pytest dist/mytool-1.0-cp314-cp314-win_amd64.whl
+
+PYTHONPATH=site crossbin run python/tools/python.exe -P -m pytest tests
+```
+
+`-P` keeps Python from importing `mytool` from the current directory instead of the
+wheel. pip does not notice dependencies that are only for Windows, so add them to its
+command line.
+
+Wheels for macOS can only be checked, with `crossbin check`.
+
+## Try a program on a newly installed Windows
+
+Wine has its own versions of the Visual C++ runtimes, and so do GitHub's Windows
+machines. Programs start there that fail on a newly installed Windows. `--fresh` hides
+these runtimes and names what is missing:
+
+```console
+$ crossbin run mytool.exe --version
+mytool 1.0
+$ crossbin run --fresh mytool.exe --version
+0134:err:module:import_dll Library VCRUNTIME140.dll (which is needed by L"Z:\\home\\me\\mytool.exe") not found
+...
+```
+
+Runtimes that lie next to the program are still found, as on Windows.
+`crossbin check` reports the same mistake without running anything. `--fresh` also
+finds libraries that a program loads only later.
+
+## Run macOS programs
+
+Crossbin runs macOS programs for Intel (x86-64) through
+[Darling](https://www.darlinghq.org). If you do not want to install it, use the container
+from this repository. It needs [Podman](https://podman.io) but no special rights, and
+takes about 2 GB:
+
+```sh
+curl -LO https://raw.githubusercontent.com/eseifert/crossbin/main/tools/darling.Containerfile
+podman build -t crossbin-darling -f darling.Containerfile .
+```
+
+Then run a program from the current directory, here one that Go has compiled on Linux:
+
+```console
+$ GOOS=darwin GOARCH=amd64 go build -o hello .
+$ podman run --rm -v "$(command -v crossbin):/usr/local/bin/crossbin:ro" -v "$PWD:/work:ro" \
+    crossbin-darling crossbin run /work/hello
+crossbin: setting up Darling, only needed once ...
+Hello from darwin
+```
+
+**If this takes longer than a minute, Darling itself is probably broken.** The container
+uses Darling's newest nightly build, and nobody tests those. On 26 December 2026, for
+example, the newest one never finished starting, while the two before it worked. List
+the builds that are available, and choose another:
+
+```sh
+curl -s "https://objectstorage.eu-frankfurt-1.oraclecloud.com/n/frkl6trjljgg/b/darlinghq/o?prefix=nightly/&fields=name" |
+  grep -o 'darling-[0-9]*-[0-9a-f]*' | sort -u
+podman build -t crossbin-darling --build-arg BUILD=darling-20261220-1b3b60d034 \
+  -f darling.Containerfile .
+```
+
+Darling deletes builds after 7 days, so keep the image of one that works.
+
+With `--rm`, every run sets Darling up again, which takes about 15 seconds. The container
+uses the `crossbin` of your computer, so your Linux must not be much newer than
+Ubuntu 26.04, on which the container is based. If SELinux blocks access to the files, as
+on Fedora, add `--security-opt label=disable`.
+
+Programs for Apple silicon (arm64) cannot run, but `crossbin check` checks them.
+
+## Use the results in scripts
+
+The exit code of `crossbin check` is 0 without errors, 1 with errors, and 2 if something
+could not be checked. For details, ask for [JSON](reference.md#json-output). This lists
+all errors with [jq](https://jqlang.org):
+
+```console
+$ crossbin check --format json dist |
+    jq -r '.[] | .path as $path | .findings[] | select(.severity == "error") | "\($path): \(.rule)"'
+dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe: win-vc-runtime
+dist/mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll: win-vc-runtime
+```
+
+With JSON you can also decide yourself what counts as a failure. This fails for warnings,
+too:
+
+```sh
+crossbin check --format json dist > report.json || test $? = 1
+jq -e '[.[].findings[] | select(.severity != "info")] == []' report.json
+```
+
+The first line lets errors pass, so that `jq` decides about them. It still fails if
+something could not be checked.
+
+There is no option for ignoring a rule yet. If you install the Visual C++ runtime in
+another way, replace the second line:
+
+```sh
+jq -e '[.[].findings[] | select(.severity == "error" and .rule != "win-vc-runtime")] == []' report.json
+```
+
+## Find mistakes that Wine does not show
+
+### Line endings
+
+Git for Windows usually changes line endings to CRLF when it checks out files. Tests
+that compare files can fail because of that. To try it, test a second copy:
+
+```sh
+git clone -c core.autocrlf=true . ../project-crlf
+```
+
+### Other differences
+
+[How far to trust the results](accuracy.md) lists what Wine does differently, measured
+with the tests of ten projects.
+
+## When something goes wrong
+
+**The program ends with exit code 53 and prints nothing.** Wine did not find a DLL.
+`crossbin check` tells which one. For a library that is loaded later, run the program
+with `WINEDEBUG=-all,err+module`.
+
+**`crossbin check` reports a DLL that is there.** Windows looks for DLLs next to the
+program. Check the whole directory instead of a single file, so that Crossbin knows where
+the program is.
+
+**A program hangs.** Use `--timeout`. If Wine itself no longer answers, end it with
+`crossbin stop`.
+
+**A program opens windows on your desktop.** Give it a display of its own, for example
+with `xvfb-run` from the package `xvfb`. Stop Wine first, as it stays with the display
+that it was started on:
+
+```sh
+crossbin stop
+env -u WAYLAND_DISPLAY xvfb-run -a crossbin run mytool.exe
+```
+
+**Tests pass with Wine but fail on Windows, or the other way round.** See
+[How far to trust the results](accuracy.md). If the reason is not listed there, please
+[report](https://github.com/eseifert/crossbin/issues) it.
+
+**The environment is broken.** Delete it, see below. The next run creates a new one.
+
+## Clean up
+
+Crossbin keeps the files of Wine and Darling in `~/.cache/crossbin`, about 400 MB for
+each version of Wine. To remove everything:
+
+```sh
+crossbin stop
+rm -r ~/.cache/crossbin
+cargo uninstall crossbin
+```

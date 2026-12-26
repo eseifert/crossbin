@@ -3,6 +3,7 @@
 - [`crossbin check`](#crossbin-check)
 - [Rules](#rules)
 - [JSON output](#json-output)
+- [`crossbin explain`](#crossbin-explain)
 - [`crossbin run`](#crossbin-run)
 - [`crossbin doctor`](#crossbin-doctor)
 - [`crossbin stop`](#crossbin-stop)
@@ -49,7 +50,7 @@ All loose files of a directory count as one package, and so do the contents of e
 - Python extensions also find the DLLs in a directory `*.libs`, where [delvewheel](https://github.com/adang1345/delvewheel) puts them.
 - macOS libraries can use the rpaths of the programs of the package.
 - Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Ruby for Windows has none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`) or by the host's DLL that they use, so check packages as they are, not unpacked.
-- The macOS versions of libraries are compared with those of other files, see [`mac-min-version`](#mac-min-version).
+- The macOS versions of libraries are compared with those of other files, see [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version).
 
 ### Windows versions
 
@@ -68,97 +69,22 @@ All loose files of a directory count as one package, and so do the contents of e
 
 ## Rules
 
-Each finding has a rule and a severity:
+[RULES.md](../crates/crossbin-check/RULES.md) explains each rule and how to solve the problem. `crossbin explain RULE` prints the same.
 
-- **error**: will not start, or not on every system that you asked for
-- **warning**: may not start; the file alone cannot settle it
-- **info**: worth knowing, nothing to do
-
-What Windows loads only on first use (delay-loaded DLLs), and what macOS may leave out (weak libraries), gives a warning instead of an error.
-
-### `win-vc-runtime`
-
-*error.* The file needs a Visual C++ runtime such as `vcruntime140.dll` or `msvcp140.dll`. Windows does not have them until some program installs the "Visual C++ Redistributable".
-
-Build the runtime into the file:
-
-| Compiler | Setting |
-|---|---|
-| Rust | `-C target-feature=+crt-static`, see below |
-| Visual C++ | `/MT` instead of `/MD` |
-| CMake 3.15 or newer | `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` |
-| Meson | `-Db_vscrt=mt` |
-
-For Rust, put this into `.cargo/config.toml` of your project. It only affects builds with Visual C++. Cargo ignores it if the variable `RUSTFLAGS` is set:
-
-```toml
-[target.'cfg(all(windows, target_env = "msvc"))']
-rustflags = ["-C", "target-feature=+crt-static"]
-```
-
-Or ship the DLLs next to the program, or let your installer install the redistributable. For Python wheels, [delvewheel](https://github.com/adang1345/delvewheel) adds the DLLs.
-
-### `win-debug-runtime`
-
-*error.* The file needs the debug version of a runtime, such as `vcruntime140d.dll` or `ucrtbased.dll`. These exist only where Visual Studio is installed, and you may not ship them. Build in release mode, or remove the file if it got into the package by accident.
-
-### `win-mingw-runtime`
-
-*error.* The file needs a library of MinGW, such as `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll`, which is not next to it. Link with `-static`, or ship the DLL.
-
-### `win-host-runtime`
-
-*info.* The file needs a runtime that comes with Python, Java or PHP. Nothing to do.
-
-### `win-unknown-dll`
-
-*warning.* The file needs a DLL that is neither in the package nor known as a part of Windows. Ship it, or ignore the warning if something else installs it, such as a driver.
-
-### `win-api-too-new`
-
-*error.* The file uses functions that Microsoft documents only for a newer Windows than `--min-windows`. If one of them is missing, Windows does not start the program at all. Raise `--min-windows` if you do not support older versions. Otherwise look the function up while the program runs, with `GetProcAddress`.
-
-### `win-subsystem-version`
-
-*error.* The file itself says that it needs a newer Windows than `--min-windows`. Windows refuses to start it on anything older. Lower the version with the linker's option `/SUBSYSTEM`, for example `/SUBSYSTEM:CONSOLE,10.0`.
-
-### `mac-min-version`
-
-The file asks for a certain version of macOS. This is
-
-- an *error* if it is newer than `--min-macos`, or than the version in the name of a Python wheel (`macosx_11_0_arm64`)
-- a *warning* if a library needs a newer version than the programs of its package. If there are none, it is compared with all files for the same architecture in the path that you gave. Only the first number counts, so 13.0 and 13.3 are the same
-- a *warning* if it is the version of the SDK, and newer than macOS 11. Compilers choose that if nobody tells them another
-- an *info* otherwise
-
-With `--min-macos`, or a version in the name of a wheel, only that version counts, and there are no warnings. This is the most reliable way. Programs are not compared with each other.
-
-Set the oldest version that you support when you build:
-
-| Tool | Setting |
-|---|---|
-| Most compilers and build tools | environment variable `MACOSX_DEPLOYMENT_TARGET=11.0` |
-| CMake | `-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0` |
-| Clang | `-mmacosx-version-min=11.0` |
-| Go | Not possible. It depends on the version of Go: with 1.27, programs need macOS 13 |
-
-### `mac-no-version`
-
-*warning.* The file does not say which version of macOS it needs. Pass `-platform_version` or `-macosx_version_min` to the linker.
-
-### `mac-foreign-dylib`
-
-*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only where somebody has installed that library. Link it statically, or ship it and change the path with `install_name_tool`. For Python wheels, [delocate](https://github.com/matthew-brett/delocate) does this.
-
-### `mac-missing-dylib`
-
-*error.* The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`.
-
-### `mac-unsigned`
-
-*error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.
-
-Crossbin does not check whether an existing signature is valid. Such a signature lets the program start, but macOS still blocks it after a download, unless Apple has notarised it.
+| Rule | Severity | Meaning |
+|---|---|---|
+| [`win-vc-runtime`](../crates/crossbin-check/RULES.md#win-vc-runtime) | error | The Visual C++ runtime is missing |
+| [`win-debug-runtime`](../crates/crossbin-check/RULES.md#win-debug-runtime) | error | The debug version of a runtime is needed |
+| [`win-mingw-runtime`](../crates/crossbin-check/RULES.md#win-mingw-runtime) | error | A library of MinGW is missing |
+| [`win-host-runtime`](../crates/crossbin-check/RULES.md#win-host-runtime) | info | Nothing wrong: a runtime that comes with Python, Java or PHP |
+| [`win-unknown-dll`](../crates/crossbin-check/RULES.md#win-unknown-dll) | warning | A DLL is neither in the package nor known as part of Windows |
+| [`win-api-too-new`](../crates/crossbin-check/RULES.md#win-api-too-new) | error | A function is newer than `--min-windows` |
+| [`win-subsystem-version`](../crates/crossbin-check/RULES.md#win-subsystem-version) | error | The file asks for a newer Windows than `--min-windows` |
+| [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version) | any | The file needs a newer macOS than it should |
+| [`mac-no-version`](../crates/crossbin-check/RULES.md#mac-no-version) | warning | The file does not say which macOS it needs |
+| [`mac-foreign-dylib`](../crates/crossbin-check/RULES.md#mac-foreign-dylib) | error | A library is expected where only a package manager puts it |
+| [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error | A library of the package is missing |
+| [`mac-unsigned`](../crates/crossbin-check/RULES.md#mac-unsigned) | error | arm64 code without a signature |
 
 ## JSON output
 
@@ -205,6 +131,20 @@ Crossbin does not check whether an existing signature is valid. Such a signature
 | `not_checked` | Questions that the check could not answer |
 
 Files that could not be read are not in the list. They are reported on the standard error output, and the exit code is 2.
+
+## `crossbin explain`
+
+```
+crossbin explain [RULE]
+```
+
+Prints what a rule finds and how to solve the problem, without a network. Without a rule, it lists all of them.
+
+| Argument or option | Meaning |
+|---|---|
+| `[RULE]` | The name that `crossbin check` prints in brackets, such as `win-vc-runtime` |
+
+Exit code: 0, or 2 if there is no such rule.
 
 ## `crossbin run`
 

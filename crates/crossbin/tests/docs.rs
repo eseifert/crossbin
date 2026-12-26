@@ -39,7 +39,7 @@ fn words(text: &str, prefix: &str) -> BTreeSet<String> {
 
 #[test]
 fn the_reference_has_every_option() {
-    for command in ["check", "run", "doctor", "stop"] {
+    for command in ["check", "explain", "run", "doctor", "stop"] {
         let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
             .args([command, "--help"])
             .output()
@@ -59,7 +59,7 @@ fn the_reference_has_every_option() {
 }
 
 #[test]
-fn the_reference_has_every_rule() {
+fn every_rule_is_explained() {
     let mut rules = BTreeSet::new();
     for system in ["windows", "macos"] {
         let code = read(&format!("crates/crossbin-check/src/{system}.rs"));
@@ -71,10 +71,11 @@ fn the_reference_has_every_rule() {
         );
     }
     assert!(rules.len() > 10, "{rules:?}");
+    let explained: BTreeSet<_> = crossbin_check::rules().map(str::to_owned).collect();
+    assert_eq!(explained, rules);
     let documented: BTreeSet<_> = section("Rules")
         .lines()
-        .filter_map(|line| line.strip_prefix("### `")?.strip_suffix('`'))
-        .map(str::to_owned)
+        .filter_map(|line| Some(line.strip_prefix("| [`")?.split_once('`')?.0.to_owned()))
         .collect();
     assert_eq!(documented, rules);
 }
@@ -101,6 +102,7 @@ fn links_within_the_project_lead_somewhere() {
         "docs/guide.md",
         "docs/reference.md",
         "crates/crossbin-check/README.md",
+        "crates/crossbin-check/RULES.md",
         "crates/crossbin-run/README.md",
     ] {
         let text = read(file);

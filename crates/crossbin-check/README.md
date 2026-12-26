@@ -25,6 +25,6 @@ for (path, error) in &checked.failures {
 }
 ```
 
-The [reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md#rules) explains all rules. An empty list of findings does not mean that the program works. What could not be decided is in `Report::not_checked`.
+`explain` tells more about a rule, see also [all rules](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/RULES.md). An empty list of findings does not mean that the program works. What could not be decided is in `Report::not_checked`.
 
 The Windows API data in `data` comes from Microsoft and is under the MIT licence.

@@ -69,3 +69,26 @@ fn directories_without_binaries_are_a_mistake() {
     assert_eq!((code, &*out), (Some(2), ""));
     assert_eq!(err, "crossbin: .: contains no binaries\n");
 }
+
+#[test]
+fn explains_its_rules() {
+    let explain = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
+            .arg("explain")
+            .args(args)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.code(), text)
+    };
+    let (code, list) = explain(&[]);
+    assert_eq!(code, Some(0));
+    for rule in list.lines() {
+        let (code, text) = explain(&[rule]);
+        assert_eq!(code, Some(0));
+        let text = text.strip_prefix(&format!("{rule}\n\n")).unwrap();
+        assert!(!text.trim().is_empty());
+        assert!(!text.contains("\n## "), "{text}");
+    }
+    assert_eq!(explain(&["win-nonsense"]), (Some(2), String::new()));
+}

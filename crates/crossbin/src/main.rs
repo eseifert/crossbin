@@ -30,7 +30,7 @@ Examples:
   crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
   crossbin check --format json mytool-1.0-py3-none-win_amd64.whl
 
-Rules: https://github.com/eseifert/crossbin/blob/main/docs/reference.md#rules";
+To learn more about a finding, use `crossbin explain RULE`.";
 
 const RUN_EXAMPLES: &str = "\
 Examples:
@@ -72,6 +72,13 @@ enum Command {
         /// Text for people or JSON for scripts.
         #[arg(long, value_enum, default_value_t = Output::Text)]
         format: Output,
+    },
+    /// Explain a rule of `check` and how to solve the problem.
+    ///
+    /// Without a rule, lists all of them.
+    Explain {
+        /// The name in brackets after a finding, such as win-vc-runtime.
+        rule: Option<String>,
     },
     /// Run a binary, using Wine or Darling as needed.
     ///
@@ -125,6 +132,7 @@ fn main() -> ExitCode {
             };
             check_paths(&paths, &options, format)
         }
+        Command::Explain { rule } => explain(rule.as_deref()),
         Command::Run {
             timeout,
             fresh,
@@ -155,6 +163,25 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+    }
+}
+
+fn explain(rule: Option<&str>) -> ExitCode {
+    let Some(rule) = rule else {
+        for rule in crossbin_check::rules() {
+            println!("{rule}");
+        }
+        return ExitCode::SUCCESS;
+    };
+    match crossbin_check::explain(rule) {
+        Some(text) => {
+            println!("{rule}\n\n{text}");
+            ExitCode::SUCCESS
+        }
+        None => {
+            eprintln!("crossbin: no rule `{rule}`; `crossbin explain` lists all");
+            ExitCode::from(2)
+        }
     }
 }
 

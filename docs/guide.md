@@ -32,7 +32,7 @@ crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
 
 Without these options, Crossbin assumes the first version of Windows 10. For macOS it warns if a library needs a newer version than the other files, which usually means that a setting was forgotten. The [reference](reference.md#windows-versions) lists the numbers of Windows versions.
 
-Each problem comes with a hint. The [rules](reference.md#rules) explain them in detail, with the settings for common compilers.
+Each problem comes with a hint. `crossbin explain RULE` tells more about it, with the settings for common compilers. The same text is [here](../crates/crossbin-check/RULES.md).
 
 **Installers and disk images** have to be unpacked first. 7-Zip opens `.dmg` files and installers made with NSIS. For Inno Setup, use `innoextract`, and for `.msi` files `msiextract` from msitools:
 

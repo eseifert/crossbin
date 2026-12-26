@@ -29,13 +29,14 @@ dist: 5 binaries, 3 will not run everywhere
 
 Tests rarely find the errors above, because the computer that builds has the missing files. GitHub's Windows machines, for example, have the Visual C++ runtime installed.
 
-Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and prints the line that solves the problem in most projects. You decide where it belongs.
+Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and prints the line that solves the problem in most projects. You decide where it belongs. `crossbin explain win-vc-runtime` tells more.
 
 ## What it does
 
 | Command | |
 |---|---|
 | `crossbin check` | Reads binaries and packages without running them, and reports what would keep them from starting. Needs neither Wine nor Darling. |
+| `crossbin explain` | Explains a problem that `check` has found, and how to solve it. |
 | `crossbin run` | Runs a Windows or macOS program like a Linux one, with its output and exit code. `cargo test`, `go test`, CTest and Meson can use it to run your tests. |
 | `crossbin doctor` | Shows whether Wine and Darling are there, and whether Cargo and Go can build and run Windows programs. If not, it tells what to do. |
 | `crossbin stop` | Ends what Wine and Darling keep running in the background. |

@@ -1,0 +1,103 @@
+# Rules
+
+What `crossbin check` reports, and what to do about it. `crossbin explain RULE` prints the same text in the terminal.
+
+Each finding has a rule and a severity:
+
+- **error**: will not start, or not on every system that you asked for
+- **warning**: may not start; the file alone cannot settle it
+- **info**: worth knowing, nothing to do
+
+What Windows loads only on first use (delay-loaded DLLs), and what macOS may leave out (weak libraries), gives a warning instead of an error.
+
+## `win-vc-runtime`
+
+*error.* The file needs a Visual C++ runtime such as `vcruntime140.dll` or `msvcp140.dll`. Windows does not have them until some program installs the "Visual C++ Redistributable".
+
+Build the runtime into the file:
+
+| Compiler | Setting |
+|---|---|
+| Rust | `-C target-feature=+crt-static`, see below |
+| Visual C++ | `/MT` instead of `/MD` |
+| CMake 3.15 or newer | `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` |
+| Meson | `-Db_vscrt=mt` |
+
+For Rust, put this into `.cargo/config.toml` of your project. It only affects builds with Visual C++. Cargo ignores it if the variable `RUSTFLAGS` is set:
+
+```toml
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
+```
+
+`vcomp140.dll` (OpenMP) is an exception, because there is no static version of it.
+
+Or ship the DLLs next to the program, or let your installer install the redistributable. For Python wheels, [delvewheel](https://github.com/adang1345/delvewheel) adds the DLLs.
+
+## `win-debug-runtime`
+
+*error.* The file needs the debug version of a runtime, such as `vcruntime140d.dll` or `ucrtbased.dll`. These exist only where Visual Studio is installed, and you may not ship them. Build in release mode, or remove the file if it got into the package by accident.
+
+## `win-mingw-runtime`
+
+*error.* The file needs a library of MinGW, such as `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll`, which is not next to it. Link the runtime statically, or ship the DLL.
+
+| Compiler | Setting |
+|---|---|
+| GCC and Clang, also with CMake or Meson | environment variable `LDFLAGS="-static"` |
+| Go | `go build -ldflags '-extldflags "-static"'` |
+| Rust | environment variable `CXXSTDLIB_x86_64_pc_windows_gnu="static=stdc++"`, for C++ code that a build script compiles with the crate `cc`. `-C link-arg=-static` does not help |
+
+## `win-host-runtime`
+
+*info.* The file needs a runtime that comes with Python, Java or PHP. Nothing to do.
+
+## `win-unknown-dll`
+
+*warning.* The file needs a DLL that is neither in the package nor known as a part of Windows. Ship it, or ignore the warning if something else installs it, such as a driver.
+
+## `win-api-too-new`
+
+*error.* The file uses functions that Microsoft documents only for a newer Windows than `--min-windows`. If one of them is missing, Windows does not start the program at all. Raise `--min-windows` if you do not support older versions. Otherwise look the function up while the program runs, with `GetProcAddress`.
+
+## `win-subsystem-version`
+
+*error.* The file itself says that it needs a newer Windows than `--min-windows`. Windows refuses to start it on anything older. Lower the version with the linker's option `/SUBSYSTEM`, for example `/SUBSYSTEM:CONSOLE,10.0`.
+
+## `mac-min-version`
+
+The file asks for a certain version of macOS. This is
+
+- an *error* if it is newer than `--min-macos`, or than the version in the name of a Python wheel (`macosx_11_0_arm64`)
+- a *warning* if a library needs a newer version than the programs of its package. If there are none, it is compared with all files for the same architecture in the path that you gave. Only the first number counts, so 13.0 and 13.3 are the same
+- a *warning* if it is the version of the SDK, and newer than macOS 11. Compilers choose that if nobody tells them another
+- an *info* otherwise
+
+With `--min-macos`, or a version in the name of a wheel, only that version counts, and there are no warnings. This is the most reliable way. Programs are not compared with each other.
+
+Set the oldest version that you support when you build:
+
+| Tool | Setting |
+|---|---|
+| Most compilers and build tools | environment variable `MACOSX_DEPLOYMENT_TARGET=11.0` |
+| CMake | `-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0` |
+| Clang | `-mmacosx-version-min=11.0` |
+| Go | Not possible. It depends on the version of Go: with 1.27, programs need macOS 13 |
+
+## `mac-no-version`
+
+*warning.* The file does not say which version of macOS it needs. Pass `-platform_version` or `-macosx_version_min` to the linker.
+
+## `mac-foreign-dylib`
+
+*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only where somebody has installed that library. Link it statically, or ship it and change the path with `install_name_tool`. For Python wheels, [delocate](https://github.com/matthew-brett/delocate) does this.
+
+## `mac-missing-dylib`
+
+*error.* The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`.
+
+## `mac-unsigned`
+
+*error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.
+
+Crossbin does not check whether an existing signature is valid. Such a signature lets the program start, but macOS still blocks it after a download, unless Apple has notarised it.

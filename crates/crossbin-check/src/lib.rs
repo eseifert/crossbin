@@ -8,6 +8,7 @@
 mod host;
 mod macos;
 mod package;
+mod rules;
 mod toolchain;
 mod version;
 mod windows;
@@ -21,6 +22,7 @@ use std::{
 use object::{Architecture, FileKind, read::macho::FatArch};
 use serde::Serialize;
 
+pub use rules::{explain, rules};
 pub use toolchain::Toolchain;
 pub use version::Version;
 
@@ -71,9 +73,7 @@ impl fmt::Display for Severity {
 /// One problem of one binary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
-    /// Stable identifier, for filtering in scripts. The
-    /// [reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md#rules)
-    /// explains each of them.
+    /// Stable identifier, for filtering in scripts. See [`explain`].
     pub rule: &'static str,
     /// Whether the binary will fail or only may fail.
     pub severity: Severity,

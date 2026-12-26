@@ -5,6 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 ## Unreleased
 
 - `crossbin check` recognises programs made with Rust, Go, Visual C++ and MinGW, and prints a line to copy that solves the problem. The JSON output has it in `fix`, and the compiler in `toolchain`.
+- `crossbin explain` prints what a rule finds and how to solve the problem.
 - `crossbin check` no longer suggests linking `vcomp140.dll` statically, which is not possible.
 
 ## 0.2.0 (2026-12-26)

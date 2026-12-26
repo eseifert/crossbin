@@ -12,6 +12,7 @@ license = "MPL-2.0 AND MIT"
 
 [dependencies]
 flate2.workspace = true
+memchr.workspace = true
 object.workspace = true
 serde.workspace = true
 tar.workspace = true

@@ -213,37 +213,48 @@ fn print_together(path: &Path, reports: &[Report]) {
     };
     println!("{}: {} binaries, {verdict}", path.display(), reports.len());
 
-    let mut groups: Vec<(&Finding, Vec<&Path>)> = Vec::new();
+    let mut groups: Vec<Vec<(&Report, &Finding)>> = Vec::new();
     for report in reports {
         for finding in &report.findings {
-            match groups.iter_mut().find(|(known, _)| *known == finding) {
-                Some((_, files)) => files.push(&report.path),
-                None => groups.push((finding, vec![&report.path])),
+            // The advice may differ, because it depends on the compiler.
+            let same = |other: &Finding| {
+                (other.rule, other.severity, &other.arch, &other.message)
+                    == (
+                        finding.rule,
+                        finding.severity,
+                        &finding.arch,
+                        &finding.message,
+                    )
+            };
+            match groups.iter_mut().find(|group| same(group[0].1)) {
+                Some(group) => group.push((report, finding)),
+                None => groups.push(vec![(report, finding)]),
             }
         }
     }
-    groups.sort_by_key(|(finding, files)| (finding.severity, Reverse(files.len())));
-    let mut helped = BTreeSet::new();
-    for (finding, files) in groups {
+    groups.sort_by_key(|group| (group[0].1.severity, Reverse(group.len())));
+    let mut advice = Advice::default();
+    for group in groups {
         const SHOWN: usize = 3;
-        print_finding(finding);
-        let names: Vec<String> = files
+        print_finding(group[0].1);
+        let names: Vec<String> = group
             .iter()
             .take(SHOWN)
-            .map(|file| {
+            .map(|(report, _)| {
+                let file = &report.path;
                 file.strip_prefix(path)
                     .unwrap_or(file)
                     .display()
                     .to_string()
             })
             .collect();
-        let more = match files.len().saturating_sub(SHOWN) {
+        let more = match group.len().saturating_sub(SHOWN) {
             0 => String::new(),
             more => format!(" and {more} more"),
         };
         println!("    in {}{more}", names.join(", "));
-        if helped.insert(finding.help) {
-            print_help(finding);
+        for (_, finding) in group {
+            advice.print(finding);
         }
     }
 
@@ -271,9 +282,10 @@ fn print(report: &Report) {
     };
     let arches = report.identity.arches.join(", ");
     println!("{} ({arches}): {verdict}", report.path.display());
+    let mut advice = Advice::default();
     for finding in &report.findings {
         print_finding(finding);
-        print_help(finding);
+        advice.print(finding);
     }
     for question in &report.not_checked {
         println!("  not checked: {question}");
@@ -291,8 +303,26 @@ fn print_finding(finding: &Finding) {
     );
 }
 
-fn print_help(finding: &Finding) {
-    if let Some(help) = finding.help {
-        println!("    help: {help}");
+/// Says everything only once.
+#[derive(Default)]
+struct Advice {
+    helps: BTreeSet<&'static str>,
+    fixes: BTreeSet<String>,
+}
+
+impl Advice {
+    fn print(&mut self, finding: &Finding) {
+        if let Some(help) = finding.help.filter(|help| self.helps.insert(help)) {
+            println!("    help: {help}");
+        }
+        if let Some(fix) = &finding.fix
+            && self.fixes.insert(fix.line.clone())
+        {
+            let toolchain = fix
+                .toolchain
+                .map_or_else(String::new, |toolchain| format!(" for {toolchain}"));
+            println!("    fix{toolchain}: {}", fix.how);
+            println!("      {}", fix.line);
+        }
     }
 }

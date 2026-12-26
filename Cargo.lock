@@ -162,6 +162,7 @@ name = "crossbin-check"
 version = "0.2.0"
 dependencies = [
  "flate2",
+ "memchr",
  "object",
  "serde",
  "tar",

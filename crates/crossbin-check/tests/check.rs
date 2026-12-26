@@ -242,3 +242,39 @@ fn does_not_ask_for_macos_10_on_apple_silicon() {
     assert!(errors(macho::ARM64, 12));
     assert!(errors(macho::X86_64, 11));
 }
+
+#[test]
+fn offers_a_fix_that_fits_the_compiler() {
+    let fix = |dll, traces: &str| {
+        let mut binary = pe::library(&[dll]);
+        binary.extend(traces.as_bytes());
+        let report = check_with(&binary, &[], &Options::default());
+        assert!(report.findings[0].help.is_some());
+        report.findings[0].fix.as_ref().map(|fix| fix.line.clone())
+    };
+    let rust = format!("/rustc/{}/library/std", "0123456789".repeat(4));
+    let mingw = "Mingw-w64 runtime failure";
+    let line = fix("VCRUNTIME140.dll", &rust).unwrap();
+    assert!(line.starts_with("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="));
+    let line = fix("libstdc++-6.dll", &rust).unwrap();
+    assert_eq!(line, "CXXSTDLIB_x86_64_pc_windows_gnu=\"static=stdc++\"");
+    assert_eq!(fix("libgcc_s_seh-1.dll", &rust), None);
+    let line = fix("libgcc_s_seh-1.dll", mingw).unwrap();
+    assert_eq!(line, "LDFLAGS=\"-static\"");
+    // Nobody knows what would help, or nothing does.
+    assert_eq!(fix("VCRUNTIME140.dll", ""), None);
+    assert_eq!(fix("vcomp140.dll", &rust), None);
+}
+
+#[test]
+fn offers_the_macos_version_that_was_asked_for() {
+    let build = |cpu| macho::build(cpu, &[macho::min_version(26), macho::signature()]);
+    let line = |cpu, oldest| {
+        let report = check_with(&build(cpu), &[], &options("10", Some(oldest)));
+        report.findings[0].fix.as_ref().unwrap().line.clone()
+    };
+    let asked = line(macho::X86_64, "10.13");
+    assert_eq!(asked, "MACOSX_DEPLOYMENT_TARGET=\"10.13\"");
+    let possible = line(macho::ARM64, "10.13");
+    assert_eq!(possible, "MACOSX_DEPLOYMENT_TARGET=\"11.0\"");
+}

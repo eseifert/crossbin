@@ -12,7 +12,9 @@ use object::{
     read::pe::{ImageNtHeaders, ImageOptionalHeader, Import, PeFile, PeFile32, PeFile64},
 };
 
-use crate::{Error, Finding, Gap, Options, Report, Severity, Version, arch_name, host::Host};
+use crate::{
+    Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name, host::Host,
+};
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
     use object::Object;
@@ -81,6 +83,7 @@ pub(crate) fn judge(
                 facts.declared
             ),
             help: Some("lower the version passed to the linker with /SUBSYSTEM"),
+            fix: None,
         });
     }
 
@@ -123,6 +126,7 @@ pub(crate) fn judge(
                     if functions.len() == 1 { "is" } else { "are" },
                 ),
                 help: Some("look it up at runtime with GetProcAddress, or raise --min-windows"),
+                fix: None,
             });
         }
     }
@@ -158,6 +162,7 @@ fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
                 arch: None,
                 message: format!("needs {dll}, which {host} for Windows brings along"),
                 help: None,
+                fix: None,
             });
         }
         return;
@@ -174,16 +179,18 @@ fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
             "win-vc-runtime",
             Severity::Error,
             "the Visual C++ runtime, which a fresh Windows installation does not have",
-            Some(
-                "link it statically (Rust: -C target-feature=+crt-static, MSVC: /MT) or ship the redistributable",
-            ),
+            Some(if versioned(dll, "vcomp", &[""]) {
+                "ship the DLL or the redistributable; this one cannot be linked statically"
+            } else {
+                "link it statically, or ship the DLL or the redistributable"
+            }),
         )
     } else if is_mingw_runtime(dll) {
         (
             "win-mingw-runtime",
             Severity::Error,
             "a MinGW runtime library that is not next to the binary",
-            Some("link with -static, or ship the DLL"),
+            Some("link it statically, or ship the DLL"),
         )
     } else {
         (
@@ -204,7 +211,53 @@ fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
         arch: None,
         message: format!("{needs} {dll}: {problem}"),
         help,
+        fix: static_runtime(rule, dll, report),
     });
+}
+
+/// The setting that puts a runtime into the binary.
+fn static_runtime(rule: &str, dll: &str, report: &Report) -> Option<Fix> {
+    const VARIABLE: &str = "set this environment variable when building";
+    let toolchain = report.toolchain?;
+    // Only the arm64 version has a different name in Rust and here.
+    let arch = match report.identity.arches.first()?.as_str() {
+        "arm64" => "AARCH64".to_owned(),
+        "i386" => "I686".to_owned(),
+        other => other.to_ascii_uppercase(),
+    };
+    let (how, line) = match (rule, toolchain) {
+        ("win-vc-runtime", _) if versioned(dll, "vcomp", &[""]) => return None,
+        ("win-vc-runtime", Toolchain::Rust) => (
+            VARIABLE,
+            format!(
+                "CARGO_TARGET_{arch}_PC_WINDOWS_MSVC_RUSTFLAGS=\"-C target-feature=+crt-static\""
+            ),
+        ),
+        ("win-vc-runtime", Toolchain::VisualCpp) => (
+            "pass this to CMake, or /MT to the compiler",
+            "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded".to_owned(),
+        ),
+        // The linker's own `-static` comes too late, because rustc asks for the
+        // DLL right before the library. The crate `cc` reads this variable.
+        ("win-mingw-runtime", Toolchain::Rust) if dll.starts_with("libstdc++") => (
+            "set this environment variable when building, for C++ code compiled by the crate `cc`",
+            format!(
+                "CXXSTDLIB_{}_pc_windows_gnu=\"static=stdc++\"",
+                arch.to_ascii_lowercase()
+            ),
+        ),
+        ("win-mingw-runtime", Toolchain::Go) => (
+            "build with this command",
+            "go build -ldflags '-extldflags \"-static\"'".to_owned(),
+        ),
+        ("win-mingw-runtime", Toolchain::MinGw) => (VARIABLE, "LDFLAGS=\"-static\"".to_owned()),
+        _ => return None,
+    };
+    Some(Fix {
+        toolchain: Some(toolchain),
+        how,
+        line,
+    })
 }
 
 fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, Error> {

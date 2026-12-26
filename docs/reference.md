@@ -170,12 +170,18 @@ Crossbin does not check whether an existing signature is valid. Such a signature
     "path": "dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe",
     "format": "pe",
     "arches": ["x86_64"],
+    "toolchain": "rust",
     "findings": [
       {
         "rule": "win-vc-runtime",
         "severity": "error",
         "message": "needs vcruntime140.dll: the Visual C++ runtime, which a fresh Windows installation does not have",
-        "help": "link it statically (Rust: -C target-feature=+crt-static, MSVC: /MT) or ship the redistributable"
+        "help": "link it statically, or ship the DLL or the redistributable",
+        "fix": {
+          "toolchain": "rust",
+          "how": "set this environment variable when building",
+          "line": "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=\"-C target-feature=+crt-static\""
+        }
       }
     ],
     "not_checked": ["45 imported functions without a documented minimum Windows version"]
@@ -188,12 +194,14 @@ Crossbin does not check whether an existing signature is valid. Such a signature
 | `path` | The file. For packages, the path of the package and the one inside it |
 | `format` | `pe` for Windows, `macho` for macOS |
 | `arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
+| `toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
 | `findings` | Problems, errors first |
 | `findings[].rule` | One of the [rules](#rules). Use this in scripts, not the message |
 | `findings[].severity` | `error`, `warning` or `info` |
 | `findings[].arch` | The architecture concerned, only for universal binaries |
 | `findings[].message` | One sentence for people |
 | `findings[].help` | What to do about it, if there is a hint |
+| `findings[].fix` | A line to copy, if one solves the problem in most projects: `line` is the text, `how` says where it belongs, and `toolchain` is there if the line only fits one compiler |
 | `not_checked` | Questions that the check could not answer |
 
 Files that could not be read are not in the list. They are reported on the standard error output, and the exit code is 2.

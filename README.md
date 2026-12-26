@@ -11,10 +11,14 @@ $ crossbin check --min-macos 11.0 dist
 dist: 5 binaries, 3 will not run everywhere
   error: needs vcruntime140.dll: the Visual C++ runtime, which a fresh Windows installation does not have (win-vc-runtime)
     in mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe, mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll
-    help: link it statically (Rust: -C target-feature=+crt-static, MSVC: /MT) or ship the redistributable
+    help: link it statically, or ship the DLL or the redistributable
+    fix for Rust: set this environment variable when building
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
   error: requires macOS 26.0, but 11.0 has to work (mac-min-version)
     in php_mytool-1.0-macos-arm64.tgz/mytool.so
-    help: set MACOSX_DEPLOYMENT_TARGET when building
+    help: choose the oldest version when building
+    fix: set this environment variable when building
+      MACOSX_DEPLOYMENT_TARGET="11.0"
   info: needs vcruntime140.dll, which Python for Windows brings along (win-host-runtime)
     in mytool-1.0-py3-none-win_amd64.whl/mytool/mytool.dll
   not checked: 109 imported functions without a documented minimum Windows version
@@ -24,6 +28,8 @@ dist: 5 binaries, 3 will not run everywhere
 `not checked` names what Crossbin could not find out. It is not a mistake in your files.
 
 Tests rarely find the errors above, because the computer that builds has the missing files. GitHub's Windows machines, for example, have the Visual C++ runtime installed.
+
+Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and prints the line that solves the problem in most projects. You decide where it belongs.
 
 ## What it does
 
@@ -77,11 +83,13 @@ $ x86_64-w64-mingw32-g++ hello.cpp -o hello.exe
 $ crossbin check hello.exe
 hello.exe (x86_64): will not run everywhere
   error: needs libstdc++-6.dll: a MinGW runtime library that is not next to the binary (win-mingw-runtime)
-    help: link with -static, or ship the DLL
+    help: link it statically, or ship the DLL
+    fix for MinGW: set this environment variable when building
+      LDFLAGS="-static"
   not checked: 26 imported functions without a documented minimum Windows version
 ```
 
-The compiler did not complain, but the program would not start on any normal Windows. Follow the advice, and it does:
+The compiler did not complain, but the program would not start on any normal Windows. Follow the advice, here directly on the command line, and it does:
 
 ```console
 $ x86_64-w64-mingw32-g++ -static hello.cpp -o hello.exe

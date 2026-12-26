@@ -8,6 +8,7 @@
 mod host;
 mod macos;
 mod package;
+mod toolchain;
 mod version;
 mod windows;
 
@@ -20,6 +21,7 @@ use std::{
 use object::{Architecture, FileKind, read::macho::FatArch};
 use serde::Serialize;
 
+pub use toolchain::Toolchain;
 pub use version::Version;
 
 use macos::Surroundings;
@@ -83,6 +85,21 @@ pub struct Finding {
     /// What to do about it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<&'static str>,
+    /// Something to copy, if the solution fits into a line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
+}
+
+/// A line that solves a problem in most projects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Fix {
+    /// The compiler that it is for, unless it is for all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<Toolchain>,
+    /// Where the line belongs.
+    pub how: &'static str,
+    /// The line to copy.
+    pub line: String,
 }
 
 /// The kind of binary, and with it the system that it is for.
@@ -114,6 +131,9 @@ pub struct Report {
     /// What the file is.
     #[serde(flatten)]
     pub identity: Identity,
+    /// What it was made with, if it is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<Toolchain>,
     /// Problems, the worst first.
     pub findings: Vec<Finding>,
     /// Questions this report does not answer.
@@ -218,6 +238,7 @@ pub fn identify(data: &[u8]) -> Option<Identity> {
 struct Binary {
     path: PathBuf,
     identity: Identity,
+    toolchain: Option<Toolchain>,
     facts: Facts,
 }
 
@@ -242,6 +263,7 @@ impl Binary {
         };
         Ok(Self {
             path: path.to_owned(),
+            toolchain: Toolchain::of(data, identity.format),
             identity,
             facts,
         })
@@ -301,6 +323,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
             let mut report = Report {
                 path: binary.path.clone(),
                 identity: binary.identity.clone(),
+                toolchain: binary.toolchain,
                 findings: Vec::new(),
                 not_checked: Vec::new(),
             };

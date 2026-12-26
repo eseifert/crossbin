@@ -9,7 +9,9 @@ use object::{
     read::macho::{LoadCommandVariant, MachHeader},
 };
 
-use crate::{Error, Finding, Options, Report, Severity, Version, arch_name, package::Package};
+use crate::{
+    Error, Finding, Fix, Options, Report, Severity, Toolchain, Version, arch_name, package::Package,
+};
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
     use object::{
@@ -55,28 +57,36 @@ pub(crate) fn judge(
     options: &Options,
     report: &mut Report,
 ) {
-    let mut add = |rule, severity, message, help| {
+    let toolchain = report.toolchain;
+    let mut add = |rule, severity, message, help, fix| {
         report.findings.push(Finding {
             rule,
             severity,
             arch: label.clone(),
             message,
             help,
+            fix,
         });
     };
 
     if let Some(declared) = facts.minimum {
-        let (severity, but) = compare(declared, facts.sdk, arch, around, options);
-        if severity != Severity::Info {
-            add(
-                "mac-min-version",
-                severity,
-                format!("requires macOS {declared}, {but}"),
-                Some("set MACOSX_DEPLOYMENT_TARGET when building"),
-            );
+        if let Some((severity, wanted, but)) = compare(declared, facts.sdk, arch, around, options) {
+            let message = format!("requires macOS {declared}, {but}");
+            let (help, fix) = if toolchain == Some(Toolchain::Go) {
+                let help = "the version of Go decides this, unless cgo links the program";
+                (help, None)
+            } else {
+                let fix = Fix {
+                    toolchain: None,
+                    how: "set this environment variable when building",
+                    line: format!("MACOSX_DEPLOYMENT_TARGET=\"{wanted}\""),
+                };
+                ("choose the oldest version when building", Some(fix))
+            };
+            add("mac-min-version", severity, message, Some(help), fix);
         } else if options.min_macos.is_none() {
             let message = format!("requires macOS {declared} or later");
-            add("mac-min-version", severity, message, None);
+            add("mac-min-version", Severity::Info, message, None, None);
         }
     } else {
         add(
@@ -84,6 +94,7 @@ pub(crate) fn judge(
             Severity::Warning,
             "does not say which macOS version it needs".into(),
             Some("pass -platform_version or -macosx_version_min to the linker"),
+            None,
         );
     }
 
@@ -92,7 +103,12 @@ pub(crate) fn judge(
             "mac-unsigned",
             Severity::Error,
             "has no code signature; Apple silicon Macs refuse to run unsigned arm64 code".into(),
-            Some("an ad-hoc signature is enough: `rcodesign sign FILE` works on Linux"),
+            Some("a signature without a certificate is enough"),
+            Some(Fix {
+                toolchain: None,
+                how: "run this as the last step, or `codesign -s - FILE` on macOS",
+                line: "rcodesign sign FILE".into(),
+            }),
         );
     }
 
@@ -110,6 +126,7 @@ pub(crate) fn judge(
             severity,
             format!("needs {path}: {problem}"),
             Some(help),
+            None,
         );
     }
 }
@@ -124,37 +141,41 @@ fn possible(version: Version, arch: &str) -> Version {
     }
 }
 
-/// Decides whether a version is higher than it should be, and why.
+/// Decides whether a version is higher than it should be. If so, returns the
+/// version that it should be, and the reason.
 fn compare(
     declared: Version,
     sdk: Option<Version>,
     arch: &str,
     around: &Surroundings<'_>,
     options: &Options,
-) -> (Severity, String) {
+) -> Option<(Severity, Version, String)> {
     let wanted = options.min_macos.map(|version| possible(version, arch));
     match (wanted, around.promised, around.usual) {
         (Some(wanted), ..) if declared > wanted => {
-            (Severity::Error, format!("but {wanted} has to work"))
+            Some((Severity::Error, wanted, format!("but {wanted} has to work")))
         }
-        (_, Some(promised), _) if declared > promised => (
+        (_, Some(promised), _) if declared > promised => Some((
             Severity::Error,
+            promised,
             format!("but the name of the package promises {promised}"),
-        ),
+        )),
         // Somebody has decided about the version.
-        (Some(_), ..) | (_, Some(_), _) => (Severity::Info, String::new()),
+        (Some(_), ..) | (_, Some(_), _) => None,
         // 10.12 and 10.13 are close enough to live side by side.
-        (.., Some(usual)) if declared.major > usual.major => (
+        (.., Some(usual)) if declared.major > usual.major => Some((
             Severity::Warning,
+            usual,
             format!("while others here work from {usual} on"),
-        ),
+        )),
         // Compilers choose the version of the SDK if nobody tells them another.
         // Nothing older than 11 exists for Apple silicon.
-        _ if declared.major > 11 && sdk.is_some_and(|sdk| sdk.major == declared.major) => (
+        _ if declared.major > 11 && sdk.is_some_and(|sdk| sdk.major == declared.major) => Some((
             Severity::Warning,
+            Version::new(11, 0, 0),
             "the version of the SDK, which may not be intended".into(),
-        ),
-        _ => (Severity::Info, String::new()),
+        )),
+        _ => None,
     }
 }
 

@@ -66,7 +66,7 @@ pub(crate) fn judge(
     };
 
     if let Some(declared) = facts.minimum {
-        let (severity, but) = compare(declared, facts.sdk, around, options);
+        let (severity, but) = compare(declared, facts.sdk, arch, around, options);
         if severity != Severity::Info {
             add(
                 "mac-min-version",
@@ -114,14 +114,26 @@ pub(crate) fn judge(
     }
 }
 
+/// Nothing older than macOS 11 exists for Apple silicon, so whoever asks for
+/// 10.15 can only mean the part for Intel.
+fn possible(version: Version, arch: &str) -> Version {
+    if arch == "arm64" {
+        version.max(Version::new(11, 0, 0))
+    } else {
+        version
+    }
+}
+
 /// Decides whether a version is higher than it should be, and why.
 fn compare(
     declared: Version,
     sdk: Option<Version>,
+    arch: &str,
     around: &Surroundings<'_>,
     options: &Options,
 ) -> (Severity, String) {
-    match (options.min_macos, around.promised, around.usual) {
+    let wanted = options.min_macos.map(|version| possible(version, arch));
+    match (wanted, around.promised, around.usual) {
         (Some(wanted), ..) if declared > wanted => {
             (Severity::Error, format!("but {wanted} has to work"))
         }
@@ -236,9 +248,7 @@ pub(crate) fn promised(package: &str, arch: &str) -> Option<Version> {
             let minor = parts.next()?.parse().ok()?;
             let version = Version::new(major, minor, 0);
             match parts.next()? {
-                // The part for Apple silicon cannot be for anything older.
-                "universal2" if arch == "arm64" => Some(version.max(Version::new(11, 0, 0))),
-                "universal2" => Some(version),
+                "universal2" => Some(possible(version, arch)),
                 other => (other == arch).then_some(version),
             }
         })
@@ -256,8 +266,13 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
     let header = Mach::parse(data, 0)?;
     let endian = header.endian()?;
     let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
+    let kind = header.filetype(endian);
+    if ![macho::MH_EXECUTE, macho::MH_DYLIB, macho::MH_BUNDLE].contains(&kind) {
+        // Object files and debug symbols, which nobody loads.
+        return Err(Error::Unsupported);
+    }
     let mut found = Facts {
-        program: header.filetype(endian) == macho::MH_EXECUTE,
+        program: kind == macho::MH_EXECUTE,
         ..Facts::default()
     };
     let mut commands = header.load_commands(endian, data, 0)?;

@@ -9,13 +9,19 @@ minor version may change the command line, the JSON output and the libraries.
   inside directories.
 - `crossbin check` judges a package as a whole: plugins find the DLLs next to the
   program, and libraries for Python, Java and PHP may use the runtimes that these
-  bring along.
+  bring along. DLLs that delvewheel adds to a wheel count as shipped.
 - `crossbin check` notices binaries that need a newer macOS than the others or than
   the name of their wheel promises.
 - `crossbin check` lists a problem that many files share only once. The JSON output
   still has every file.
 - `crossbin run --fresh` hides the Visual C++ runtimes of Wine, as a newly installed
   Windows does not have them.
+- `crossbin check --min-windows` understands `7`, `8`, `8.1`, `10` and `11`. It used to
+  report functions of Windows 8.1 with `6.3`, and those of Windows 10 with `10`.
+- `crossbin check --min-macos` with versions before 11.0 no longer reports arm64
+  binaries that need 11.0, as nothing older exists for Apple silicon.
+- `crossbin check` skips object files and debug symbols for macOS. It used to report
+  that their signature is missing.
 - `crossbin doctor`: the advice for MinGW compilers without `libgcc_eh` also covers
   documentation tests.
 - Libraries: `check_all` is new, `Report::not_checked` holds values of the type

@@ -126,8 +126,17 @@ pub mod macho {
 
     /// Like a program, but marked as a library.
     pub fn library(cpu: u32, commands: &[Vec<u8>]) -> Vec<u8> {
+        of_kind(6, cpu, commands)
+    }
+
+    /// What compilers make for the linker.
+    pub fn object(cpu: u32, commands: &[Vec<u8>]) -> Vec<u8> {
+        of_kind(1, cpu, commands)
+    }
+
+    fn of_kind(kind: u8, cpu: u32, commands: &[Vec<u8>]) -> Vec<u8> {
         let mut file = build(cpu, commands);
-        file[12] = 6;
+        file[12] = kind;
         file
     }
 

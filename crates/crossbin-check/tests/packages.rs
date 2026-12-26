@@ -162,6 +162,23 @@ fn knows_what_the_host_of_a_library_brings_along() {
 }
 
 #[test]
+fn finds_what_delvewheel_has_added() {
+    let needs = |dll| pe::library(&[dll, "VCRUNTIME140.dll"]);
+    let wheel = |dll| {
+        zip(&[
+            ("tool/core.pyd", needs(dll)),
+            ("tool.libs/msvcp140-0123.dll", pe::library(&[])),
+        ])
+    };
+    let host = expect("x.whl/tool/core.pyd", "win-host-runtime", Severity::Info);
+    let missing = expect("x.whl/tool/core.pyd", "win-unknown-dll", Severity::Warning);
+    let good = found(&[("x.whl", wheel("msvcp140-0123.dll"))]);
+    assert_eq!(good, std::slice::from_ref(&host));
+    let bad = found(&[("x.whl", wheel("msvcp140-4567.dll"))]);
+    assert_eq!(bad, [missing, host]);
+}
+
+#[test]
 fn finds_libraries_inside_archives() {
     let library = |path| {
         macho::library(
@@ -281,6 +298,7 @@ fn reports_what_it_cannot_read_and_goes_on() {
         ),
         ("no.gem", tar(&[("metadata.gz", vec![])])),
         ("notes.txt", b"MZ is how programs start".to_vec()),
+        ("part.o", macho::object(ARM64, &[macho::min_version(11)])),
         ("python.whl", zip(&[("x.py", vec![])])),
     ]);
     let checked = check_all(dir.path(), &Options::default());

@@ -210,3 +210,35 @@ fn rejects_other_and_damaged_files() {
         Err(Error::Io(_))
     ));
 }
+
+#[test]
+fn understands_the_names_of_windows_versions() {
+    // Documented for Windows 8, 8.1 and the first Windows 10.
+    let needs = |function, declared| pe::build(&[("kernel32.dll", &[function])], declared);
+    let since_8 = needs("GetSystemTimePreciseAsFileTime", (6, 0));
+    let clean =
+        |binary: &[u8], oldest| rules(&check_with(binary, &[], &options(oldest, None))).is_empty();
+    for oldest in ["6.2", "8", "8.0", "6.3", "8.1", "10", "11"] {
+        assert!(clean(&since_8, oldest), "{oldest}");
+    }
+    for oldest in ["6.1", "7"] {
+        assert!(!clean(&since_8, oldest), "{oldest}");
+    }
+    // The number in the file for Windows 8.1 is 6.3.
+    let for_8_1 = needs("CreateFileW", (6, 3));
+    assert!(clean(&for_8_1, "8.1") && clean(&for_8_1, "10"));
+    assert!(!clean(&for_8_1, "8.0") && !clean(&for_8_1, "7"));
+    let for_10 = needs("CreateFileW", (10, 0));
+    assert!(clean(&for_10, "10") && !clean(&for_10, "8.1"));
+}
+
+#[test]
+fn does_not_ask_for_macos_10_on_apple_silicon() {
+    let binary =
+        |cpu, version| macho::build(cpu, &[macho::min_version(version), macho::signature()]);
+    let options = options("10", Some("10.15"));
+    let errors = |cpu, version| check_with(&binary(cpu, version), &[], &options).has_errors();
+    assert!(!errors(macho::ARM64, 11));
+    assert!(errors(macho::ARM64, 12));
+    assert!(errors(macho::X86_64, 11));
+}

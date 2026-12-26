@@ -70,15 +70,15 @@ pub(crate) fn judge(
     options: &Options,
     report: &mut Report,
 ) {
-    let declared = facts.declared;
-    if declared > options.min_windows {
+    let oldest = comparable(options.min_windows);
+    if comparable(facts.declared) > oldest {
         report.findings.push(Finding {
             rule: "win-subsystem-version",
             severity: Severity::Error,
             arch: None,
             message: format!(
-                "declares Windows {declared} as its minimum, newer than {}",
-                options.min_windows
+                "declares Windows {} as its minimum, newer than {oldest}",
+                facts.declared
             ),
             help: Some("lower the version passed to the linker with /SUBSYSTEM"),
         });
@@ -100,7 +100,7 @@ pub(crate) fn judge(
         let mut too_new: BTreeMap<Version, Vec<&str>> = BTreeMap::new();
         for function in &import.functions {
             match minimum_version(&import.dll, function) {
-                Some(version) if version > options.min_windows => {
+                Some(version) if version > oldest => {
                     too_new.entry(version).or_default().push(function);
                 }
                 Some(_) => {}
@@ -117,11 +117,10 @@ pub(crate) fn judge(
                 },
                 arch: None,
                 message: format!(
-                    "{} ({}) {} documented for Windows {version} and later, but {} has to work",
+                    "{} ({}) {} documented for Windows {version} and later, but {oldest} has to work",
                     functions.join(", "),
                     import.dll,
                     if functions.len() == 1 { "is" } else { "are" },
-                    options.min_windows
                 ),
                 help: Some("look it up at runtime with GetProcAddress, or raise --min-windows"),
             });
@@ -129,6 +128,19 @@ pub(crate) fn judge(
     }
     if undocumented > 0 {
         report.not_checked.push(Gap::WindowsFunctions(undocumented));
+    }
+}
+
+/// Turns the names of Windows versions and the numbers of their first releases
+/// into the numbers that Microsoft's documentation uses.
+fn comparable(version: Version) -> Version {
+    match (version.major, version.minor, version.patch) {
+        (6, 2, _) => Version::new(8, 0, 0),
+        (6, 3, _) => Version::new(8, 1, 0),
+        (7, 0, _) => Version::new(6, 1, 0),
+        (10, 0, 0) => Version::new(10, 0, 10240),
+        (11, 0, 0) => Version::new(10, 0, 22000),
+        _ => version,
     }
 }
 

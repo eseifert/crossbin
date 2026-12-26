@@ -309,7 +309,8 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
 }
 
 /// The DLLs that Windows finds: it looks into the directory of the running
-/// program, also for libraries which that program loads from elsewhere.
+/// program, also for libraries which that program loads from elsewhere. For
+/// Python wheels, delvewheel adds a directory `NAME.libs` and makes Python look there.
 fn shipped(package: &Package, dir: &Path, program: bool) -> BTreeSet<String> {
     let mut dirs = BTreeSet::from([dir]);
     if !program {
@@ -317,7 +318,12 @@ fn shipped(package: &Package, dir: &Path, program: bool) -> BTreeSet<String> {
             package
                 .binaries
                 .iter()
-                .filter(|other| matches!(&other.facts, Facts::Windows(facts) if facts.program))
+                .filter(|other| match &other.facts {
+                    Facts::Windows(facts) => {
+                        facts.program || other.dir().extension().is_some_and(|e| e == "libs")
+                    }
+                    Facts::MacOs(_) => false,
+                })
                 .map(Binary::dir),
         );
     }

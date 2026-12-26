@@ -127,9 +127,17 @@ pub(crate) fn judge(
     }
 
     for (path, optional) in &facts.dylibs {
-        let Some((rule, problem, help)) = judge_dylib(path, facts, around) else {
+        let Some((rule, problem, mut help)) = judge_dylib(path, facts, around) else {
             continue;
         };
+        let fix = elsewhere(path, arch, around).map(|place| {
+            help = "the package has this library, but in another place";
+            Fix {
+                toolchain: None,
+                how: "run this for the file, or llvm-install-name-tool on Linux, and sign it again",
+                line: format!("install_name_tool -change {path} {place} FILE"),
+            }
+        });
         let severity = if *optional {
             Severity::Warning
         } else {
@@ -140,7 +148,7 @@ pub(crate) fn judge(
             severity,
             format!("needs {path}: {problem}"),
             Some(help),
-            None,
+            fix,
         );
     }
 }
@@ -255,6 +263,25 @@ fn judge_dylib(
             .to_owned(),
         "link it statically, or ship it and rewrite the path with install_name_tool",
     ))
+}
+
+/// Where the package has a library that is not where the binary looks for it.
+fn elsewhere(path: &str, arch: &str, around: &Surroundings<'_>) -> Option<String> {
+    let name = Path::new(path).file_name()?;
+    let library = around.package.binaries.iter().find(|other| {
+        other.path.file_name() == Some(name)
+            && other.macos(arch).is_some_and(|facts| !facts.program)
+    })?;
+    // From the directory of the binary up to the first one that both share.
+    let up = (around.dir.ancestors())
+        .position(|dir| !dir.as_os_str().is_empty() && library.path.starts_with(dir))?;
+    let shared = around.dir.ancestors().nth(up)?;
+    let down = library.path.strip_prefix(shared).ok()?;
+    let mut path = "@loader_path".to_owned() + &"/..".repeat(up);
+    for part in down {
+        path = path + "/" + &part.to_string_lossy();
+    }
+    Some(path)
 }
 
 /// Libraries under these paths belong to macOS.

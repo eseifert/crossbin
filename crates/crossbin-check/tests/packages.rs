@@ -349,6 +349,42 @@ fn notices_binaries_for_a_newer_macos_than_the_rest() {
 }
 
 #[test]
+fn tells_where_a_library_is() {
+    let with = |dependency| {
+        let dependency = macho::path(macho::LOAD_DYLIB, dependency);
+        let commands = [macho::min_version(11), macho::signature(), dependency];
+        macho::build(macho::ARM64, &commands)
+    };
+    let library = macho::library(macho::ARM64, &[macho::min_version(11), macho::signature()]);
+    let fix = |dependency, place| {
+        let dir = directory(&[
+            ("My.app/Contents/MacOS/tools/helper", with(dependency)),
+            (place, library.clone()),
+        ]);
+        let checked = check_all(dir.path(), &Options::default());
+        let findings = checked
+            .reports
+            .into_iter()
+            .flat_map(|report| report.findings);
+        let mut fixes = findings.filter_map(|finding| Some(finding.fix?.line));
+        fixes.next()
+    };
+    let a = "My.app/Contents/Frameworks/liba.dylib";
+    for old in [
+        "/opt/local/lib/liba.dylib",
+        "@executable_path/../Frameworks/liba.dylib",
+    ] {
+        let new = "@loader_path/../../Frameworks/liba.dylib";
+        let line = format!("install_name_tool -change {old} {new} FILE");
+        assert_eq!(fix(old, a), Some(line));
+    }
+    assert_eq!(fix("/opt/local/lib/libb.dylib", a), None);
+    let line = "install_name_tool -change /opt/liba.dylib @loader_path/liba.dylib FILE";
+    let same = fix("/opt/liba.dylib", "My.app/Contents/MacOS/tools/liba.dylib");
+    assert_eq!(same.as_deref(), Some(line));
+}
+
+#[test]
 fn compares_an_app_with_what_it_promises() {
     let plist = |version: &str| {
         let text = "<dict>\n<key>LSMinimumSystemVersion</key>\n\t<string>VERSION</string></dict>";

@@ -90,11 +90,17 @@ Set the oldest version that you support when you build:
 
 ## `mac-foreign-dylib`
 
-*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only where somebody has installed that library. Link it statically, or ship it and change the path with `install_name_tool`. For Python wheels, [delocate](https://github.com/matthew-brett/delocate) does this.
+*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only where somebody has installed that library. Link it statically, or ship it and change the path in the file:
+
+```sh
+install_name_tool -change /opt/homebrew/lib/libfoo.dylib @loader_path/libfoo.dylib FILE
+```
+
+`@loader_path` stands for the directory of `FILE`. On Linux, the program is called `llvm-install-name-tool` and comes with LLVM. If the library is already in the package, Crossbin prints the command with the right paths. Sign the file again afterwards, see [`mac-unsigned`](#mac-unsigned). For Python wheels, [delocate](https://github.com/matthew-brett/delocate) does all this.
 
 ## `mac-missing-dylib`
 
-*error.* The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`.
+*error.* The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`. `@executable_path` stands for the directory of the running program, so helper programs in subdirectories need another path than the main program. If the library is somewhere else in the package, Crossbin prints a command that changes the path, see [`mac-foreign-dylib`](#mac-foreign-dylib).
 
 ## `mac-unsigned`
 

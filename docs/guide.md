@@ -41,6 +41,8 @@ Each problem comes with a hint. `crossbin explain RULE` tells more about it, wit
 crossbin check unpacked
 ```
 
+For a `.dmg` file, add the option `-snld20`. Otherwise 7-Zip leaves out some symbolic links, and Crossbin may report libraries as missing.
+
 ## Let GitHub or GitLab check every build
 
 `crossbin check` fails if there are errors, so it works in any CI system. Run it on Linux, after the jobs that build your packages, even if those run on Windows and macOS. Let the job that publishes wait for it.

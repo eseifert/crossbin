@@ -27,6 +27,11 @@ Examples:
   crossbin check dist             Check a program, a package or a directory
   crossbin run tests.exe --all    Run a Windows program with its arguments
 
+For AI agents:
+  crossbin explain RULE           Tell how to solve a problem that `check` found
+  crossbin run --timeout 60 ...   Never wait forever for a program
+  https://github.com/eseifert/crossbin/tree/main/skills
+
 Documentation: https://github.com/eseifert/crossbin#documentation";
 
 const CHECK_EXAMPLES: &str = "\

@@ -32,7 +32,7 @@ fn section(heading: &str) -> String {
 /// All words in `text` that start with `prefix`.
 fn words(text: &str, prefix: &str) -> BTreeSet<String> {
     text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-        .filter(|word| word.starts_with(prefix) && word.len() > prefix.len())
+        .filter(|word| word.starts_with(prefix) && !word.trim_matches('-').is_empty())
         .map(str::to_owned)
         .collect()
 }
@@ -121,6 +121,36 @@ fn examples_have_the_current_version() {
         }
     }
     assert!(examples > 6, "{examples}");
+}
+
+/// Agents only find a skill whose name is that of its directory, and they do
+/// what it says without a chance to ask.
+#[test]
+fn the_skill_is_valid() {
+    let name = "check-windows-and-macos-binaries";
+    let skill = read(&format!("skills/{name}/SKILL.md"));
+    let field = |key: &str| {
+        let line = skill.lines().find_map(|line| line.strip_prefix(key));
+        line.expect(key).trim()
+    };
+    let ["", _, body] = skill.splitn(3, "---\n").collect::<Vec<_>>()[..] else {
+        panic!("no header");
+    };
+    assert_eq!(field("name:"), name);
+    assert!(field("description:").len() <= 1024);
+    // A colon would start another field.
+    assert!(!field("description:").contains(": "));
+
+    let reference = read("docs/reference.md");
+    for option in words(body, "--") {
+        let others = ["--target", "--version"];
+        let known = reference.contains(&format!("`{option}")) || others.contains(&&*option);
+        assert!(known, "{option}");
+    }
+    let known: Vec<_> = crossbin_check::rules().collect();
+    for rule in words(body, "win-").union(&words(body, "mac-")) {
+        assert!(known.contains(&&**rule), "{rule}");
+    }
 }
 
 /// The anchor that GitHub gives a heading.

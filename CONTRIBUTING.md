@@ -21,6 +21,7 @@ cargo test
 | `action.yml`, `action` | the GitHub action. `action/test.sh` tests it with the download that `tools/package.sh` makes |
 | `ci` | the template for GitLab CI and the container image, with a test for each |
 | `docs` | guide and reference. A test compares the reference with the options and rules |
+| `skills` | the skill for AI coding agents |
 | `tools` | the container with Darling, and the generator for the Windows API data |
 
 `crates/crossbin-check/data/win32-api-versions.tsv` is generated from Microsoft's `windows-bindgen` crate (MIT OR Apache-2.0), see `tools/win-api-versions`. Do not edit it.

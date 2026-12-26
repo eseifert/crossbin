@@ -132,6 +132,7 @@ The guide has complete examples for each:
 
 - [Guide](https://github.com/eseifert/crossbin/blob/main/docs/guide.md): how to do common tasks, and what to do when something goes wrong
 - [Reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md): all commands, options, rules, exit codes, environment variables and the JSON output
+- [For AI coding agents](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#use-crossbin-with-an-ai-coding-agent): a skill that you can install with `npx skills add eseifert/crossbin`
 - [How far to trust the results](https://github.com/eseifert/crossbin/blob/main/docs/accuracy.md): where Wine and Windows differ, measured with ten projects
 - [Changelog](https://github.com/eseifert/crossbin/blob/main/CHANGELOG.md)
 

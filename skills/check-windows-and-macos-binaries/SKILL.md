@@ -1,0 +1,71 @@
+---
+name: check-windows-and-macos-binaries
+description: Check and run Windows (.exe, .dll) and macOS (Mach-O, .app, .dylib) binaries on Linux with Crossbin. Use it after cross-compiling, before publishing a release, wheel, gem or zip with such files, when users report a missing DLL, "Symbol not found", "Library not loaded", an app that is damaged or needs a newer system, and to run Windows tests of Rust, Go, C or C++ projects without a Windows machine.
+license: MPL-2.0
+compatibility: Linux. `crossbin check` needs nothing else, `crossbin run` needs Wine for Windows programs.
+---
+
+# Check Windows and macOS binaries
+
+That a file compiles, or starts on the build machine, does not show that it starts for users. `crossbin check` reads the finished files and says why they would not. It never runs or changes them.
+
+If `crossbin` is missing, ask the user before you install it:
+
+```sh
+mkdir -p ~/.local/bin && curl -sSfL "https://github.com/eseifert/crossbin/releases/latest/download/crossbin-$(uname -m)-unknown-linux-musl.tar.gz" | tar -xz -C ~/.local/bin crossbin
+```
+
+## Check
+
+1. Build the files that users get, in release mode.
+2. Check the whole directory or package, not single files, so that Crossbin sees which DLLs and libraries come along. It opens `.zip`, `.whl`, `.gem`, `.jar` and `.tar.gz` itself. Look up which systems the project promises to support, for example in its README, and name them. Without the options, Crossbin assumes Windows 10 1809, and accepts any macOS version:
+
+   ```sh
+   crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
+   ```
+
+   For Windows, `7`, `8.1`, `10` and `11` work as well as the numbers of builds.
+
+3. For each problem, read `crossbin explain RULE`, with the name in brackets at the end of the line. Lines below `fix` can be copied. Put them where the project configures its release build, not only into your shell, and make sure that the build uses them: many Makefiles ignore `LDFLAGS`. DLLs that you build yourself need the same settings as the program.
+4. Build again and repeat the check until the exit code is 0.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | No errors. There may be warnings, so read the output |
+| 1 | Errors: the files do not start on some of the systems |
+| 2 | Something could not be checked, for example because there are no binaries |
+
+- `win-unknown-dll` is only a warning, but often a DLL that somebody forgot to ship. Find out where it comes from.
+- `not checked` is not a mistake. Functions without a documented version mostly belong to the C runtime or are old, but a new one can hide among them. Look closer only if the program uses very new functions of Windows.
+- Files inside installers and in packages listed as skipped (`.dmg`, `.msi`, `.7z`) were not checked at all. Unpack those into an empty directory, for example with `7z x`, and check that.
+- Do not make errors disappear with `--ignore`, or by raising `--min-windows` or `--min-macos`, unless the user agrees. Both change what is promised to users.
+- The text output is made for you. Use `--format json` only for scripts.
+
+## Run
+
+```sh
+crossbin run --timeout 60 path/to/program.exe --version
+```
+
+- Always use `--timeout`, as programs may wait for a window that nobody sees. The exit code is then 124. 125 means that the program could not be started.
+- The first run sets up Wine, which can take minutes. Give it time, and do not end it.
+- Exit code 53 without output means that a DLL is missing. `crossbin check` tells which one.
+- Programs with windows need `crossbin stop; env -u WAYLAND_DISPLAY xvfb-run -a crossbin run --timeout 60 program.exe`. Otherwise, the windows open on the user's desktop.
+- This is not a sandbox. Programs can reach all files of the user, so do not run downloaded ones without asking.
+- `--fresh` hides the Visual C++ runtimes that Wine brings along, and most Windows computers do not have.
+
+## Run tests as Windows programs
+
+- **Cargo:** `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run --timeout 300" cargo test --target x86_64-pc-windows-gnu`. It needs `rustup target add x86_64-pc-windows-gnu` and MinGW.
+- **Go:** put an executable file `go_windows_amd64_exec` into a directory of `PATH`, with the lines `#!/bin/sh` and `exec env -u GOOS -u GOARCH -u CGO_ENABLED crossbin run --timeout 300 "$@"`. Then `GOOS=windows go test ./...`.
+- **CMake:** `set(CMAKE_CROSSCOMPILING_EMULATOR crossbin run)` in the toolchain file, then `ctest`.
+- **Meson:** `exe_wrapper = ['crossbin', 'run']` below `[binaries]` in the cross file, then `meson test`.
+- **Anything else:** `crossbin run --timeout 300 tests.exe`.
+
+If something does not work, `crossbin doctor` says what is missing on this computer. Installing it is up to the user.
+
+## Report honestly
+
+A clean check means that none of the known problems were found, not that the program works. Wine is not Windows. Say what you have checked, what you have run, and that a test on the real system is still open.
+
+The guide with examples for CI: <https://github.com/eseifert/crossbin/blob/main/docs/guide.md>

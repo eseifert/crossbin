@@ -9,6 +9,7 @@ How to do common tasks with Crossbin. Every option is explained in the [referenc
 - [Test a Python wheel for Windows](#test-a-python-wheel-for-windows)
 - [Try a program on a newly installed Windows](#try-a-program-on-a-newly-installed-windows)
 - [Run macOS programs](#run-macos-programs)
+- [Use Crossbin with an AI coding agent](#use-crossbin-with-an-ai-coding-agent)
 - [Use the results in scripts](#use-the-results-in-scripts)
 - [Find mistakes that Wine does not show](#find-mistakes-that-wine-does-not-show)
 - [When something goes wrong](#when-something-goes-wrong)
@@ -298,6 +299,29 @@ Darling deletes builds after 7 days, so keep the image of one that works.
 With `--rm`, every run sets Darling up again, which takes about 15 seconds. The container uses the `crossbin` of your computer, so your Linux must not be much newer than Ubuntu 26.04, on which the container is based. If SELinux blocks access to the files, as on Fedora, add `--security-opt label=disable`.
 
 Programs for Apple silicon (arm64) cannot run, but `crossbin check` checks them.
+
+## Use Crossbin with an AI coding agent
+
+Agents like to call a build finished when it compiles. Crossbin tells them whether the files start on other computers, and what to change. Install the [skill](../skills/check-windows-and-macos-binaries/SKILL.md), which works with all agents that know the [Agent Skills](https://agentskills.io) format, such as Claude Code, Codex, Cursor and Gemini CLI. This command from [skills](https://github.com/vercel-labs/skills) copies it into your project for the agents that you choose:
+
+```sh
+npx skills add eseifert/crossbin
+```
+
+You can also copy the directory yourself, to `.claude/skills` for Claude Code, or to `.agents/skills` for most others.
+
+An agent uses the skill when the task fits its description. To have every release build checked, say so in the project's `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+After changing the build or its dependencies, build the release files and run `crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist`. Solve what it reports, and do not use `--ignore` without asking. `crossbin explain RULE` tells more.
+```
+
+What makes this work without the skill, too:
+
+- The text output is short. It lists each problem once, however many files have it, with a line to copy if there is one.
+- `crossbin explain` has the documentation of all rules and needs no network.
+- The exit codes tell whether there are errors, and whether something could not be checked.
+- `crossbin check` never runs or changes the files, so you can allow it in general. Be careful with `crossbin run`: it [is not a sandbox](#before-you-run-programs).
 
 ## Use the results in scripts
 

@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "crossbin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "crossbin-check",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "crossbin-check"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "object",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "crossbin-run"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossbin-check",
  "serde_json",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "win-api-versions"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows-metadata",
 ]

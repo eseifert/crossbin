@@ -4,15 +4,15 @@ members = ["crates/*", "tools/win-api-versions"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MPL-2.0"
 repository = "https://github.com/eseifert/crossbin"
 
 [workspace.dependencies]
-crossbin-check = { path = "crates/crossbin-check", version = "0.1.0" }
-crossbin-run = { path = "crates/crossbin-run", version = "0.1.0" }
+crossbin-check = { path = "crates/crossbin-check", version = "0.2.0" }
+crossbin-run = { path = "crates/crossbin-run", version = "0.2.0" }
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "macho", "pe", "std"] }
 flate2 = "1.1"
 tar = { version = "0.4", default-features = false }

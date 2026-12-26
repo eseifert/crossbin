@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new
 minor version may change the command line, the JSON output and the libraries.
 
-## Unreleased
+## 0.2.0 (2026-12-26)
 
 - `crossbin check` reads packages (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), also
   inside directories.

@@ -110,6 +110,7 @@ fn examples_have_the_current_version() {
             "eseifert/crossbin@v",
             "eseifert/crossbin/v",
             "CROSSBIN_VERSION: \"",
+            "ghcr.io/eseifert/crossbin:",
         ] {
             for version in text.split(before).skip(1) {
                 let version = version.split(|c: char| !c.is_ascii_digit() && c != '.');
@@ -119,7 +120,7 @@ fn examples_have_the_current_version() {
             }
         }
     }
-    assert!(examples > 3, "{examples}");
+    assert!(examples > 6, "{examples}");
 }
 
 /// The anchor that GitHub gives a heading.

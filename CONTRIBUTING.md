@@ -19,7 +19,7 @@ cargo test
 | `crates/crossbin-check` | the library behind `crossbin check` |
 | `crates/crossbin-run` | the library behind `crossbin run` |
 | `action.yml`, `action` | the GitHub action. `action/test.sh` tests it with the download that `tools/package.sh` makes |
-| `ci` | the template for GitLab CI, and a test that runs its job in a container |
+| `ci` | the template for GitLab CI and the container image, with a test for each |
 | `docs` | guide and reference. A test compares the reference with the options and rules |
 | `tools` | the container with Darling, and the generator for the Windows API data |
 
@@ -43,4 +43,4 @@ For the same reason Crossbin only looks at what a program can observe: output, e
    git tag -s v0.2.0 -m "Crossbin 0.2.0" && git push origin v0.2.0
    ```
 
-GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all tests, builds the downloads with `tools/package.sh`, publishes the packages on crates.io, installs the result, and creates the release with the changelog's text and the downloads.
+GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all tests, builds the downloads with `tools/package.sh`, publishes the packages on crates.io, installs the result, pushes the container image to ghcr.io, and creates the release with the changelog's text and the downloads.

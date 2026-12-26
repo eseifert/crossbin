@@ -11,6 +11,7 @@
 - [`crossbin stop`](#crossbin-stop)
 - [Environment variables](#environment-variables)
 - [Files](#files)
+- [Container image](#container-image)
 - [Supported systems](#supported-systems)
 
 `crossbin help` lists the commands, `crossbin help COMMAND` or `--help` explains one, and `crossbin --version` prints the version.
@@ -263,6 +264,22 @@ Exit code: 0, or 1 if something went wrong.
 Everything is in `~/.cache/crossbin`, unless one of the variables above says otherwise. There is one environment for each version of Wine and Darling, with a `.log` file about its creation. You can delete all of it after `crossbin stop`.
 
 `~/.wine` and `~/.darling` are never touched.
+
+## Container image
+
+`ghcr.io/eseifert/crossbin:0.3.0` is an image for x86-64 to build and test Windows programs, a download of about 600 MB. It is made from [`ci/Containerfile`](../ci/Containerfile) and contains:
+
+- Ubuntu 26.04 with `git`, `curl`, `make` and `xz`
+- Crossbin in `/usr/local/bin`
+- Wine for programs with 64 and 32 bits, set up in advance in `/opt/crossbin`, so that the first program starts within seconds
+- MinGW for C and C++, for 64 bits: `x86_64-w64-mingw32-gcc` and `x86_64-w64-mingw32-g++`
+- `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER` and `go_windows_amd64_exec`, so that Cargo and Go run Windows programs with Crossbin and end them after 10 minutes
+
+Darling is not included, and neither are Windows versions of `sh` and `echo`, see [Provide programs that tests call](guide.md#provide-programs-that-tests-call).
+
+The container has to run as root, as it does in GitHub Actions and GitLab CI, because Wine only works with files of the same user. For another user, set `CROSSBIN_HOME` to a directory that belongs to them. Crossbin then sets up Wine once more.
+
+All programs except Crossbin are unchanged packages of Ubuntu. Their licences are in `/usr/share/doc`, and [Ubuntu](https://packages.ubuntu.com) has their source code.
 
 ## Supported systems
 

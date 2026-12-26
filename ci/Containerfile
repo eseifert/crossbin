@@ -1,0 +1,46 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Crossbin with Wine and MinGW, to build and test Windows programs in CI. The
+# download comes from tools/package.sh:
+#
+#   podman build -t crossbin -f ci/Containerfile target/downloads
+FROM docker.io/library/ubuntu:26.04
+LABEL org.opencontainers.image.title="Crossbin" \
+      org.opencontainers.image.description="Check and run Windows and macOS programs on Linux, with Wine and MinGW" \
+      org.opencontainers.image.source="https://github.com/eseifert/crossbin"
+
+# git, curl and xz are for the project: to fetch its source and compilers.
+RUN apt-get update -qq \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      wine g++-mingw-w64-x86-64-posix make git curl ca-certificates xz-utils \
+ && rm -rf /var/lib/apt/lists/* /var/log/*.log /var/log/apt
+
+ENV CROSSBIN_HOME=/opt/crossbin \
+    CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run --timeout 600"
+
+RUN --mount=type=bind,source=.,target=/downloads \
+    tar -xzf /downloads/crossbin-x86_64-unknown-linux-musl.tar.gz -C /usr/local/bin crossbin
+
+# Go looks for a program with this name.
+RUN printf '#!/bin/sh\nexec env -u GOOS -u GOARCH -u CGO_ENABLED crossbin run --timeout 600 "$@"\n' \
+      > /usr/local/bin/go_windows_amd64_exec \
+ && chmod +x /usr/local/bin/go_windows_amd64_exec
+
+# The first program takes long, because Wine has to set itself up. Do that now.
+# Wine copies its DLLs to drive C, more than 1 GB. Links do the same job.
+RUN cd /tmp \
+ && echo 'int main(void) {}' > first.c \
+ && x86_64-w64-mingw32-gcc first.c -o first.exe \
+ && crossbin run --timeout 300 first.exe \
+ && crossbin stop \
+ && rm first.c first.exe \
+ && cd /opt/crossbin/wine-*/drive_c/windows \
+ && wine=/usr/lib/x86_64-linux-gnu/wine \
+ && for pair in system32:x86_64-windows syswow64:i386-windows; do \
+      for dll in "$wine/${pair#*:}"/*; do \
+        copy="${pair%:*}/${dll##*/}"; \
+        if cmp -s "$dll" "$copy"; then ln -sf "$dll" "$copy"; fi; \
+      done; \
+    done

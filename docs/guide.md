@@ -88,20 +88,34 @@ In any other system, download Crossbin as in the [README](../README.md#installin
 
 ### Run Windows tests without a Windows machine
 
-A job on Linux can also run your tests with Wine. This example is for GitLab and a Rust project; the job for GitHub needs the same commands, with `sudo` for `apt-get`:
+A job on Linux can also run your tests with Wine. The container image `ghcr.io/eseifert/crossbin` has Wine, the MinGW compilers for C and C++, and Crossbin. Cargo and Go use Crossbin there without any settings. This is a job for GitLab and a Rust project:
 
 ```yaml
 windows-tests:
-  image: rust:1-slim
-  variables:
-    CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: crossbin run --timeout 300
+  image: ghcr.io/eseifert/crossbin:0.3.0
   script:
-    - apt-get update
-    - apt-get install --yes --no-install-recommends wine gcc-mingw-w64-x86-64
-    - rustup target add x86_64-pc-windows-gnu
-    - cargo install --locked crossbin
+    - curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target x86_64-pc-windows-gnu
+    - . ~/.cargo/env
     - cargo test --target x86_64-pc-windows-gnu
 ```
+
+And the same for GitHub:
+
+```yaml
+  windows-tests:
+    runs-on: ubuntu-latest
+    container: ghcr.io/eseifert/crossbin:0.3.0
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target x86_64-pc-windows-gnu
+          . ~/.cargo/env
+          cargo test --target x86_64-pc-windows-gnu
+```
+
+For other languages, install what you need with `apt-get`, for example `golang-go`, `cmake` or `meson`, and go on as in [Run your tests as Windows programs](#run-your-tests-as-windows-programs). The [reference](reference.md#container-image) tells what else is in the image.
+
+These tests are quick and find most mistakes, but Wine is not Windows. Test on Windows, too, at least before a release. [How far to trust the results](accuracy.md) has numbers.
 
 ## Before you run programs
 

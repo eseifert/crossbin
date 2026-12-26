@@ -58,7 +58,7 @@ It opens `.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz` and `.tgz` files, and knows w
 - **It does not compile, and does not change your files.** It works with whatever compiler you use.
 - **It is not a sandbox.** Programs that you run can reach all your files.
 - **It does not tell whether Windows and macOS trust your program.** macOS blocks downloaded programs that Apple has not notarised, and Windows may warn about unknown publishers.
-- **It does not open installers, disk images and other archives** such as `.msi`, `.dmg` or `.tar.xz`. In a directory, it skips them without a message, and of a `setup.exe` it only checks the installer itself. Unpack them first.
+- **It does not open installers, disk images and other archives** such as `.msi`, `.dmg` or `.tar.xz`. In a directory, it skips them and says so, and of a `setup.exe` it only checks the installer itself. Unpack them first.
 - **It cannot run everything.** Windows programs for x86-64 work well. Running macOS programs for Intel is an experiment, as Darling is far from complete. Programs for arm64 can only be checked.
 
 ## Installing

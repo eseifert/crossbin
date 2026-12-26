@@ -68,7 +68,7 @@ fn text_of(checked: &Checked) -> Vec<String> {
     let functions = gaps()
         .map(|gap| match gap {
             Gap::WindowsFunctions(count) => *count,
-            Gap::MacFunctions => 0,
+            Gap::MacFunctions | Gap::PackedFiles => 0,
         })
         .sum();
     if functions > 0 {
@@ -77,8 +77,10 @@ fn text_of(checked: &Checked) -> Vec<String> {
             Gap::WindowsFunctions(functions)
         ));
     }
-    if gaps().any(|gap| *gap == Gap::MacFunctions) {
-        lines.push(format!("  not checked: {}", Gap::MacFunctions));
+    for gap in [Gap::MacFunctions, Gap::PackedFiles] {
+        if gaps().any(|other| *other == gap) {
+            lines.push(format!("  not checked: {gap}"));
+        }
     }
     lines
 }

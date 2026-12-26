@@ -37,6 +37,8 @@ pub(crate) struct Facts {
     version: Option<Version>,
     /// Runs as arm64 and as x86-64 code, as the DLLs of Windows on ARM do.
     pub hybrid: bool,
+    /// Has files packed into it, as installers do.
+    pub packed: bool,
     /// The names of the functions that others can use, if they are readable.
     exports: Option<HashSet<String>>,
     /// A program rather than a library.
@@ -57,6 +59,7 @@ pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
         _ => read_file(&PeFile64::parse(data)?),
     }?;
     facts.version = file_version(data);
+    facts.packed &= facts.program;
     Ok(facts)
 }
 
@@ -77,6 +80,7 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
         ),
         version: None,
         hybrid: is_hybrid(file).unwrap_or_default(),
+        packed: is_packed(file),
         exports: exports(file).ok(),
         program: characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0,
     })
@@ -455,6 +459,25 @@ fn file_version(data: &[u8]) -> Option<Version> {
     let info = &data[memchr::memmem::find(data, START)?..];
     let number = |at| Some(u16::from_le_bytes([*info.get(at)?, *info.get(at + 1)?]));
     Some(Version::new(number(10)?.into(), number(8)?.into(), 0))
+}
+
+/// Whether an archive follows the program. That is how installers and programs
+/// that unpack themselves are made.
+fn is_packed<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> bool {
+    let ends = file.section_table().iter().map(|section| {
+        let start = section.pointer_to_raw_data.get(LE);
+        start.saturating_add(section.size_of_raw_data.get(LE)) as usize
+    });
+    let rest = ends.max().and_then(|end| file.data().get(end..));
+    let start = rest.map_or(&[][..], |rest| &rest[..rest.len().min(1024)]);
+    // NSIS stores some numbers and 7-Zip its settings before the archive.
+    [&b"NullsoftInst"[..], b";!@Install@!UTF-8!"]
+        .iter()
+        .any(|text| memchr::memmem::find(start, text).is_some())
+        // Inno Setup, cabinets as in WiX, 7-Zip, zip.
+        || [&b"zlb\x1a"[..], b"MSCF\0\0\0\0", b"7z\xbc\xaf\x27\x1c", b"PK\x03\x04"]
+            .iter()
+            .any(|magic| start.starts_with(magic))
 }
 
 /// Only such files have a description of their second half.

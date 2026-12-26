@@ -45,7 +45,9 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 - **Packages:** `.whl`, `.jar`, `.zip`, `.gem`, `.tar.gz` and `.tgz`, also those of npm. Packages inside packages are not opened.
 - **Directories** with any of these, including subdirectories. Other files, Linux binaries among them, are skipped. Symbolic links are not followed.
 
-Not supported: installers, disk images (`.dmg`), other archives such as `.tar.xz` and `.7z`, object files, and static libraries. In directories they are skipped without a message. An installer that is a program, such as `setup.exe`, is checked like any other program, but not what is inside.
+Installers, disk images (`.dmg`) and other archives such as `.tar.xz`, `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). The same is true for packages inside of packages. In directories, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
+
+Object files and static libraries are skipped without a message.
 
 ### How it judges a package
 

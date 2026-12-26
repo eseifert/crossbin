@@ -255,6 +255,33 @@ fn finds_what_delvewheel_has_added() {
 }
 
 #[test]
+fn tells_what_it_did_not_open() {
+    let library = || pe::library(&[]);
+    let files = [
+        ("a.dll", library()),
+        ("mytool.dmg", b"koly".to_vec()),
+        (
+            "b.zip",
+            zip(&[("c.dll", library()), ("Setup.MSI", vec![0])]),
+        ),
+        ("notes.txt", b"mytool.dmg".to_vec()),
+    ];
+    let dir = directory(&files);
+    let checked = check_all(dir.path(), &Options::default());
+    let unopened: Vec<_> = (checked.unopened.iter())
+        .map(|file| file.strip_prefix(dir.path()).unwrap().to_str().unwrap())
+        .map(|file| file.replace('\\', "/"))
+        .collect();
+    assert_eq!(unopened, ["b.zip/Setup.MSI", "mytool.dmg"]);
+    assert_eq!((checked.reports.len(), checked.failures.len()), (2, 0));
+
+    let checked = check_all(&dir.path().join("mytool.dmg"), &Options::default());
+    assert!(matches!(checked.failures[..], [(_, Error::Unopened)]));
+    let checked = check_all(&dir.path().join("notes.txt"), &Options::default());
+    assert!(matches!(checked.failures[..], [(_, Error::Unsupported)]));
+}
+
+#[test]
 fn finds_libraries_inside_archives() {
     let library = |path| {
         macho::library(

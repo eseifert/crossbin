@@ -54,6 +54,26 @@ fn accepts_a_plain_windows_program() {
 }
 
 #[test]
+fn recognises_installers() {
+    let packed = |mut file: Vec<u8>, rest: &[u8]| {
+        file.extend(rest);
+        let report = check_with(&file, &[], &Options::default());
+        report.not_checked.contains(&Gap::PackedFiles)
+    };
+    for (rest, installer) in [
+        (&b"zlb\x1a]\0\0\x80\0"[..], true),
+        (b"MSCF\0\0\0\0\x19\x07\x05\0", true),
+        (b"\0\0\0\0\xef\xbe\xad\xdeNullsoftInst", true),
+        (b";!@Install@!UTF-8!\nTitle=\"x\"", true),
+        (b"", false),
+        (b"some settings, and MSCF", false),
+    ] {
+        assert_eq!(packed(pe::build(&[], (6, 0)), rest), installer, "{rest:?}");
+        assert!(!packed(pe::library(&[]), rest), "{rest:?}");
+    }
+}
+
+#[test]
 fn finds_missing_dlls() {
     let needs = |dll| pe::build(&[(dll, &["function"])], (6, 0));
     for (dll, rule, severity) in [

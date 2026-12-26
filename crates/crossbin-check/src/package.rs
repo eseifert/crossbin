@@ -95,6 +95,8 @@ fn normalize(path: &Path) -> PathBuf {
 pub(crate) struct Found {
     pub packages: Vec<Package>,
     pub failures: Vec<(PathBuf, Error)>,
+    /// Packages of other kinds, or inside of packages.
+    pub unopened: Vec<PathBuf>,
 }
 
 /// Looks at a file, an archive, or everything in a directory.
@@ -106,7 +108,11 @@ pub(crate) fn find(path: &Path) -> Found {
     } else if let Some(archive) = Archive::of(path) {
         found.open(path, archive);
     } else {
-        match read_file(path).and_then(|binary| binary.ok_or(Error::Unsupported)) {
+        let other = || match is_package(path) {
+            true => Error::Unopened,
+            false => Error::Unsupported,
+        };
+        match read_file(path).and_then(|binary| binary.ok_or_else(other)) {
             Ok(binary) => loose.binaries.push(binary),
             Err(e) => found.failures.push((path.to_owned(), e)),
         }
@@ -133,6 +139,7 @@ impl Found {
                 Ok(kind) if kind.is_dir() => self.walk(&path, loose),
                 Ok(kind) if kind.is_file() => match Archive::of(&path) {
                     Some(archive) => self.open(&path, archive),
+                    None if is_package(&path) => self.unopened.push(path),
                     None => {
                         let app =
                             File::open(&path).and_then(|mut file| loose.read_app(&path, &mut file));
@@ -160,6 +167,9 @@ impl Found {
                 .components()
                 .filter(|c| matches!(c, Component::Normal(_)));
             let path = path.join(inside.collect::<PathBuf>());
+            if is_package(&path) {
+                self.unopened.push(path.clone());
+            }
             let app = package.read_app(&path, data).map_err(Error::from);
             match app.and_then(|()| read(&path, data, LARGEST_IN_ARCHIVE)) {
                 Ok(binary) => package.binaries.extend(binary),
@@ -209,6 +219,19 @@ fn read(path: &Path, data: &mut dyn Read, largest: u64) -> Result<Option<Binary>
         Err(Error::Unsupported) => Ok(None),
         result => result.map(Some),
     }
+}
+
+/// Whether the file is a package that may contain binaries, going by its name.
+fn is_package(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.to_ascii_lowercase();
+    [
+        ".dmg", ".pkg", ".msi", ".msix", ".appx", ".7z", ".rar", ".tar.xz", ".txz", ".tar.bz2",
+        ".tbz2", ".tar.zst", ".tar",
+    ]
+    .iter()
+    .any(|suffix| name.ends_with(suffix))
+        || Archive::of(path).is_some()
 }
 
 type Visit<'a> = &'a mut dyn FnMut(&Path, &mut dyn Read);

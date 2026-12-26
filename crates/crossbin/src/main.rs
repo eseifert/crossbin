@@ -233,6 +233,20 @@ fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<C
         for (file, e) in &checked.failures {
             eprintln!("crossbin: {}: {e}", file.display());
         }
+        if !checked.unopened.is_empty() {
+            let files = checked
+                .unopened
+                .iter()
+                .map(|file| file.display().to_string());
+            let mut names: Vec<_> = files.take(10).collect();
+            if let more @ 1.. = checked.unopened.len() - names.len() {
+                names.push(format!("{more} more"));
+            }
+            eprintln!(
+                "crossbin: skipped, unpack these first, for example with 7-Zip: {}",
+                names.join(", ")
+            );
+        }
         let empty = checked.reports.is_empty() && checked.failures.is_empty();
         if empty {
             eprintln!("crossbin: {}: contains no binaries", path.display());

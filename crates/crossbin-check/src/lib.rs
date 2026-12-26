@@ -148,6 +148,8 @@ pub enum Gap {
     WindowsFunctions(usize),
     /// Nothing is known about when functions of macOS appeared.
     MacFunctions,
+    /// The file is an installer, or a program that unpacks itself.
+    PackedFiles,
 }
 
 impl fmt::Display for Gap {
@@ -159,6 +161,9 @@ impl fmt::Display for Gap {
             ),
             Self::MacFunctions => f.write_str(
                 "whether every system function it uses exists on the oldest macOS version",
+            ),
+            Self::PackedFiles => f.write_str(
+                "the files packed into an installer; unpack it first, for example with 7-Zip",
             ),
         }
     }
@@ -184,6 +189,8 @@ pub enum Error {
     Io(io::Error),
     /// Not a Windows or macOS binary.
     Unsupported,
+    /// A package of a kind that has to be unpacked first.
+    Unopened,
     /// The headers are damaged or use something the parser does not know.
     Malformed(String),
 }
@@ -193,6 +200,7 @@ impl fmt::Display for Error {
         match self {
             Self::Io(e) => e.fmt(f),
             Self::Unsupported => f.write_str("not a Windows or macOS binary"),
+            Self::Unopened => f.write_str("unpack it first, for example with 7-Zip"),
             Self::Malformed(e) => write!(f, "damaged file: {e}"),
         }
     }
@@ -308,6 +316,8 @@ pub struct Checked {
     pub reports: Vec<Report>,
     /// Files that could not be checked.
     pub failures: Vec<(PathBuf, Error)>,
+    /// Packages in the directory or package that have to be unpacked first.
+    pub unopened: Vec<PathBuf>,
 }
 
 /// Checks a binary, a package (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), or
@@ -317,10 +327,15 @@ pub struct Checked {
 ///
 /// Files in packages have the path of the package and the one inside it.
 pub fn check_all(path: &Path, options: &Options) -> Checked {
-    let Found { packages, failures } = package::find(path);
+    let Found {
+        packages,
+        failures,
+        unopened,
+    } = package::find(path);
     Checked {
         reports: judge(&packages, options),
         failures,
+        unopened,
     }
 }
 
@@ -339,6 +354,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
             };
             match &binary.facts {
                 Facts::Windows(facts) => {
+                    if facts.packed {
+                        report.not_checked.push(Gap::PackedFiles);
+                    }
                     let shipped = |dll: &str| dlls.find(dll, binary, facts.program);
                     windows::judge(facts, &shipped, package.host, options, &mut report);
                     if !dlls.qt_platform {

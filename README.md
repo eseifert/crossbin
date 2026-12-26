@@ -83,6 +83,11 @@ Runs Windows binaries through Wine and macOS binaries through Darling, and
 passes on their output and exit code. A timeout gives 124; 125 means that the
 program could not be started.
 
+**Missing runtimes:** Wine has its own versions of the Visual C++ runtimes, so
+programs start there that fail on a newly installed Windows. `crossbin run --fresh`
+hides them and names the DLL that is missing. GitHub's Windows runners have these
+runtimes, too, and hide the same mistakes.
+
 Emulator files live in `~/.cache/crossbin` (or `$CROSSBIN_HOME`), one environment
 per emulator version. `~/.wine` and `~/.darling` are never touched, and folders
 such as Documents and Desktop are empty ones inside that environment, not yours.
@@ -123,6 +128,16 @@ Then `GOOS=windows go test ./...` works on Linux. For macOS, name it
 ```sh
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run"
 cargo test --target x86_64-pc-windows-gnu
+```
+
+### Line endings
+
+Git for Windows usually changes line endings to CRLF when it checks out files.
+Tests that compare files can fail because of that, and Wine does not show it. To
+try it, test a second copy:
+
+```sh
+git clone -c core.autocrlf=true . ../project-crlf
 ```
 
 ### Programs that tests call

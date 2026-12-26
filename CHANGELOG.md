@@ -14,8 +14,12 @@ minor version may change the command line, the JSON output and the libraries.
   the name of their wheel promises.
 - `crossbin check` lists a problem that many files share only once. The JSON output
   still has every file.
-- Libraries: `check_all` is new, and `Report::not_checked` holds values of the type
-  `Gap`.
+- `crossbin run --fresh` hides the Visual C++ runtimes of Wine, as a newly installed
+  Windows does not have them.
+- `crossbin doctor`: the advice for MinGW compilers without `libgcc_eh` also covers
+  documentation tests.
+- Libraries: `check_all` is new, `Report::not_checked` holds values of the type
+  `Gap`, and `Runner` has a field `fresh`.
 
 ## 0.1.0 (2026-12-25)
 

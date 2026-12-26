@@ -53,6 +53,10 @@ enum Command {
         /// Give up after this many seconds.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<u64>,
+        /// Hide the Visual C++ runtimes that Wine brings along, as a newly
+        /// installed Windows does not have them. Only for Windows programs.
+        #[arg(long)]
+        fresh: bool,
         program: PathBuf,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
@@ -91,9 +95,15 @@ fn main() -> ExitCode {
         }
         Command::Run {
             timeout,
+            fresh,
             program,
             args,
-        } => match Runner::from_env().run(&program, &args, timeout.map(Duration::from_secs)) {
+        } => match (Runner {
+            fresh,
+            ..Runner::from_env()
+        })
+        .run(&program, &args, timeout.map(Duration::from_secs))
+        {
             Ok(Outcome::Exited(code)) => ExitCode::from(code as u8),
             Ok(Outcome::Signaled(signal)) => ExitCode::from(128 + signal as u8),
             Ok(Outcome::TimedOut) => {

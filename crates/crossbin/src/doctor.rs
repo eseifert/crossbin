@@ -187,7 +187,8 @@ fn link_problem(message: &str) -> Missing {
             "Refer to libgcc, which has the same contents here:\n\
              mkdir -p ~/.local/lib/mingw\n\
              echo 'INPUT(-lgcc)' > ~/.local/lib/mingw/libgcc_eh.a\n\
-             export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=\"-Lnative=$HOME/.local/lib/mingw\"",
+             export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=\"-Lnative=$HOME/.local/lib/mingw\"\n\
+             export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTDOCFLAGS=\"$CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS\"",
         )
     } else {
         failed(&message)

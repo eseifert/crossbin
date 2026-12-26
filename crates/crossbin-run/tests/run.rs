@@ -61,6 +61,7 @@ impl Setup {
             ),
             darling: script("darling", darling),
             state: dir.path().join("state"),
+            fresh: false,
         };
         Self { dir, runner }
     }
@@ -104,6 +105,30 @@ fn runs_windows_programs_in_a_private_prefix() {
             prefix.display()
         )
     );
+}
+
+#[test]
+fn hides_the_runtimes_of_wine_from_the_program_only() {
+    let mut setup = Setup::new(
+        r#"echo "$1 $WINEDLLOVERRIDES" >> "$(dirname "$0")/log"; exit 0"#,
+        "",
+    );
+    let program = setup.write("a.exe", &windows_program(0x8664));
+    let hidden = |setup: &Setup| {
+        setup.run(&program, &[]).unwrap();
+        let log = setup.log();
+        let (last, before) = log.lines().collect::<Vec<_>>().split_last().map_or_else(
+            || panic!("nothing ran"),
+            |(last, before)| ((*last).to_owned(), before.join("\n")),
+        );
+        assert!(!before.contains("vcruntime140"), "{before}");
+        // The defaults still apply.
+        assert!(last.contains("mshtml="), "{last}");
+        last.contains(",vcruntime140,") && last.ends_with("=n")
+    };
+    assert!(!hidden(&setup));
+    setup.runner.fresh = true;
+    assert!(hidden(&setup));
 }
 
 #[test]

@@ -39,6 +39,7 @@ fn prefix(wine: &Path, state: &Path) -> Result<PathBuf, Error> {
 pub(crate) fn command(
     wine: &Path,
     state: &Path,
+    fresh: bool,
     program: &Path,
     identity: &Identity,
 ) -> Result<Command, Error> {
@@ -55,9 +56,35 @@ pub(crate) fn command(
     prepare(&prefix, "Wine", setup, "drive_c/users")?;
     start(wine, &prefix)?;
     let mut command = base(wine, &prefix);
+    if fresh {
+        hide_runtimes(&mut command);
+    }
     command.arg(program);
     Ok(command)
 }
+
+/// Runtimes of Visual C++ that Wine implements itself. Windows has none of them
+/// until some installer adds them.
+const RUNTIMES: &str = "atl80,atl90,atl100,atl110,atl120,atl140,\
+    concrt140,\
+    msvcp70,msvcp71,msvcp80,msvcp90,msvcp100,msvcp110,msvcp120,\
+    msvcp140,msvcp140_1,msvcp140_2,msvcp140_atomic_wait,msvcp140_codecvt_ids,\
+    msvcr70,msvcr71,msvcr80,msvcr90,msvcr100,msvcr110,msvcr120,\
+    vcomp,vcomp90,vcomp100,vcomp110,vcomp120,vcomp140,\
+    vcruntime140,vcruntime140_1";
+
+fn hide_runtimes(command: &mut Command) {
+    // `n` still finds those that are shipped with the program.
+    let overrides = env::var("WINEDLLOVERRIDES").unwrap_or_else(|_| OVERRIDES.into());
+    command.env("WINEDLLOVERRIDES", format!("{overrides};{RUNTIMES}=n"));
+    if env::var_os("WINEDEBUG").is_none() {
+        // Names the missing DLL, where the program itself only ends with 53.
+        command.env("WINEDEBUG", "-all,err+module");
+    }
+}
+
+/// No offers to install Mono or Gecko, no debugger after a crash.
+const OVERRIDES: &str = "mscoree,mshtml=;winedbg.exe=d";
 
 /// Starts Wine's servers unless they are running. The program would start them
 /// otherwise and hand them its output, which then stays open after the program
@@ -98,13 +125,12 @@ fn server(wine: &Path) -> Option<PathBuf> {
 fn base(wine: &Path, prefix: &Path) -> Command {
     let mut command = Command::new(wine);
     command.env("WINEPREFIX", prefix);
-    // Keep Wine's own chatter out of the test output, and never wait for a
-    // person: no offers to install Mono or Gecko, no debugger after a crash.
+    // Keep Wine's own chatter out of the test output, and never wait for a person.
     if env::var_os("WINEDEBUG").is_none() {
         command.env("WINEDEBUG", "-all");
     }
     if env::var_os("WINEDLLOVERRIDES").is_none() {
-        command.env("WINEDLLOVERRIDES", "mscoree,mshtml=;winedbg.exe=d");
+        command.env("WINEDLLOVERRIDES", OVERRIDES);
     }
     command
 }

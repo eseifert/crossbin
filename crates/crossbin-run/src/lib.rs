@@ -32,6 +32,9 @@ pub struct Runner {
     pub darling: Option<PathBuf>,
     /// Holds one prefix per emulator version.
     pub state: PathBuf,
+    /// Hides the Visual C++ runtimes that Wine brings along from Windows
+    /// programs, as a newly installed Windows does not have them.
+    pub fresh: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +101,7 @@ impl Runner {
             darling: find("darling")
                 .or_else(|| Some(PathBuf::from("/opt/darling/bin/darling")).filter(|p| p.exists())),
             state,
+            fresh: false,
         }
     }
 
@@ -122,7 +126,7 @@ impl Runner {
         match identity.format {
             Format::Pe => {
                 let wine = self.wine.as_deref().ok_or(Error::Missing("Wine"))?;
-                wine::command(wine, &self.state, program, identity)
+                wine::command(wine, &self.state, self.fresh, program, identity)
             }
             Format::MachO => {
                 let darling = self.darling.as_deref().ok_or(Error::Missing("Darling"))?;

@@ -55,11 +55,14 @@ fn lists_a_problem_of_many_files_once() {
 fn a_single_binary_gets_its_own_report() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.dll"), pe::library(&["KERNEL32.dll"])).unwrap();
-    let (code, out, _) = check(dir.path(), &["a.dll"]);
-    assert_eq!(
-        (code, &*out),
-        (Some(0), "a.dll (x86_64): no problems found\n")
-    );
+    let result = "a.dll (x86_64): no problems found\n";
+    let (code, out, _) = check(dir.path(), &["--min-windows", "10", "a.dll"]);
+    assert_eq!((code, &*out), (Some(0), result));
+
+    // People should know what the result is based on.
+    let (code, out, _) = check(dir.path(), &["--min-macos", "11", "a.dll"]);
+    let assumed = "  assumed: has to work on Windows 10.0.17763 and later (--min-windows)\n";
+    assert_eq!((code, out), (Some(0), format!("{result}{assumed}")));
 }
 
 #[test]
@@ -174,7 +177,9 @@ fn explains_its_rules() {
     };
     let (code, list) = explain(&[]);
     assert_eq!(code, Some(0));
-    for rule in list.lines() {
+    for line in list.lines() {
+        let (rule, summary) = line.split_once(": ").unwrap();
+        assert!(summary.starts_with("The ") && summary.len() > 40, "{line}");
         let (code, text) = explain(&[rule]);
         assert_eq!(code, Some(0));
         let text = text.strip_prefix(&format!("{rule}\n\n")).unwrap();

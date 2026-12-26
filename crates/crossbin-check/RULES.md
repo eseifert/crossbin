@@ -88,7 +88,7 @@ Ship the DLLs that come with your compiler, from its directory `VC\Redist`. The 
 
 ## `mac-min-version`
 
-The file asks for a certain version of macOS. This is
+*error*, *warning* or *info*. The file asks for a certain version of macOS. This is
 
 - an *error* if it is newer than `--min-macos`, than the version in the name of a Python wheel (`macosx_11_0_arm64`), or than `LSMinimumSystemVersion` in the `Info.plist` of the app. macOS uses the latter to tell people that their system is too old. If it is too low, the app starts and then fails
 - a *warning* if a library needs a newer version than the programs of its package. If there are none, it is compared with all files for the same architecture in the path that you gave. Only the first number counts, so 13.0 and 13.3 are the same

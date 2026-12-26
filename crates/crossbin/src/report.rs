@@ -17,6 +17,8 @@ use serde_json::json;
 pub struct Checked {
     pub path: PathBuf,
     pub reports: Vec<Report>,
+    /// What the check took for granted, because the user did not say.
+    pub assumed: Vec<String>,
     /// Something could not be checked.
     pub incomplete: bool,
 }
@@ -59,6 +61,12 @@ fn text_of(checked: &Checked) -> Vec<String> {
             }
         }
     }
+    lines.extend(
+        checked
+            .assumed
+            .iter()
+            .map(|text| format!("  assumed: {text}")),
+    );
     let gaps = || {
         checked
             .reports

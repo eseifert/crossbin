@@ -176,7 +176,7 @@ Put quotes around versions such as `"11.0"`. Otherwise, YAML takes them for numb
 crossbin explain [RULE]
 ```
 
-Prints what a rule finds and how to solve the problem, without a network. Without a rule, it lists all of them.
+Prints what a rule finds and how to solve the problem, without a network. Without a rule, it lists all of them with a short description.
 
 | Argument or option | Meaning |
 |---|---|

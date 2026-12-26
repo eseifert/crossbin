@@ -21,6 +21,7 @@ dist: 5 binaries, 3 will not run everywhere
       MACOSX_DEPLOYMENT_TARGET="11.0"
   info: needs vcruntime140.dll, which Python for Windows brings along (win-host-runtime)
     in mytool-1.0-py3-none-win_amd64.whl/mytool/mytool.dll
+  assumed: has to work on Windows 10.0.17763 and later (--min-windows)
   not checked: 109 imported functions without a documented minimum Windows version
   not checked: whether every system function it uses exists on the oldest macOS version
 ```
@@ -47,7 +48,9 @@ Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and print
 - other DLLs that are neither in the package nor known as part of Windows, as a warning
 - Windows functions and macOS versions that are newer than what you want to support
 - macOS libraries that exist only on the build machine, for example from Homebrew
-- arm64 programs without a signature, which Macs with Apple silicon refuse to run
+- libraries in the package that do not fit: for another processor, from another version, or older than the compiler
+- Qt programs without the plugin that they need to start
+- macOS files without a signature, or changed after they were signed, which Macs with Apple silicon refuse to run
 
 It opens `.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz` and `.tgz` files, and knows what Python, Java and PHP bring along for their extensions.
 
@@ -92,8 +95,9 @@ $ crossbin check hello.exe
 hello.exe (x86_64): will not run everywhere
   error: needs libstdc++-6.dll: a MinGW runtime library that is not next to the binary (win-mingw-runtime)
     help: link it statically, or ship the DLL
-    fix for MinGW: set this environment variable when building
+    fix for MinGW: link with -static; many build systems take it from this variable
       LDFLAGS="-static"
+  assumed: has to work on Windows 10.0.17763 and later (--min-windows)
   not checked: 26 imported functions without a documented minimum Windows version
 ```
 
@@ -103,6 +107,7 @@ The compiler did not complain, but the program would not start on any normal Win
 $ x86_64-w64-mingw32-g++ -static hello.cpp -o hello.exe
 $ crossbin check hello.exe
 hello.exe (x86_64): no problems found
+  assumed: has to work on Windows 10.0.17763 and later (--min-windows)
   not checked: 84 imported functions without a documented minimum Windows version
 
 $ crossbin run hello.exe

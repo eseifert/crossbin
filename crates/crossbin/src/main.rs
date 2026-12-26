@@ -15,8 +15,10 @@ use std::{
     time::Duration,
 };
 
-use clap::{Parser, Subcommand, ValueEnum};
-use crossbin_check::{Options, Severity, Version, check_all};
+use clap::{
+    ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum, parser::ValueSource,
+};
+use crossbin_check::{Format as System, Options, Report, Severity, Version, check_all};
 use crossbin_run::{Outcome, Runner};
 use report::Checked;
 
@@ -137,7 +139,9 @@ const TIMED_OUT: u8 = 124;
 const NOT_STARTED: u8 = 125;
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    match cli.command {
         Command::Check {
             paths,
             min_windows,
@@ -151,7 +155,28 @@ fn main() -> ExitCode {
                 min_windows,
                 min_macos,
             };
-            let checked = check_paths(&paths, &options, &ignore);
+            let mut checked = check_paths(&paths, &options, &ignore);
+            let given = |option| {
+                let check = matches.subcommand_matches("check");
+                check.is_some_and(|check| is_given(check, option))
+            };
+            for checked in &mut checked {
+                let has = |system| {
+                    let is = |report: &Report| report.identity.format == system;
+                    checked.reports.iter().any(is)
+                };
+                let windows = has(System::Pe) && !given("min_windows");
+                let macos = has(System::MachO) && !given("min_macos");
+                if windows {
+                    checked.assumed.push(format!(
+                        "has to work on Windows {min_windows} and later (--min-windows)"
+                    ));
+                }
+                if macos {
+                    let text = "macOS may be as new as each file asks for (--min-macos)";
+                    checked.assumed.push(text.to_owned());
+                }
+            }
             if let Err(e) = write_report(&checked, format, output.as_deref()) {
                 eprintln!("crossbin: {e}");
                 return ExitCode::from(2);
@@ -204,7 +229,7 @@ fn main() -> ExitCode {
 fn explain(rule: Option<&str>) -> ExitCode {
     let Some(rule) = rule else {
         for rule in crossbin_check::rules() {
-            println!("{rule}");
+            println!("{rule}: {}", summary(rule));
         }
         return ExitCode::SUCCESS;
     };
@@ -218,6 +243,17 @@ fn explain(rule: Option<&str>) -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// The first sentence of the explanation, which follows the severity.
+fn summary(rule: &str) -> String {
+    let text = crossbin_check::explain(rule).unwrap_or_default();
+    let text = text.replace('*', "");
+    text.split(". ").nth(1).unwrap_or_default().to_owned()
+}
+
+fn is_given(matches: &ArgMatches, option: &str) -> bool {
+    matches.value_source(option) == Some(ValueSource::CommandLine)
 }
 
 fn known_rule(name: &str) -> Result<String, &'static str> {
@@ -260,6 +296,7 @@ fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<C
             path: path.clone(),
             incomplete: empty || !checked.failures.is_empty(),
             reports: checked.reports,
+            assumed: Vec::new(),
         }
     };
     paths.iter().map(check).collect()

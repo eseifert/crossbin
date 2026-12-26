@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New container image `ghcr.io/eseifert/crossbin` with Wine and MinGW, to run Windows tests in CI on Linux.
 - `crossbin check` recognises programs made with Rust, Go, Visual C++ and MinGW, and prints a line to copy that solves the problem. The JSON output has it in `fix`, and the compiler in `toolchain`.
 - `crossbin explain` prints what a rule finds and how to solve the problem.
+- `crossbin check` tells which versions of Windows and macOS it assumes if you do not name them.
 - `crossbin check` tells which packages it skips because they have to be unpacked first, such as `.dmg` and `.msi`, and that it does not see the files in an installer.
 - `crossbin check --ignore RULE` leaves out what a rule finds, and `--strict` fails for warnings, too.
 - `crossbin check --format github` adds notes and a summary to the results of GitHub Actions, and `--format gitlab` makes a code quality report. `--output FILE` writes a report to a file, while the text is still on the screen.

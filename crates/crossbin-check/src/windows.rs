@@ -150,7 +150,9 @@ pub(crate) fn judge<'a>(
                     import.dll,
                     if functions.len() == 1 { "is" } else { "are" },
                 ),
-                help: Some("look it up at runtime with GetProcAddress, or raise --min-windows"),
+                help: Some(
+                    "use an older function, or look it up at runtime with GetProcAddress. Raise --min-windows only if users do not need the old versions",
+                ),
                 fix: None,
             });
         }
@@ -395,7 +397,10 @@ fn static_runtime(rule: &str, dll: &str, report: &Report) -> Option<Fix> {
             "build with this command",
             "go build -ldflags '-extldflags \"-static\"'".to_owned(),
         ),
-        ("win-mingw-runtime", Toolchain::MinGw) => (VARIABLE, "LDFLAGS=\"-static\"".to_owned()),
+        ("win-mingw-runtime", Toolchain::MinGw) => (
+            "link with -static; many build systems take it from this variable",
+            "LDFLAGS=\"-static\"".to_owned(),
+        ),
         _ => return None,
     };
     Some(Fix {

@@ -35,6 +35,8 @@ pub(crate) struct Facts {
     linker: Version,
     /// The version of the file, which only some have.
     version: Option<Version>,
+    /// Runs as arm64 and as x86-64 code, as the DLLs of Windows on ARM do.
+    pub hybrid: bool,
     /// The names of the functions that others can use, if they are readable.
     exports: Option<HashSet<String>>,
     /// A program rather than a library.
@@ -74,6 +76,7 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
             0,
         ),
         version: None,
+        hybrid: is_hybrid(file).unwrap_or_default(),
         exports: exports(file).ok(),
         program: characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0,
     })
@@ -113,7 +116,7 @@ pub(crate) fn judge<'a>(
     let mut undocumented = 0;
     for import in &facts.imports {
         if let Some(files) = shipped(&import.dll) {
-            check_shipped(import, &files, report);
+            check_shipped(facts, import, &files, report);
             check_age(facts, import, &files, report);
             continue;
         }
@@ -168,15 +171,19 @@ fn comparable(version: Version) -> Version {
 
 /// Looks whether a DLL in the package fits. Several files can have the name,
 /// because the program decides where Windows looks first. One has to fit.
-fn check_shipped(import: &Imported, files: &[&Binary], report: &mut Report) {
+fn check_shipped(facts: &Facts, import: &Imported, files: &[&Binary], report: &mut Report) {
     let dll = &import.dll;
+    let Some(file) = files.first() else {
+        return;
+    };
+    if facts.hybrid || files.iter().any(|f| f.windows().is_some_and(|f| f.hybrid)) {
+        // Which half others get to see depends on the program.
+        return;
+    }
     let fits = |file: &&&Binary| file.identity.arches == report.identity.arches;
     let fitting: Vec<&Facts> = (files.iter().filter(fits))
         .filter_map(|file| file.windows())
         .collect();
-    let Some(file) = files.first() else {
-        return;
-    };
     let (rule, message, help) = if fitting.is_empty() {
         let other = file.identity.arches.join(", ");
         (
@@ -415,6 +422,18 @@ fn file_version(data: &[u8]) -> Option<Version> {
     let info = &data[memchr::memmem::find(data, START)?..];
     let number = |at| Some(u16::from_le_bytes([*info.get(at)?, *info.get(at + 1)?]));
     Some(Version::new(number(10)?.into(), number(8)?.into(), 0))
+}
+
+/// Only such files have a description of their second half.
+fn is_hybrid<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Option<bool> {
+    let directory = file.data_directory(pe::IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG)?;
+    let config = directory.data(file.data(), &file.section_table()).ok()?;
+    // `CHPEMetadataPointer` in `IMAGE_LOAD_CONFIG_DIRECTORY64`. Processors with
+    // 32 bits have no hybrids.
+    let pointer = config
+        .get(200..208)
+        .filter(|_| file.nt_headers().is_type_64())?;
+    Some(pointer.iter().any(|byte| *byte != 0))
 }
 
 fn exports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<HashSet<String>, Error> {

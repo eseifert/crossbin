@@ -133,6 +133,8 @@ fn compares_programs_with_the_dlls_of_the_package() {
     let arm = pe::for_arm(both.clone());
     let other = found(&[("app.exe", program()), ("a.dll", arm.clone())]);
     assert_eq!(other, [wrong("app.exe")]);
+    let hybrid = pe::hybrid(arm.clone());
+    assert_eq!(found(&[("app.exe", program()), ("a.dll", hybrid)]), []);
     // Nobody knows what is in there.
     assert_eq!(
         found(&[("app.exe", program()), ("a.dll", b"text".into())]),

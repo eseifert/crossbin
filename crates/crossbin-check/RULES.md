@@ -70,7 +70,7 @@ Ship the DLLs that come with your compiler, from its directory `VC\Redist`. The 
 
 ## `win-wrong-architecture`
 
-*error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture.
+*error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture. Hybrid files (ARM64EC and ARM64X), which work for arm64 and x86-64, are not reported.
 
 ## `win-api-too-new`
 

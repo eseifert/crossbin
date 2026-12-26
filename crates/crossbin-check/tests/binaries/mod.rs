@@ -90,6 +90,23 @@ pub mod pe {
         file
     }
 
+    /// Adds the note that the file is for ARM processors as well. It lies in the
+    /// section, after everything else.
+    pub fn hybrid(mut file: Vec<u8>) -> Vec<u8> {
+        let start = 0x1000 + (file.len() - 0x400) as u32;
+        file.extend([1; 208]);
+        let size = (file.len() - 0x400) as u32;
+        for (at, value) in [
+            (0x58 + 112 + 80, start),
+            (0x58 + 112 + 84, 208),
+            (0x58 + 240 + 8, size),
+            (0x58 + 240 + 16, size),
+        ] {
+            file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        file
+    }
+
     /// The same for an ARM processor.
     pub fn for_arm(mut file: Vec<u8>) -> Vec<u8> {
         file[0x44..0x46].copy_from_slice(&0xaa64_u16.to_le_bytes());

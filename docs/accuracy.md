@@ -10,7 +10,7 @@ It does not see:
 - when a function appeared in Windows, if Microsoft's data does not say so. The report counts these functions as "not checked", including those of DLLs that are not part of Windows
 - functions that a file imports by number instead of by name. They are not counted
 - when a function appeared in macOS, because there is no free data about it
-- whether a signature is valid, only whether there is one
+- who has signed a macOS file. Crossbin only notices if there is no signature, or if the file was changed afterwards
 - whether Windows and macOS trust the program after a download. For macOS, Apple has to notarise it
 - mistakes in the program itself
 

@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use object::{
     Endianness, FileKind, macho,
-    read::macho::{LoadCommandVariant, MachHeader},
+    read::macho::{CodeSignature, LoadCommandVariant, MachHeader},
 };
+use sha2::{Digest, Sha256};
 
 use crate::{
     Error, Finding, Fix, Options, Report, Severity, Toolchain, Version, arch_name, package::Package,
@@ -32,9 +33,19 @@ pub(crate) struct Facts {
     /// Path and whether the binary tolerates its absence.
     dylibs: Vec<(String, bool)>,
     rpaths: Vec<String>,
-    signed: bool,
+    signature: Signature,
     /// A program rather than a library.
     pub program: bool,
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Signature {
+    #[default]
+    Missing,
+    /// Whether a certificate or somebody's trust is behind it, is unknown.
+    Present,
+    /// The file has changed since.
+    Outdated,
 }
 
 /// What the rest of the package tells about a binary.
@@ -114,18 +125,35 @@ pub(crate) fn judge(
         );
     }
 
-    if arch == "arm64" && !facts.signed {
-        add(
+    let sign = || Fix {
+        toolchain: None,
+        how: "run this as the last step, or `codesign -f -s - FILE` on macOS",
+        line: "rcodesign sign FILE".into(),
+    };
+    match facts.signature {
+        Signature::Missing if arch == "arm64" => add(
             "mac-unsigned",
             Severity::Error,
             "has no code signature; Apple silicon Macs refuse to run unsigned arm64 code".into(),
             Some("a signature without a certificate is enough"),
-            Some(Fix {
-                toolchain: None,
-                how: "run this as the last step, or `codesign -s - FILE` on macOS",
-                line: "rcodesign sign FILE".into(),
-            }),
-        );
+            Some(sign()),
+        ),
+        Signature::Outdated => {
+            // Macs with Intel processors only look closer at some programs.
+            let (severity, consequence) = if arch == "arm64" {
+                (Severity::Error, "Apple silicon Macs stop such code")
+            } else {
+                (Severity::Warning, "macOS may stop it")
+            };
+            add(
+                "mac-broken-signature",
+                severity,
+                format!("was changed after it was signed; {consequence}"),
+                Some("sign it after the last change; not every tool does that by itself"),
+                Some(sign()),
+            );
+        }
+        Signature::Missing | Signature::Present => {}
     }
 
     // macOS 15 and later. The first builds only refuse it from this SDK on, and
@@ -140,7 +168,7 @@ pub(crate) fn judge(
             Some("pass each rpath to the linker only once"),
             Some(Fix {
                 toolchain: None,
-                how: "or run this for the file, which removes one of them, and sign it again",
+                how: "or run this for the file before you sign it, which removes one of them",
                 line: format!("install_name_tool -delete_rpath {rpath} FILE"),
             }),
         );
@@ -154,7 +182,7 @@ pub(crate) fn judge(
             help = "the package has this library, but in another place";
             Fix {
                 toolchain: None,
-                how: "run this for the file, or llvm-install-name-tool on Linux, and sign it again",
+                how: "run this for the file, or llvm-install-name-tool on Linux, before you sign it",
                 line: format!("install_name_tool -change {path} {place} FILE"),
             }
         });
@@ -369,7 +397,13 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
     let mut commands = header.load_commands(endian, data, 0)?;
     while let Some(command) = commands.next()? {
         match command.cmd() {
-            macho::LC_CODE_SIGNATURE => found.signed = true,
+            macho::LC_CODE_SIGNATURE => {
+                let place: &macho::LinkeditDataCommand<Endianness> = command.data()?;
+                found.signature = match place.code_signature(endian, data) {
+                    Ok(signature) if is_outdated(&signature, data) => Signature::Outdated,
+                    _ => Signature::Present,
+                };
+            }
             macho::LC_VERSION_MIN_MACOSX => {
                 let minimum: &macho::VersionMinCommand<Endianness> = command.data()?;
                 found.minimum = Some(version(minimum.version.get(endian)));
@@ -397,6 +431,35 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
         }
     }
     Ok(found)
+}
+
+/// Compares the file with the hashes of its pages in the signature.
+fn is_outdated(signature: &CodeSignature<'_>, data: &[u8]) -> bool {
+    signature.blobs().flatten().any(|blob| {
+        let Ok(Some(directory)) = blob.code_directory() else {
+            return false;
+        };
+        let header = directory.header();
+        // Only signatures for very old systems do without.
+        if header.hash_type != macho::CS_HASHTYPE_SHA256 {
+            return false;
+        }
+        let limit = usize::try_from(directory.code_limit());
+        let Some(code) = limit.ok().and_then(|limit| data.get(..limit)) else {
+            return true;
+        };
+        let page = match header.page_size {
+            // One hash for everything.
+            0 => code.len().max(1),
+            power => 1 << power.min(31),
+        };
+        let mut pages = (0..).zip(code.chunks(page));
+        pages.any(|(index, page)| {
+            directory
+                .code_hash(index)
+                .is_ok_and(|hash| Sha256::digest(page)[..] != *hash)
+        })
+    })
 }
 
 fn version(found: macho::Version) -> Version {

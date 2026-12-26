@@ -10,6 +10,7 @@ use std::{fs, path::Path};
 
 use binaries::{macho, pe};
 use crossbin_check::{Error, Finding, Gap, Options, Report, Severity, check};
+use sha2::{Digest, Sha256};
 
 fn options(min_windows: &str, min_macos: Option<&str>) -> Options {
     Options {
@@ -186,6 +187,46 @@ fn finds_duplicate_rpaths() {
     assert_eq!(found(15, &["@loader_path", "/a", "@loader_path"]), refused);
     assert_eq!(found(14, &["@loader_path", "/a", "@loader_path"]), []);
     assert_eq!(found(15, &["@loader_path", "@loader_path/"]), []);
+}
+
+/// A binary with a signature that covers it in pages of 256 bytes.
+fn signed(cpu: u32) -> Vec<u8> {
+    const PAGE: usize = 256;
+    let code = 600_u32;
+    let mut place = macho::signature();
+    place[8..12].copy_from_slice(&code.to_le_bytes());
+    place[12..16].copy_from_slice(&1000_u32.to_le_bytes());
+    let mut file = macho::build(cpu, &[macho::min_version(11), place]);
+    file.resize(code as usize, 7);
+
+    let hashes: Vec<u8> = file.chunks(PAGE).flat_map(Sha256::digest).collect();
+    let length = 44 + hashes.len() as u32;
+    let words = [0xfade_0cc0, 20 + length, 1, 0, 20];
+    file.extend(words.map(u32::to_be_bytes).as_flattened());
+    let directory = [0xfade_0c02, length, 0x20000, 2, 44, 0, 0, 3, code];
+    file.extend(directory.map(u32::to_be_bytes).as_flattened());
+    file.extend([32, 2, 0, PAGE.ilog2() as u8, 0, 0, 0, 0]);
+    file.extend(hashes);
+    file.resize(code as usize + 1000, 0);
+    file
+}
+
+#[test]
+fn notices_changes_after_signing() {
+    for (cpu, severity) in [
+        (macho::ARM64, Severity::Error),
+        (macho::X86_64, Severity::Warning),
+    ] {
+        let found = |binary: &[u8]| rules(&check_with(binary, &[], &options("10", Some("11"))));
+        let mut binary = signed(cpu);
+        assert_eq!(found(&binary), []);
+        // Only part of the last page is used.
+        binary[599] ^= 1;
+        assert_eq!(found(&binary), [("mac-broken-signature", severity)]);
+        binary[599] ^= 1;
+        *binary.last_mut().unwrap() ^= 1;
+        assert_eq!(found(&binary), []);
+    }
 }
 
 #[test]

@@ -99,9 +99,18 @@ fn the_reference_has_every_input_of_the_action() {
 #[test]
 fn examples_have_the_current_version() {
     let mut examples = 0;
-    for file in ["README.md", "docs/guide.md", "docs/reference.md"] {
+    for file in [
+        "README.md",
+        "ci/gitlab.yml",
+        "docs/guide.md",
+        "docs/reference.md",
+    ] {
         let text = read(file);
-        for before in ["eseifert/crossbin@v"] {
+        for before in [
+            "eseifert/crossbin@v",
+            "eseifert/crossbin/v",
+            "CROSSBIN_VERSION: \"",
+        ] {
             for version in text.split(before).skip(1) {
                 let version = version.split(|c: char| !c.is_ascii_digit() && c != '.');
                 let version = version.map(|v| v.trim_end_matches('.')).next();
@@ -110,7 +119,7 @@ fn examples_have_the_current_version() {
             }
         }
     }
-    assert!(examples > 1, "{examples}");
+    assert!(examples > 3, "{examples}");
 }
 
 /// The anchor that GitHub gives a heading.

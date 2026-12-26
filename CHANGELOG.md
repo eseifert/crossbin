@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 - Every release now has downloads for Linux on x86-64 and ARM, so nobody has to compile Crossbin. `gh attestation verify FILE --repo eseifert/crossbin` proves that GitHub has built them from this repository.
 - New GitHub action: `uses: eseifert/crossbin@v0.3.0` checks your files in one step.
+- New template for GitLab CI, `ci/gitlab.yml`, with a job that does the same.
 - `crossbin check` recognises programs made with Rust, Go, Visual C++ and MinGW, and prints a line to copy that solves the problem. The JSON output has it in `fix`, and the compiler in `toolchain`.
 - `crossbin explain` prints what a rule finds and how to solve the problem.
 - `crossbin check --ignore RULE` leaves out what a rule finds, and `--strict` fails for warnings, too.

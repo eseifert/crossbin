@@ -1,0 +1,23 @@
+# Jobs for GitLab CI. docs/guide.md in https://github.com/eseifert/crossbin tells
+# how to use them.
+
+# Checks the files in CROSSBIN_PATHS and shows the problems in merge requests.
+.crossbin-check:
+  image: alpine:3
+  variables:
+    CROSSBIN_VERSION: "0.3.0"
+    CROSSBIN_PATHS: dist
+    CROSSBIN_OPTIONS: ""
+  before_script:
+    - archive=crossbin-$(uname -m)-unknown-linux-musl.tar.gz
+    - source=${CROSSBIN_DOWNLOADS:-https://github.com/eseifert/crossbin/releases/download}/v$CROSSBIN_VERSION
+    - mkdir -p /tmp/crossbin
+    - wget -q -P /tmp/crossbin "$source/$archive" "$source/SHA256SUMS"
+    - (cd /tmp/crossbin && grep "  $archive\$" SHA256SUMS | sha256sum -c - && tar -xzf "$archive" crossbin)
+    - export PATH="/tmp/crossbin:$PATH"
+  script:
+    - crossbin check --format gitlab --output gl-code-quality-report.json $CROSSBIN_OPTIONS $CROSSBIN_PATHS
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json

@@ -19,6 +19,7 @@ cargo test
 | `crates/crossbin-check` | the library behind `crossbin check` |
 | `crates/crossbin-run` | the library behind `crossbin run` |
 | `action.yml`, `action` | the GitHub action. `action/test.sh` tests it with the download that `tools/package.sh` makes |
+| `ci` | the template for GitLab CI, and a test that runs its job in a container |
 | `docs` | guide and reference. A test compares the reference with the options and rules |
 | `tools` | the container with Darling, and the generator for the Windows API data |
 

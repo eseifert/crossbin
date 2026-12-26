@@ -70,16 +70,21 @@ The problems then appear on the page of the workflow run, and in the "Checks" ta
 For GitLab, where `build` stands for the jobs that keep `dist` as an artifact:
 
 ```yaml
+include:
+  - remote: https://raw.githubusercontent.com/eseifert/crossbin/v0.3.0/ci/gitlab.yml
+
 check-release:
+  extends: .crossbin-check
   stage: test
   needs: [build]
-  image: rust:1-slim
-  script:
-    - cargo install --locked crossbin
-    - crossbin check --min-macos 11.0 dist
+  variables:
+    CROSSBIN_PATHS: dist
+    CROSSBIN_OPTIONS: --min-macos 11.0
 ```
 
-`cargo install` compiles Crossbin, which takes about 20 seconds on GitHub's machines.
+The problems then appear in the merge request, as a code quality report. GitLab only shows what differs from the target branch, so let the job run there, too. If a path contains spaces, write your own `script`, and the job still installs Crossbin before it.
+
+In any other system, download Crossbin as in the [README](../README.md#installing), and run `crossbin check`.
 
 ### Run Windows tests without a Windows machine
 

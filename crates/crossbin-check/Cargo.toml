@@ -11,8 +11,11 @@ categories = ["development-tools"]
 license = "MPL-2.0 AND MIT"
 
 [dependencies]
+flate2.workspace = true
 object.workspace = true
 serde.workspace = true
+tar.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

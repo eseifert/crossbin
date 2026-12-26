@@ -50,13 +50,24 @@ Darling. It exits with 1 if there is neither Wine nor Darling.
 Reads binaries without running them, so it works for every architecture and
 needs no emulator, virtual machine or SDK.
 
+Give it a binary, a package (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), or a
+directory with any of these, such as all files of a release. It looks at a package
+as a whole:
+
+- Plugins find the DLLs that lie next to the program.
+- Python and Java bring the Visual C++ runtime along for their libraries. Ruby does
+  not, so a gem that needs it only works by chance.
+- A binary that needs a much newer macOS than the others was probably built without
+  `MACOSX_DEPLOYMENT_TARGET`. A Python wheel must keep what its name promises.
+
 | Rule | Finds |
 |---|---|
 | `win-vc-runtime`, `win-debug-runtime`, `win-mingw-runtime` | compiler runtimes that a fresh Windows lacks |
+| `win-host-runtime` | nothing wrong: runtimes that come with Python, Java or PHP |
 | `win-unknown-dll` | DLLs that are neither shipped nor known to be part of Windows |
 | `win-api-too-new` | functions documented only for a Windows newer than `--min-windows` |
 | `win-subsystem-version` | a declared minimum newer than `--min-windows` |
-| `mac-min-version`, `mac-no-version` | a declared minimum newer than `--min-macos`, or none |
+| `mac-min-version`, `mac-no-version` | a declared minimum newer than `--min-macos`, the name of the wheel or the other binaries, or none |
 | `mac-foreign-dylib`, `mac-missing-dylib` | libraries that exist only on the build machine, or were not shipped |
 | `mac-unsigned` | arm64 code without the signature that Apple silicon insists on |
 

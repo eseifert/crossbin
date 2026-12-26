@@ -3,6 +3,20 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new
 minor version may change the command line, the JSON output and the libraries.
 
+## Unreleased
+
+- `crossbin check` reads packages (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), also
+  inside directories.
+- `crossbin check` judges a package as a whole: plugins find the DLLs next to the
+  program, and libraries for Python, Java and PHP may use the runtimes that these
+  bring along.
+- `crossbin check` notices binaries that need a newer macOS than the others or than
+  the name of their wheel promises.
+- `crossbin check` lists a problem that many files share only once. The JSON output
+  still has every file.
+- Libraries: `check_all` is new, and `Report::not_checked` holds values of the type
+  `Gap`.
+
 ## 0.1.0 (2026-12-25)
 
 The first release.

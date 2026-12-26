@@ -1,0 +1,306 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Checks directories and archives as a whole.
+
+mod binaries;
+
+use std::{
+    fs,
+    io::{Cursor, Write},
+    path::Path,
+};
+
+use binaries::{
+    macho::{self, ARM64, LOAD_DYLIB, RPATH, X86_64},
+    pe,
+};
+use crossbin_check::{Checked, Error, Options, Severity, check_all};
+use flate2::{Compression, write::GzEncoder};
+use tempfile::TempDir;
+
+type File<'a> = (&'a str, Vec<u8>);
+
+fn directory(files: &[File<'_>]) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, data) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    }
+    dir
+}
+
+fn zip(files: &[File<'_>]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in files {
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(*name, options).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+fn tar(files: &[File<'_>]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for (name, data) in files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(data.len() as u64);
+        tar.append_data(&mut header, name, &data[..]).unwrap();
+    }
+    tar.into_inner().unwrap()
+}
+
+fn tar_gz(files: &[File<'_>]) -> Vec<u8> {
+    let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+    gz.write_all(&tar(files)).unwrap();
+    gz.finish().unwrap()
+}
+
+fn gem(files: &[File<'_>]) -> Vec<u8> {
+    tar(&[("metadata.gz", vec![]), ("data.tar.gz", tar_gz(files))])
+}
+
+/// Path below `dir`, rule and severity of every finding.
+fn findings(dir: &Path, checked: &Checked) -> Vec<(String, &'static str, Severity)> {
+    let mut all = Vec::new();
+    for report in &checked.reports {
+        let path = report.path.strip_prefix(dir).unwrap().to_str().unwrap();
+        all.extend(
+            report
+                .findings
+                .iter()
+                .map(|f| (path.to_owned(), f.rule, f.severity)),
+        );
+    }
+    all
+}
+
+fn found(files: &[File<'_>]) -> Vec<(String, &'static str, Severity)> {
+    let dir = directory(files);
+    let checked = check_all(dir.path(), &Options::default());
+    assert!(checked.failures.is_empty(), "{:?}", checked.failures);
+    findings(dir.path(), &checked)
+}
+
+fn expect(path: &str, rule: &'static str, severity: Severity) -> (String, &'static str, Severity) {
+    (path.to_owned(), rule, severity)
+}
+
+#[test]
+fn plugins_use_the_dlls_next_to_the_program() {
+    let program = pe::build(&[("Qt6Core.dll", &[]), ("VCRUNTIME140.dll", &[])], (6, 0));
+    let plugin = pe::library(&["qt6core.dll", "vcruntime140.dll", "vcomp140.dll"]);
+    let files = [
+        ("app/tool.exe", program.clone()),
+        ("app/Qt6Core.dll", pe::library(&[])),
+        ("app/vcruntime140.dll", pe::library(&[])),
+        ("app/plugins/deep/filter.dll", plugin),
+        // A second program does not look into the directory of the first one.
+        ("helper/helper.exe", program),
+    ];
+    assert_eq!(
+        found(&files),
+        [
+            expect(
+                "app/plugins/deep/filter.dll",
+                "win-vc-runtime",
+                Severity::Error
+            ),
+            expect("helper/helper.exe", "win-vc-runtime", Severity::Error),
+            expect("helper/helper.exe", "win-unknown-dll", Severity::Warning),
+        ]
+    );
+}
+
+#[test]
+fn knows_what_the_host_of_a_library_brings_along() {
+    let runtime = || pe::library(&["VCRUNTIME140.dll"]);
+    let files = [
+        ("a.gem", gem(&[("lib/x.dll", runtime())])),
+        ("b.jar", zip(&[("x.dll", runtime())])),
+        ("c.whl", zip(&[("x.dll", runtime())])),
+        ("d.zip", zip(&[("x.dll", runtime())])),
+        // Python does not have the C++ library, and programs run without Python.
+        ("e.whl", zip(&[("x.dll", pe::library(&["MSVCP140.dll"]))])),
+        (
+            "f.whl",
+            zip(&[("x.exe", pe::build(&[("VCRUNTIME140.dll", &[])], (6, 0)))]),
+        ),
+        (
+            "g/x.pyd",
+            pe::library(&["python314.dll", "VCRUNTIME140.dll"]),
+        ),
+        (
+            "h/php_x.dll",
+            pe::library(&["php8ts.dll", "VCRUNTIME140.dll"]),
+        ),
+        (
+            "i/x.so",
+            pe::library(&["x64-ucrt-ruby400.dll", "VCRUNTIME140.dll"]),
+        ),
+    ];
+    let host = "win-host-runtime";
+    let missing = "win-vc-runtime";
+    let mut all = found(&files);
+    all.sort();
+    assert_eq!(
+        all,
+        [
+            expect("a.gem/lib/x.dll", missing, Severity::Error),
+            expect("b.jar/x.dll", host, Severity::Info),
+            expect("c.whl/x.dll", host, Severity::Info),
+            expect("d.zip/x.dll", missing, Severity::Error),
+            expect("e.whl/x.dll", missing, Severity::Error),
+            expect("f.whl/x.exe", missing, Severity::Error),
+            expect("g/x.pyd", host, Severity::Info),
+            expect("h/php_x.dll", host, Severity::Info),
+            expect("i/x.so", missing, Severity::Error),
+        ]
+    );
+}
+
+#[test]
+fn finds_libraries_inside_archives() {
+    let library = |path| {
+        macho::library(
+            X86_64,
+            &[macho::min_version(11), macho::path(LOAD_DYLIB, path)],
+        )
+    };
+    let files = |path| {
+        [
+            ("./bin/plugin.so", library(path)),
+            ("./lib/x.dylib", library("/usr/lib/libSystem.B.dylib")),
+        ]
+    };
+    for (path, missing) in [
+        ("@loader_path/../lib/x.dylib", false),
+        ("@loader_path/x.dylib", true),
+    ] {
+        let rules = found(&[("x.tar.gz", tar_gz(&files(path)))]);
+        let expected = expect(
+            "x.tar.gz/bin/plugin.so",
+            "mac-missing-dylib",
+            Severity::Error,
+        );
+        assert_eq!(rules.contains(&expected), missing, "{path}");
+    }
+}
+
+#[test]
+fn libraries_use_the_rpaths_of_the_program() {
+    let system = macho::min_version(11);
+    let rpath = macho::path(RPATH, "@executable_path/../Frameworks");
+    let load = macho::path(LOAD_DYLIB, "@rpath/x.dylib");
+    let plugin = macho::library(X86_64, &[system.clone(), load]);
+    let mut files = vec![
+        ("App/PlugIns/plugin.dylib", plugin),
+        (
+            "App/Frameworks/x.dylib",
+            macho::library(X86_64, std::slice::from_ref(&system)),
+        ),
+    ];
+    let missing = expect(
+        "App/PlugIns/plugin.dylib",
+        "mac-missing-dylib",
+        Severity::Error,
+    );
+    assert!(found(&files).contains(&missing));
+    files.push(("App/MacOS/app", macho::build(X86_64, &[system, rpath])));
+    assert!(!found(&files).contains(&missing));
+}
+
+#[test]
+fn notices_binaries_for_a_newer_macos_than_the_rest() {
+    let library =
+        |version, sdk| macho::library(ARM64, &[macho::versions(version, sdk), macho::signature()]);
+    let severity = |files: &[File<'_>], path: &str| {
+        let all = found(files);
+        let one = all.iter().find(|finding| finding.0 == path).unwrap();
+        assert_eq!(one.1, "mac-min-version");
+        one.2
+    };
+
+    // Next to a library in another package that works on older systems.
+    let old = ("c.tar.gz", tar_gz(&[("x.dylib", library(11, 27))]));
+    let new = ("php.tgz", tar_gz(&[("x.so", library(26, 27))]));
+    let both = [old, new.clone()];
+    assert_eq!(severity(&both, "c.tar.gz/x.dylib"), Severity::Info);
+    assert_eq!(severity(&both, "php.tgz/x.so"), Severity::Warning);
+    assert_eq!(severity(&[new], "php.tgz/x.so"), Severity::Info);
+
+    // Alone, but nobody seems to have chosen the version.
+    assert_eq!(
+        severity(&[("x.so", library(26, 26))], "x.so"),
+        Severity::Warning
+    );
+    assert_eq!(
+        severity(&[("x.so", library(11, 11))], "x.so"),
+        Severity::Info
+    );
+
+    // The program decides about its own libraries.
+    let program =
+        |version| macho::build(ARM64, &[macho::versions(version, 27), macho::signature()]);
+    let app = |version| {
+        [
+            ("app", program(version)),
+            ("lib/a.dylib", library(11, 27)),
+            ("lib/b.dylib", library(13, 27)),
+        ]
+    };
+    assert_eq!(severity(&app(13), "lib/b.dylib"), Severity::Info);
+    assert_eq!(severity(&app(12), "lib/b.dylib"), Severity::Warning);
+
+    // Installers go by the name.
+    let wheel = |name| [(name, zip(&[("x.dylib", library(12, 27))]))];
+    for (name, expected) in [
+        ("x-1-py3-none-macosx_11_0_arm64.whl", Severity::Error),
+        ("x-1-py3-none-macosx_10_13_universal2.whl", Severity::Error),
+        ("x-1-py3-none-macosx_12_0_arm64.whl", Severity::Info),
+        (
+            "x-1-py3-none-macosx_10_13_x86_64.macosx_12_0_arm64.whl",
+            Severity::Info,
+        ),
+    ] {
+        assert_eq!(severity(&wheel(name), &format!("{name}/x.dylib")), expected);
+    }
+}
+
+#[test]
+fn reports_what_it_cannot_read_and_goes_on() {
+    let mut cut = zip(&[("x.dll", pe::library(&["VCRUNTIME140.dll"]))]);
+    cut.truncate(cut.len() / 2);
+    let dir = directory(&[
+        ("cut.zip", cut),
+        (
+            "good.zip",
+            zip(&[("x.dll", pe::library(&["VCRUNTIME140.dll"]))]),
+        ),
+        ("no.gem", tar(&[("metadata.gz", vec![])])),
+        ("notes.txt", b"MZ is how programs start".to_vec()),
+        ("python.whl", zip(&[("x.py", vec![])])),
+    ]);
+    let checked = check_all(dir.path(), &Options::default());
+    let missing = expect("good.zip/x.dll", "win-vc-runtime", Severity::Error);
+    assert_eq!(findings(dir.path(), &checked), [missing]);
+    let failed: Vec<_> = checked
+        .failures
+        .iter()
+        .map(|(path, e)| (path.strip_prefix(dir.path()).unwrap(), e))
+        .collect();
+    assert!(
+        matches!(
+            failed[..],
+            [(a, Error::Malformed(_)), (b, Error::Malformed(_))]
+                if a == Path::new("cut.zip") && b == Path::new("no.gem")
+        ),
+        "{failed:?}"
+    );
+
+    // A file that was asked for by name has to be a binary.
+    let checked = check_all(&dir.path().join("notes.txt"), &Options::default());
+    assert!(matches!(checked.failures[..], [(_, Error::Unsupported)]));
+}

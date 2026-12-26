@@ -1,0 +1,259 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Finds the binaries in directories and packages, and what comes with them.
+
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io::{self, Read},
+    path::{Component, Path, PathBuf},
+};
+
+use flate2::read::MultiGzDecoder;
+
+use crate::{Binary, Error, host::Host};
+
+/// Binaries that are installed together.
+#[derive(Default)]
+pub(crate) struct Package {
+    /// The files of an archive. `None` means that they are on disk.
+    pub files: Option<BTreeSet<PathBuf>>,
+    pub host: Option<Host>,
+    /// The file name, if it is an archive.
+    pub name: Option<String>,
+    pub binaries: Vec<Binary>,
+}
+
+impl Package {
+    pub fn exists(&self, path: &Path) -> bool {
+        match &self.files {
+            Some(files) => files.contains(&normalize(path)),
+            None => path.exists(),
+        }
+    }
+
+    /// Lower-cased names of the files in `dir`. Windows ignores case.
+    pub fn names_in(&self, dir: &Path) -> BTreeSet<String> {
+        let lower = |name: &std::ffi::OsStr| name.to_string_lossy().to_ascii_lowercase();
+        match &self.files {
+            Some(files) => files
+                .iter()
+                .filter(|file| file.parent() == Some(dir))
+                .filter_map(|file| file.file_name().map(lower))
+                .collect(),
+            None => fs::read_dir(dir)
+                .map(|entries| entries.flatten().map(|e| lower(&e.file_name())).collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// Resolves `..` by name only, as there are no links to follow in a listing.
+fn normalize(path: &Path) -> PathBuf {
+    let mut normal = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normal.pop();
+            }
+            other => normal.push(other),
+        }
+    }
+    normal
+}
+
+#[derive(Default)]
+pub(crate) struct Found {
+    pub packages: Vec<Package>,
+    pub failures: Vec<(PathBuf, Error)>,
+}
+
+/// Looks at a file, an archive, or everything in a directory.
+pub(crate) fn find(path: &Path) -> Found {
+    let mut found = Found::default();
+    let mut loose = Package::default();
+    if path.is_dir() {
+        found.walk(path, &mut loose);
+    } else if let Some(archive) = Archive::of(path) {
+        found.open(path, archive);
+    } else {
+        match read_file(path).and_then(|binary| binary.ok_or(Error::Unsupported)) {
+            Ok(binary) => loose.binaries.push(binary),
+            Err(e) => found.failures.push((path.to_owned(), e)),
+        }
+    }
+    found.packages.insert(0, loose);
+    found
+}
+
+impl Found {
+    fn walk(&mut self, dir: &Path, loose: &mut Package) {
+        let entries = fs::read_dir(dir).and_then(|entries| {
+            let mut entries = entries.collect::<io::Result<Vec<_>>>()?;
+            entries.sort_by_key(|entry| entry.file_name());
+            Ok(entries)
+        });
+        let entries = match entries {
+            Ok(entries) => entries,
+            Err(e) => return self.failures.push((dir.to_owned(), e.into())),
+        };
+        for entry in entries {
+            let path = entry.path();
+            // Does not follow links, which could lead in circles.
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => self.walk(&path, loose),
+                Ok(kind) if kind.is_file() => match Archive::of(&path) {
+                    Some(archive) => self.open(&path, archive),
+                    None => match read_file(&path) {
+                        Ok(binary) => loose.binaries.extend(binary),
+                        Err(e) => self.failures.push((path, e)),
+                    },
+                },
+                Ok(_) => {}
+                Err(e) => self.failures.push((path, e.into())),
+            }
+        }
+    }
+
+    fn open(&mut self, path: &Path, archive: Archive) {
+        let mut files = BTreeSet::new();
+        let mut package = Package {
+            host: Host::of_package(path),
+            name: path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            ..Package::default()
+        };
+        let result = archive.each_file(path, &mut |name, data| {
+            let inside = name
+                .components()
+                .filter(|c| matches!(c, Component::Normal(_)));
+            let path = path.join(inside.collect::<PathBuf>());
+            match read(&path, data, LARGEST_IN_ARCHIVE) {
+                Ok(binary) => package.binaries.extend(binary),
+                Err(e) => self.failures.push((path.clone(), e)),
+            }
+            files.insert(path);
+        });
+        if let Err(e) = result {
+            self.failures.push((path.to_owned(), e));
+        }
+        package.files = Some(files);
+        self.packages.push(package);
+    }
+}
+
+/// Small archives can contain endless files.
+const LARGEST_IN_ARCHIVE: u64 = 1 << 30;
+
+fn read_file(path: &Path) -> Result<Option<Binary>, Error> {
+    read(path, &mut File::open(path)?, u64::MAX)
+}
+
+/// Returns `None` for anything but Windows and macOS binaries, after having
+/// read only the beginning of most files.
+fn read(path: &Path, data: &mut dyn Read, largest: u64) -> Result<Option<Binary>, Error> {
+    let mut bytes = Vec::new();
+    data.take(4).read_to_end(&mut bytes)?;
+    let known = bytes.starts_with(b"MZ")
+        || [
+            b"\xfe\xed\xfa\xce",
+            b"\xfe\xed\xfa\xcf",
+            b"\xce\xfa\xed\xfe",
+            b"\xcf\xfa\xed\xfe",
+            b"\xca\xfe\xba\xbe",
+            b"\xca\xfe\xba\xbf",
+        ]
+        .iter()
+        .any(|magic| bytes == *magic);
+    if !known {
+        return Ok(None);
+    }
+    data.take(largest - 4).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 == largest {
+        return Err(Error::Malformed("too large".into()));
+    }
+    match Binary::parse(path, &bytes) {
+        Err(Error::Unsupported) => Ok(None),
+        result => result.map(Some),
+    }
+}
+
+type Visit<'a> = &'a mut dyn FnMut(&Path, &mut dyn Read);
+
+#[derive(Clone, Copy)]
+enum Archive {
+    Gem,
+    TarGz,
+    Zip,
+}
+
+impl Archive {
+    fn of(path: &Path) -> Option<Self> {
+        let name = path.file_name()?.to_str()?;
+        let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| name.ends_with(suffix));
+        if ends(&[".zip", ".whl", ".jar"]) {
+            Some(Self::Zip)
+        } else if ends(&[".tar.gz", ".tgz"]) {
+            Some(Self::TarGz)
+        } else {
+            ends(&[".gem"]).then_some(Self::Gem)
+        }
+    }
+
+    fn each_file(self, path: &Path, visit: Visit<'_>) -> Result<(), Error> {
+        let file = io::BufReader::new(File::open(path)?);
+        match self {
+            Self::Gem => {
+                for entry in tar::Archive::new(file).entries()? {
+                    let entry = entry?;
+                    if *entry.path()? == *Path::new("data.tar.gz") {
+                        return each_in_tar(&mut MultiGzDecoder::new(entry), visit);
+                    }
+                }
+                Err(Error::Malformed("no data.tar.gz inside".into()))
+            }
+            Self::TarGz => each_in_tar(&mut MultiGzDecoder::new(file), visit),
+            Self::Zip => {
+                let mut zip = zip::ZipArchive::new(file)?;
+                for index in 0..zip.len() {
+                    let mut entry = zip.by_index(index)?;
+                    if !entry.is_dir() {
+                        let name = PathBuf::from(entry.name()?.into_owned());
+                        visit(&name, &mut entry);
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn each_in_tar(data: &mut dyn Read, visit: Visit<'_>) -> Result<(), Error> {
+    for entry in tar::Archive::new(data).entries()? {
+        let mut entry = entry?;
+        // Links have no content here, but the name counts.
+        if !entry.header().entry_type().is_dir() {
+            let name = entry.path()?.into_owned();
+            visit(&name, &mut entry);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_paths_in_archives() {
+        for (path, normal) in [
+            ("a.zip/bin/../lib/x.dylib", "a.zip/lib/x.dylib"),
+            ("a.zip/./x.dylib", "a.zip/x.dylib"),
+            ("a.zip/x.dylib", "a.zip/x.dylib"),
+        ] {
+            assert_eq!(normalize(Path::new(path)), Path::new(normal));
+        }
+    }
+}

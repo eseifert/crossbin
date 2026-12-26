@@ -9,7 +9,7 @@ use object::{
     read::macho::{LoadCommandVariant, MachHeader},
 };
 
-use crate::{Error, Finding, Options, Report, Severity, Version, arch_name};
+use crate::{Error, Finding, Options, Report, Severity, Version, arch_name, package::Package};
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
     use object::{
@@ -22,28 +22,39 @@ pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
     }))
 }
 
-/// The load commands that decide whether the binary starts.
+/// The parts of the header that decide whether the binary starts.
 #[derive(Default)]
-struct Commands {
-    minimum: Option<Version>,
+pub(crate) struct Facts {
+    pub minimum: Option<Version>,
+    sdk: Option<Version>,
     /// Path and whether the binary tolerates its absence.
     dylibs: Vec<(String, bool)>,
     rpaths: Vec<String>,
     signed: bool,
+    /// A program rather than a library.
+    pub program: bool,
 }
 
-pub(crate) fn check(
-    data: &[u8],
+/// What the rest of the package tells about a binary.
+pub(crate) struct Surroundings<'a> {
+    pub dir: &'a Path,
+    /// Programs that may load this library, with their directories.
+    pub programs: Vec<(&'a Path, &'a Facts)>,
+    pub package: &'a Package,
+    /// The version that the name of the package promises.
+    pub promised: Option<Version>,
+    /// The version from which on comparable binaries work.
+    pub usual: Option<Version>,
+}
+
+pub(crate) fn judge(
+    facts: &Facts,
     arch: &str,
     label: Option<String>,
-    dir: &Path,
+    around: &Surroundings<'_>,
     options: &Options,
     report: &mut Report,
-) -> Result<(), Error> {
-    let commands = match FileKind::parse(data)? {
-        FileKind::MachO32 => read::<macho::MachHeader32<Endianness>>(data)?,
-        _ => read::<macho::MachHeader64<Endianness>>(data)?,
-    };
+) {
     let mut add = |rule, severity, message, help| {
         report.findings.push(Finding {
             rule,
@@ -54,29 +65,29 @@ pub(crate) fn check(
         });
     };
 
-    match (commands.minimum, options.min_macos) {
-        (Some(declared), Some(wanted)) if declared > wanted => add(
-            "mac-min-version",
-            Severity::Error,
-            format!("requires macOS {declared}, but {wanted} has to work"),
-            Some("set MACOSX_DEPLOYMENT_TARGET when building"),
-        ),
-        (Some(declared), None) => add(
-            "mac-min-version",
-            Severity::Info,
-            format!("requires macOS {declared} or later"),
-            None,
-        ),
-        (Some(_), Some(_)) => {}
-        (None, _) => add(
+    if let Some(declared) = facts.minimum {
+        let (severity, but) = compare(declared, facts.sdk, around, options);
+        if severity != Severity::Info {
+            add(
+                "mac-min-version",
+                severity,
+                format!("requires macOS {declared}, {but}"),
+                Some("set MACOSX_DEPLOYMENT_TARGET when building"),
+            );
+        } else if options.min_macos.is_none() {
+            let message = format!("requires macOS {declared} or later");
+            add("mac-min-version", severity, message, None);
+        }
+    } else {
+        add(
             "mac-no-version",
             Severity::Warning,
             "does not say which macOS version it needs".into(),
             Some("pass -platform_version or -macosx_version_min to the linker"),
-        ),
+        );
     }
 
-    if arch == "arm64" && !commands.signed {
+    if arch == "arm64" && !facts.signed {
         add(
             "mac-unsigned",
             Severity::Error,
@@ -85,8 +96,8 @@ pub(crate) fn check(
         );
     }
 
-    for (path, optional) in &commands.dylibs {
-        let Some((rule, problem, help)) = judge_dylib(path, &commands.rpaths, dir) else {
+    for (path, optional) in &facts.dylibs {
+        let Some((rule, problem, help)) = judge_dylib(path, facts, around) else {
             continue;
         };
         let severity = if *optional {
@@ -101,28 +112,68 @@ pub(crate) fn check(
             Some(help),
         );
     }
-    Ok(())
+}
+
+/// Decides whether a version is higher than it should be, and why.
+fn compare(
+    declared: Version,
+    sdk: Option<Version>,
+    around: &Surroundings<'_>,
+    options: &Options,
+) -> (Severity, String) {
+    match (options.min_macos, around.promised, around.usual) {
+        (Some(wanted), ..) if declared > wanted => {
+            (Severity::Error, format!("but {wanted} has to work"))
+        }
+        (_, Some(promised), _) if declared > promised => (
+            Severity::Error,
+            format!("but the name of the package promises {promised}"),
+        ),
+        // Somebody has decided about the version.
+        (Some(_), ..) | (_, Some(_), _) => (Severity::Info, String::new()),
+        // 10.12 and 10.13 are close enough to live side by side.
+        (.., Some(usual)) if declared.major > usual.major => (
+            Severity::Warning,
+            format!("while others here work from {usual} on"),
+        ),
+        // Compilers choose the version of the SDK if nobody tells them another.
+        // Nothing older than 11 exists for Apple silicon.
+        _ if declared.major > 11 && sdk.is_some_and(|sdk| sdk.major == declared.major) => (
+            Severity::Warning,
+            "the version of the SDK, which may not be intended".into(),
+        ),
+        _ => (Severity::Info, String::new()),
+    }
 }
 
 fn judge_dylib(
     path: &str,
-    rpaths: &[String],
-    dir: &Path,
+    facts: &Facts,
+    around: &Surroundings<'_>,
 ) -> Option<(&'static str, String, &'static str)> {
     if is_system_path(path) {
         return None;
     }
     if let Some(file) = path.strip_prefix("@rpath/") {
-        let found = rpaths.iter().any(|rpath| {
+        // The rpaths of the program apply to the libraries that it loads, too.
+        let rpaths: Vec<(&Path, &str)> = [(around.dir, facts)]
+            .iter()
+            .chain(&around.programs)
+            .flat_map(|(dir, facts)| facts.rpaths.iter().map(|rpath| (*dir, rpath.as_str())))
+            .collect();
+        let found = rpaths.iter().any(|(dir, rpath)| {
             let rpath = rpath.trim_end_matches('/');
             is_system_path(&format!("{rpath}/{file}"))
-                || relative_to_binary(rpath, dir).is_some_and(|base| base.join(file).exists())
+                || resolve(rpath, dir, around)
+                    .iter()
+                    .any(|base| around.package.exists(&base.join(file)))
         });
         return (!found).then(|| {
             let problem = if rpaths.is_empty() {
                 "the binary has no rpath to look it up in".to_owned()
             } else {
-                format!("not found in any rpath ({})", rpaths.join(", "))
+                let tried: Vec<&str> = rpaths.iter().map(|(_, rpath)| *rpath).collect();
+                format!("not found in any rpath ({})", tried.join(", "))
             };
             (
                 "mac-missing-dylib",
@@ -131,8 +182,10 @@ fn judge_dylib(
             )
         });
     }
-    if let Some(file) = relative_to_binary(path, dir) {
-        return (!file.exists()).then(|| {
+    let places = resolve(path, around.dir, around);
+    if !places.is_empty() {
+        let found = places.iter().any(|file| around.package.exists(file));
+        return (!found).then(|| {
             (
                 "mac-missing-dylib",
                 "not where the binary expects it".to_owned(),
@@ -154,21 +207,59 @@ fn is_system_path(path: &str) -> bool {
         && (path.starts_with("/usr/lib/") || path.starts_with("/System/Library/"))
 }
 
-/// Resolves `@executable_path` and `@loader_path`. They differ for libraries
-/// that a program in another directory loads; the file's own directory is the
-/// best guess there.
-fn relative_to_binary(path: &str, dir: &Path) -> Option<PathBuf> {
-    let rest = path
-        .strip_prefix("@executable_path")
-        .or_else(|| path.strip_prefix("@loader_path"))?;
-    Some(dir.join(rest.trim_start_matches('/')))
+/// Resolves `@loader_path` and `@executable_path`, which a binary in `dir` uses.
+/// Without a program in the package, its directory is the best guess for both.
+fn resolve(path: &str, dir: &Path, around: &Surroundings<'_>) -> Vec<PathBuf> {
+    let below = |dir: &Path, rest: &str| dir.join(rest.trim_start_matches('/'));
+    if let Some(rest) = path.strip_prefix("@loader_path") {
+        vec![below(dir, rest)]
+    } else if let Some(rest) = path.strip_prefix("@executable_path") {
+        let programs = around.programs.iter().map(|(dir, _)| *dir);
+        [dir]
+            .into_iter()
+            .chain(programs)
+            .map(|dir| below(dir, rest))
+            .collect()
+    } else {
+        Vec::new()
+    }
 }
 
-fn read<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Commands, Error> {
+/// The version in the name of a Python wheel, as in `macosx_11_0_arm64`.
+pub(crate) fn promised(package: &str, arch: &str) -> Option<Version> {
+    let platforms = package.strip_suffix(".whl")?.rsplit('-').next()?;
+    platforms
+        .split('.')
+        .filter_map(|platform| {
+            let mut parts = platform.strip_prefix("macosx_")?.splitn(3, '_');
+            let major = parts.next()?.parse().ok()?;
+            let minor = parts.next()?.parse().ok()?;
+            let version = Version::new(major, minor, 0);
+            match parts.next()? {
+                // The part for Apple silicon cannot be for anything older.
+                "universal2" if arch == "arm64" => Some(version.max(Version::new(11, 0, 0))),
+                "universal2" => Some(version),
+                other => (other == arch).then_some(version),
+            }
+        })
+        .min()
+}
+
+pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
+    match FileKind::parse(data)? {
+        FileKind::MachO32 => read_file::<macho::MachHeader32<Endianness>>(data),
+        _ => read_file::<macho::MachHeader64<Endianness>>(data),
+    }
+}
+
+fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts, Error> {
     let header = Mach::parse(data, 0)?;
     let endian = header.endian()?;
     let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
-    let mut found = Commands::default();
+    let mut found = Facts {
+        program: header.filetype(endian) == macho::MH_EXECUTE,
+        ..Facts::default()
+    };
     let mut commands = header.load_commands(endian, data, 0)?;
     while let Some(command) = commands.next()? {
         match command.cmd() {
@@ -176,6 +267,7 @@ fn read<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Commands, 
             macho::LC_VERSION_MIN_MACOSX => {
                 let minimum: &macho::VersionMinCommand<Endianness> = command.data()?;
                 found.minimum = Some(version(minimum.version.get(endian)));
+                found.sdk = Some(version(minimum.sdk.get(endian)));
             }
             _ => {}
         }
@@ -184,6 +276,7 @@ fn read<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Commands, 
                 if build.platform.get(endian) == macho::PLATFORM_MACOS =>
             {
                 found.minimum = Some(version(build.minos.get(endian)));
+                found.sdk = Some(version(build.sdk.get(endian)));
             }
             LoadCommandVariant::Dylib(dylib) => {
                 let path = text(command.string(endian, dylib.dylib.name)?);

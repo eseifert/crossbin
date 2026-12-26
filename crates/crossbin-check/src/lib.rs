@@ -9,7 +9,9 @@
 //! could not be decided is listed in [`Report::not_checked`], so that an empty
 //! list of findings is never mistaken for "works everywhere".
 
+mod host;
 mod macos;
+mod package;
 mod version;
 mod windows;
 
@@ -23,6 +25,9 @@ use object::{Architecture, FileKind, read::macho::FatArch};
 use serde::Serialize;
 
 pub use version::Version;
+
+use macos::Surroundings;
+use package::{Found, Package};
 
 /// Which systems the binary is supposed to run on.
 #[derive(Debug, Clone)]
@@ -99,7 +104,36 @@ pub struct Report {
     pub identity: Identity,
     pub findings: Vec<Finding>,
     /// Questions this report does not answer.
-    pub not_checked: Vec<String>,
+    pub not_checked: Vec<Gap>,
+}
+
+/// A question that the file alone cannot answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Gap {
+    /// So many imported functions have no documented minimum Windows version.
+    WindowsFunctions(usize),
+    /// Nothing is known about when functions of macOS appeared.
+    MacFunctions,
+}
+
+impl fmt::Display for Gap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WindowsFunctions(count) => write!(
+                f,
+                "{count} imported functions without a documented minimum Windows version"
+            ),
+            Self::MacFunctions => f.write_str(
+                "whether every system function it uses exists on the oldest macOS version",
+            ),
+        }
+    }
+}
+
+impl Serialize for Gap {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
 }
 
 impl Report {
@@ -122,7 +156,7 @@ impl fmt::Display for Error {
         match self {
             Self::Io(e) => e.fmt(f),
             Self::Unsupported => f.write_str("not a Windows or macOS binary"),
-            Self::Malformed(e) => write!(f, "damaged binary: {e}"),
+            Self::Malformed(e) => write!(f, "damaged file: {e}"),
         }
     }
 }
@@ -132,6 +166,15 @@ impl std::error::Error for Error {}
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
         Self::Io(e)
+    }
+}
+
+impl From<zip::result::ZipError> for Error {
+    fn from(e: zip::result::ZipError) -> Self {
+        match e {
+            zip::result::ZipError::Io(e) => Self::Io(e),
+            other => Self::Malformed(other.to_string()),
+        }
     }
 }
 
@@ -156,48 +199,165 @@ pub fn identify(data: &[u8]) -> Option<Identity> {
     Some(Identity { format, arches })
 }
 
-/// Checks one binary. Neighbouring files count as shipped along with it.
-pub fn check(path: &Path, options: &Options) -> Result<Report, Error> {
-    let data = fs::read(path)?;
-    let identity = identify(&data).ok_or(Error::Unsupported)?;
-    let mut report = Report {
-        path: path.to_owned(),
-        identity,
-        findings: Vec::new(),
-        not_checked: Vec::new(),
-    };
-    let dir = match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => Path::new("."),
-    };
-    match report.identity.format {
-        Format::Pe => windows::check(&data, &file_names(dir), options, &mut report)?,
-        Format::MachO => {
-            let slices = slices(&data, FileKind::parse(&*data)?)?;
-            let universal = slices.len() > 1;
-            for (arch, slice) in slices {
-                let label = universal.then(|| arch.clone());
-                macos::check(slice, &arch, label, dir, options, &mut report)?;
-            }
-            report.not_checked.push(
-                "whether every system function it uses exists on the oldest macOS version".into(),
-            );
-        }
-        Format::Elf => return Err(Error::Unsupported),
-    }
-    report.findings.sort_by_key(|f| f.severity);
-    Ok(report)
+struct Binary {
+    path: PathBuf,
+    identity: Identity,
+    facts: Facts,
 }
 
-/// Lower-cased names of the files in `dir`. Windows ignores case.
-fn file_names(dir: &Path) -> BTreeSet<String> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return BTreeSet::new();
+enum Facts {
+    Windows(windows::Facts),
+    /// One entry per architecture.
+    MacOs(Vec<(String, macos::Facts)>),
+}
+
+impl Binary {
+    fn parse(path: &Path, data: &[u8]) -> Result<Self, Error> {
+        let identity = identify(data).ok_or(Error::Unsupported)?;
+        let facts = match identity.format {
+            Format::Pe => Facts::Windows(windows::read(data)?),
+            Format::MachO => Facts::MacOs(
+                slices(data, FileKind::parse(data)?)?
+                    .into_iter()
+                    .map(|(arch, slice)| Ok((arch, macos::read(slice)?)))
+                    .collect::<Result<_, Error>>()?,
+            ),
+            Format::Elf => return Err(Error::Unsupported),
+        };
+        Ok(Self {
+            path: path.to_owned(),
+            identity,
+            facts,
+        })
+    }
+
+    fn dir(&self) -> &Path {
+        match self.path.parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        }
+    }
+
+    fn macos(&self, arch: &str) -> Option<&macos::Facts> {
+        match &self.facts {
+            Facts::MacOs(slices) => Some(&slices.iter().find(|slice| slice.0 == arch)?.1),
+            Facts::Windows(_) => None,
+        }
+    }
+}
+
+/// Checks one binary. Neighbouring files count as shipped along with it.
+pub fn check(path: &Path, options: &Options) -> Result<Report, Error> {
+    let package = Package {
+        binaries: vec![Binary::parse(path, &fs::read(path)?)?],
+        ..Package::default()
     };
-    entries
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().to_ascii_lowercase())
+    Ok(judge(&[package], options).remove(0))
+}
+
+/// The result of [`check_all`].
+#[derive(Debug, Default)]
+pub struct Checked {
+    pub reports: Vec<Report>,
+    /// Files that could not be checked.
+    pub failures: Vec<(PathBuf, Error)>,
+}
+
+/// Checks a binary, a package (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), or
+/// everything in a directory, including the packages there. Knowing all files,
+/// it finds what programs bring along for their plugins, and binaries that need
+/// a newer macOS than the rest.
+///
+/// Files in packages have the path of the package and the one inside it.
+pub fn check_all(path: &Path, options: &Options) -> Checked {
+    let Found { packages, failures } = package::find(path);
+    Checked {
+        reports: judge(&packages, options),
+        failures,
+    }
+}
+
+fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
+    let mut reports = Vec::new();
+    for package in packages {
+        for binary in &package.binaries {
+            let mut report = Report {
+                path: binary.path.clone(),
+                identity: binary.identity.clone(),
+                findings: Vec::new(),
+                not_checked: Vec::new(),
+            };
+            match &binary.facts {
+                Facts::Windows(facts) => {
+                    let shipped = shipped(package, binary.dir(), facts.program);
+                    windows::judge(facts, &shipped, package.host, options, &mut report);
+                }
+                Facts::MacOs(slices) => {
+                    for (arch, facts) in slices {
+                        let label = (slices.len() > 1).then(|| arch.clone());
+                        let around = surroundings(packages, package, binary, arch);
+                        macos::judge(facts, arch, label, &around, options, &mut report);
+                    }
+                    report.not_checked.push(Gap::MacFunctions);
+                }
+            }
+            report.findings.sort_by_key(|f| f.severity);
+            reports.push(report);
+        }
+    }
+    reports
+}
+
+/// The DLLs that Windows finds: it looks into the directory of the running
+/// program, also for libraries which that program loads from elsewhere.
+fn shipped(package: &Package, dir: &Path, program: bool) -> BTreeSet<String> {
+    let mut dirs = BTreeSet::from([dir]);
+    if !program {
+        dirs.extend(
+            package
+                .binaries
+                .iter()
+                .filter(|other| matches!(&other.facts, Facts::Windows(facts) if facts.program))
+                .map(Binary::dir),
+        );
+    }
+    dirs.into_iter()
+        .flat_map(|dir| package.names_in(dir))
         .collect()
+}
+
+fn surroundings<'a>(
+    packages: &'a [Package],
+    package: &'a Package,
+    binary: &'a Binary,
+    arch: &str,
+) -> Surroundings<'a> {
+    let programs: Vec<(&Path, &macos::Facts)> = package
+        .binaries
+        .iter()
+        .filter_map(|other| Some((other.dir(), other.macos(arch)?)))
+        .filter(|(_, facts)| facts.program)
+        .collect();
+    let of_programs = programs.iter().filter_map(|(_, facts)| facts.minimum).max();
+    let lowest = || {
+        packages
+            .iter()
+            .flat_map(|package| &package.binaries)
+            .filter_map(|other| other.macos(arch)?.minimum)
+            .min()
+    };
+    let is_program = binary.macos(arch).is_some_and(|facts| facts.program);
+    Surroundings {
+        dir: binary.dir(),
+        promised: package
+            .name
+            .as_deref()
+            .and_then(|name| macos::promised(name, arch)),
+        usual: of_programs.or_else(lowest),
+        // Other programs do not help one that runs by itself.
+        programs: if is_program { Vec::new() } else { programs },
+        package,
+    }
 }
 
 /// Splits a macOS binary into its per-architecture parts.

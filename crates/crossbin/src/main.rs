@@ -5,15 +5,16 @@
 mod doctor;
 
 use std::{
+    cmp::Reverse,
+    collections::BTreeSet,
     ffi::OsString,
-    fs, io,
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
 };
 
 use clap::{Parser, Subcommand, ValueEnum};
-use crossbin_check::{Error, Options, Report, Severity, Version, check};
+use crossbin_check::{Finding, Gap, Options, Report, Severity, Version, check_all};
 use crossbin_run::{Outcome, Runner};
 
 /// Check and run Windows and macOS binaries on Linux.
@@ -31,7 +32,8 @@ enum Command {
     /// Nothing is executed. Exits with 1 if there are errors, and with 2 if a
     /// file could not be checked.
     Check {
-        /// Binaries, or directories to search for them.
+        /// Binaries, packages (.whl, .gem, .jar, .zip, .tar.gz), or directories
+        /// to search for both.
         #[arg(required = true)]
         paths: Vec<PathBuf>,
         /// Oldest Windows version that has to work.
@@ -85,7 +87,7 @@ fn main() -> ExitCode {
                 min_windows,
                 min_macos,
             };
-            check_all(&paths, &options, format)
+            check_paths(&paths, &options, format)
         }
         Command::Run {
             timeout,
@@ -114,42 +116,35 @@ fn main() -> ExitCode {
     }
 }
 
-fn check_all(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode {
+fn check_paths(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode {
     let mut reports = Vec::new();
     let mut failed = false;
     for path in paths {
-        let mut files = Vec::new();
-        let named = !path.is_dir();
-        if let Err(e) = collect(path, &mut files) {
-            eprintln!("crossbin: {}: {e}", path.display());
+        let checked = check_all(path, options);
+        for (file, e) in &checked.failures {
+            eprintln!("crossbin: {}: {e}", file.display());
             failed = true;
         }
-        let before = reports.len();
-        for file in files {
-            match check(&file, options) {
-                Ok(report) => reports.push(report),
-                // Directories contain all sorts of files, but a file asked for by name must be checked.
-                Err(Error::Unsupported) if !named => {}
-                Err(e) => {
-                    eprintln!("crossbin: {}: {e}", file.display());
-                    failed = true;
-                }
-            }
-        }
-        if !named && reports.len() == before {
+        if checked.reports.is_empty() && checked.failures.is_empty() {
             eprintln!("crossbin: {}: contains no binaries", path.display());
             failed = true;
         }
+        if let Output::Text = format {
+            match checked.reports.as_slice() {
+                [report] => print(report),
+                reports => print_together(path, reports),
+            }
+        }
+        reports.extend(checked.reports);
     }
-    match format {
-        Output::Text => reports.iter().for_each(print),
-        Output::Json => match serde_json::to_string_pretty(&reports) {
+    if let Output::Json = format {
+        match serde_json::to_string_pretty(&reports) {
             Ok(json) => println!("{json}"),
             Err(e) => {
                 eprintln!("crossbin: {e}");
                 failed = true;
             }
-        },
+        }
     }
     if failed {
         ExitCode::from(2)
@@ -160,23 +155,69 @@ fn check_all(paths: &[PathBuf], options: &Options, format: Output) -> ExitCode {
     }
 }
 
-fn collect(path: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
-    if !path.is_dir() {
-        files.push(path.to_owned());
-        return Ok(());
+/// Lists each problem once, however many files have it.
+fn print_together(path: &Path, reports: &[Report]) {
+    if reports.is_empty() {
+        return;
     }
-    let mut entries = fs::read_dir(path)?.collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        // Does not follow links, which could lead in circles.
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            collect(&entry.path(), files)?;
-        } else if kind.is_file() {
-            files.push(entry.path());
+    let count = |severity| {
+        let has = |r: &&Report| r.findings.iter().map(|f| f.severity).min() == Some(severity);
+        reports.iter().filter(has).count()
+    };
+    let verdict = match (count(Severity::Error), count(Severity::Warning)) {
+        (0, 0) => "no problems found".to_owned(),
+        (0, some) => format!("{some} may not run everywhere"),
+        (some, _) => format!("{some} will not run everywhere"),
+    };
+    println!("{}: {} binaries, {verdict}", path.display(), reports.len());
+
+    let mut groups: Vec<(&Finding, Vec<&Path>)> = Vec::new();
+    for report in reports {
+        for finding in &report.findings {
+            match groups.iter_mut().find(|(known, _)| *known == finding) {
+                Some((_, files)) => files.push(&report.path),
+                None => groups.push((finding, vec![&report.path])),
+            }
         }
     }
-    Ok(())
+    groups.sort_by_key(|(finding, files)| (finding.severity, Reverse(files.len())));
+    let mut helped = BTreeSet::new();
+    for (finding, files) in groups {
+        const SHOWN: usize = 3;
+        print_finding(finding);
+        let names: Vec<String> = files
+            .iter()
+            .take(SHOWN)
+            .map(|file| {
+                file.strip_prefix(path)
+                    .unwrap_or(file)
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        let more = match files.len().saturating_sub(SHOWN) {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        println!("    in {}{more}", names.join(", "));
+        if helped.insert(finding.help) {
+            print_help(finding);
+        }
+    }
+
+    let gaps = || reports.iter().flat_map(|report| &report.not_checked);
+    let functions = gaps()
+        .map(|gap| match gap {
+            Gap::WindowsFunctions(count) => *count,
+            Gap::MacFunctions => 0,
+        })
+        .sum();
+    if functions > 0 {
+        println!("  not checked: {}", Gap::WindowsFunctions(functions));
+    }
+    if gaps().any(|gap| *gap == Gap::MacFunctions) {
+        println!("  not checked: {}", Gap::MacFunctions);
+    }
 }
 
 fn print(report: &Report) {
@@ -189,19 +230,27 @@ fn print(report: &Report) {
     let arches = report.identity.arches.join(", ");
     println!("{} ({arches}): {verdict}", report.path.display());
     for finding in &report.findings {
-        let arch = finding
-            .arch
-            .as_ref()
-            .map_or_else(String::new, |arch| format!(" [{arch}]"));
-        println!(
-            "  {}{arch}: {} ({})",
-            finding.severity, finding.message, finding.rule
-        );
-        if let Some(help) = finding.help {
-            println!("    help: {help}");
-        }
+        print_finding(finding);
+        print_help(finding);
     }
     for question in &report.not_checked {
         println!("  not checked: {question}");
+    }
+}
+
+fn print_finding(finding: &Finding) {
+    let arch = finding
+        .arch
+        .as_ref()
+        .map_or_else(String::new, |arch| format!(" [{arch}]"));
+    println!(
+        "  {}{arch}: {} ({})",
+        finding.severity, finding.message, finding.rule
+    );
+}
+
+fn print_help(finding: &Finding) {
+    if let Some(help) = finding.help {
+        println!("    help: {help}");
     }
 }

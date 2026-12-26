@@ -3,16 +3,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::OnceLock,
 };
 
 use object::{
-    FileKind, LittleEndian as LE,
+    FileKind, LittleEndian as LE, pe,
     read::pe::{ImageNtHeaders, ImageOptionalHeader, Import, PeFile, PeFile32, PeFile64},
 };
 
-use crate::{Error, Finding, Options, Report, Severity, Version, arch_name};
+use crate::{Error, Finding, Gap, Options, Report, Severity, Version, arch_name, host::Host};
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
     use object::Object;
@@ -23,16 +23,13 @@ pub(crate) fn arch(data: &[u8]) -> Option<String> {
     Some(arch_name(arch))
 }
 
-pub(crate) fn check(
-    data: &[u8],
-    neighbours: &BTreeSet<String>,
-    options: &Options,
-    report: &mut Report,
-) -> Result<(), Error> {
-    match FileKind::parse(data)? {
-        FileKind::Pe32 => check_file(&PeFile32::parse(data)?, neighbours, options, report),
-        _ => check_file(&PeFile64::parse(data)?, neighbours, options, report),
-    }
+/// What the file says about its needs.
+pub(crate) struct Facts {
+    /// The oldest Windows version according to the header.
+    declared: Version,
+    imports: Vec<Imported>,
+    /// A program rather than a library.
+    pub program: bool,
 }
 
 struct Imported {
@@ -43,18 +40,37 @@ struct Imported {
     delayed: bool,
 }
 
-fn check_file<Pe: ImageNtHeaders>(
-    file: &PeFile<'_, Pe>,
-    neighbours: &BTreeSet<String>,
+pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
+    match FileKind::parse(data)? {
+        FileKind::Pe32 => read_file(&PeFile32::parse(data)?),
+        _ => read_file(&PeFile64::parse(data)?),
+    }
+}
+
+fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> {
+    let header = file.nt_headers().optional_header();
+    let characteristics = file.nt_headers().file_header().characteristics.get(LE);
+    Ok(Facts {
+        declared: Version::new(
+            header.major_subsystem_version().into(),
+            header.minor_subsystem_version().into(),
+            0,
+        ),
+        imports: imports(file)?,
+        program: characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0,
+    })
+}
+
+/// `shipped` has the names of the DLLs that Windows would find in the package.
+/// `host` is the program that loads the libraries of the package.
+pub(crate) fn judge(
+    facts: &Facts,
+    shipped: &BTreeSet<String>,
+    host: Option<Host>,
     options: &Options,
     report: &mut Report,
-) -> Result<(), Error> {
-    let header = file.nt_headers().optional_header();
-    let declared = Version::new(
-        header.major_subsystem_version().into(),
-        header.minor_subsystem_version().into(),
-        0,
-    );
+) {
+    let declared = facts.declared;
     if declared > options.min_windows {
         report.findings.push(Finding {
             rule: "win-subsystem-version",
@@ -68,46 +84,70 @@ fn check_file<Pe: ImageNtHeaders>(
         });
     }
 
+    let host = facts
+        .imports
+        .iter()
+        .find_map(|import| Host::of_dll(&import.dll))
+        .or(host)
+        // A program in such a package runs on its own.
+        .filter(|_| !facts.program);
     let mut undocumented = 0;
-    for import in imports(file)? {
-        check_dll(&import, neighbours, report);
-        if neighbours.contains(&import.dll) {
+    for import in &facts.imports {
+        if shipped.contains(&import.dll) {
             continue;
         }
+        check_dll(import, host, report);
+        let mut too_new: BTreeMap<Version, Vec<&str>> = BTreeMap::new();
         for function in &import.functions {
             match minimum_version(&import.dll, function) {
                 Some(version) if version > options.min_windows => {
-                    report.findings.push(Finding {
-                        rule: "win-api-too-new",
-                        severity: if import.delayed {
-                            Severity::Warning
-                        } else {
-                            Severity::Error
-                        },
-                        arch: None,
-                        message: format!(
-                            "{function} ({}) is documented for Windows {version} and later, but {} has to work",
-                            import.dll, options.min_windows
-                        ),
-                        help: Some("look it up at runtime with GetProcAddress, or raise --min-windows"),
-                    });
+                    too_new.entry(version).or_default().push(function);
                 }
                 Some(_) => {}
                 None => undocumented += 1,
             }
         }
+        for (version, functions) in too_new {
+            report.findings.push(Finding {
+                rule: "win-api-too-new",
+                severity: if import.delayed {
+                    Severity::Warning
+                } else {
+                    Severity::Error
+                },
+                arch: None,
+                message: format!(
+                    "{} ({}) {} documented for Windows {version} and later, but {} has to work",
+                    functions.join(", "),
+                    import.dll,
+                    if functions.len() == 1 { "is" } else { "are" },
+                    options.min_windows
+                ),
+                help: Some("look it up at runtime with GetProcAddress, or raise --min-windows"),
+            });
+        }
     }
     if undocumented > 0 {
-        report.not_checked.push(format!(
-            "{undocumented} imported functions without a documented minimum Windows version"
-        ));
+        report.not_checked.push(Gap::WindowsFunctions(undocumented));
     }
-    Ok(())
 }
 
-fn check_dll(import: &Imported, neighbours: &BTreeSet<String>, report: &mut Report) {
+fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
     let dll = import.dll.as_str();
-    if neighbours.contains(dll) || is_part_of_windows(dll) {
+    if is_part_of_windows(dll) {
+        return;
+    }
+    if let Some(host) = host.filter(|host| host.provides(dll)) {
+        // Nothing to report about the host's own DLL.
+        if Host::of_dll(dll) != Some(host) {
+            report.findings.push(Finding {
+                rule: "win-host-runtime",
+                severity: Severity::Info,
+                arch: None,
+                message: format!("needs {dll}, which {host} for Windows brings along"),
+                help: None,
+            });
+        }
         return;
     }
     let (rule, severity, problem, help) = if is_debug_runtime(dll) {
@@ -204,7 +244,7 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
 
 /// Strips `prefix`, then accepts only version digits and a known suffix, so
 /// that `vcruntime140_1.dll` matches but `msvcp-tools.dll` does not.
-fn versioned(dll: &str, prefix: &str, suffixes: &[&str]) -> bool {
+pub(crate) fn versioned(dll: &str, prefix: &str, suffixes: &[&str]) -> bool {
     dll.strip_suffix(".dll")
         .and_then(|stem| stem.strip_prefix(prefix))
         .map(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()))
@@ -221,6 +261,7 @@ fn is_vc_runtime(dll: &str) -> bool {
         || versioned(dll, "msvcr", &[""])
         || versioned(dll, "concrt", &[""])
         || versioned(dll, "vcomp", &[""])
+        || versioned(dll, "atl", &[""])
         || versioned(dll, "mfc", &["", "u"])
 }
 
@@ -269,6 +310,7 @@ const OTHER_SYSTEM_DLLS: &[&str] = &[
     "rpcrt4.dll",
     "sechost.dll",
     "shcore.dll",
+    "shfolder.dll",
     "ucrtbase.dll",
     "winspool.drv",
     "wsock32.dll",

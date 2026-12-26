@@ -25,7 +25,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | Argument or option | Meaning | Default |
 |---|---|---|
 | `<PATHS>...` | One or more files, packages or directories | |
-| `--min-windows <VERSION>` | The oldest [Windows version](#windows-versions) that has to work, such as `8.1`, `10` or `10.0.17763` | `10.0.10240`, the first Windows 10 |
+| `--min-windows <VERSION>` | The oldest [Windows version](#windows-versions) that has to work, such as `8.1`, `10` or `10.0.17763` | `10.0.17763`, Windows 10 1809. It is the oldest version that Microsoft still supports as usual ([until January 2029](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-ltsc-2019)) |
 | `--min-macos <VERSION>` | The oldest macOS that has to work, such as `11.0`. For arm64, anything older counts as `11.0`, the first version for Apple silicon | what each file asks for |
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
 | `--strict` | Exit with 1 for warnings, too | |

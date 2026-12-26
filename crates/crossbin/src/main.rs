@@ -30,7 +30,7 @@ Documentation: https://github.com/eseifert/crossbin#documentation";
 const CHECK_EXAMPLES: &str = "\
 Examples:
   crossbin check mytool.exe
-  crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
+  crossbin check --min-windows 10.0.19045 --min-macos 11.0 dist
   crossbin check --format json mytool-1.0-py3-none-win_amd64.whl
 
 To learn more about a finding, use `crossbin explain RULE`.";

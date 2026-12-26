@@ -27,10 +27,10 @@ Crossbin looks at all Windows and macOS binaries in there, also inside packages,
 Say which systems you want to support:
 
 ```sh
-crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
+crossbin check --min-windows 10.0.19045 --min-macos 11.0 dist
 ```
 
-Without these options, Crossbin assumes the first version of Windows 10. For macOS it warns if a library needs a newer version than the other files, which usually means that a setting was forgotten. The [reference](reference.md#windows-versions) lists the numbers of Windows versions.
+Without these options, Crossbin assumes Windows 10 1809. For macOS it warns if a library needs a newer version than the other files, which usually means that a setting was forgotten. The [reference](reference.md#windows-versions) lists the numbers of Windows versions.
 
 Each problem comes with a hint. `crossbin explain RULE` tells more about it, with the settings for common compilers. The same text is [here](../crates/crossbin-check/RULES.md).
 

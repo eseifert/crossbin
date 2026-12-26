@@ -41,8 +41,8 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            // The first Windows 10 release.
-            min_windows: Version::new(10, 0, 10240),
+            // Windows 10 1809, the oldest with regular support, until 2029.
+            min_windows: Version::new(10, 0, 17763),
             min_macos: None,
         }
     }

@@ -68,12 +68,12 @@ Or ship the DLLs next to the program, or let your installer install the redistri
 
 The file asks for a certain version of macOS. This is
 
-- an *error* if it is newer than `--min-macos`, or than the version in the name of a Python wheel (`macosx_11_0_arm64`)
+- an *error* if it is newer than `--min-macos`, than the version in the name of a Python wheel (`macosx_11_0_arm64`), or than `LSMinimumSystemVersion` in the `Info.plist` of the app. macOS uses the latter to tell people that their system is too old. If it is too low, the app starts and then fails
 - a *warning* if a library needs a newer version than the programs of its package. If there are none, it is compared with all files for the same architecture in the path that you gave. Only the first number counts, so 13.0 and 13.3 are the same
 - a *warning* if it is the version of the SDK, and newer than macOS 11. Compilers choose that if nobody tells them another
 - an *info* otherwise
 
-With `--min-macos`, or a version in the name of a wheel, only that version counts, and there are no warnings. This is the most reliable way. Programs are not compared with each other.
+With `--min-macos`, or a version in the name of a wheel or in `Info.plist`, only that version counts, and there are no warnings. This is the most reliable way. Programs are not compared with each other.
 
 Set the oldest version that you support when you build:
 

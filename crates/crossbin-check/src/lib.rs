@@ -26,7 +26,7 @@ pub use rules::{explain, rules};
 pub use toolchain::Toolchain;
 pub use version::Version;
 
-use macos::Surroundings;
+use macos::{Promise, Surroundings};
 use package::{Found, Package};
 
 /// Which systems the binary is supposed to run on.
@@ -433,7 +433,13 @@ fn surroundings<'a>(
         promised: package
             .name
             .as_deref()
-            .and_then(|name| macos::promised(name, arch)),
+            .and_then(|name| macos::promised(name, arch))
+            .map(|version| (version, Promise::Name))
+            .or_else(|| {
+                let mut dirs = binary.path.ancestors();
+                let version = *dirs.find_map(|dir| package.apps.get(dir))?;
+                Some((macos::possible(version, arch), Promise::App))
+            }),
         usual: of_programs.or_else(lowest),
         // Other programs do not help one that runs by itself.
         programs: if is_program { Vec::new() } else { programs },

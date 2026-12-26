@@ -43,10 +43,18 @@ pub(crate) struct Surroundings<'a> {
     /// Programs that may load this library, with their directories.
     pub programs: Vec<(&'a Path, &'a Facts)>,
     pub package: &'a Package,
-    /// The version that the name of the package promises.
-    pub promised: Option<Version>,
+    /// The version that the package promises, and where it does so.
+    pub promised: Option<(Version, Promise)>,
     /// The version from which on comparable binaries work.
     pub usual: Option<Version>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Promise {
+    /// The name of the package.
+    Name,
+    /// `Info.plist` in the app.
+    App,
 }
 
 pub(crate) fn judge(
@@ -81,7 +89,13 @@ pub(crate) fn judge(
                     how: "set this environment variable when building",
                     line: format!("MACOSX_DEPLOYMENT_TARGET=\"{wanted}\""),
                 };
-                ("choose the oldest version when building", Some(fix))
+                let help = match around.promised {
+                    Some((_, Promise::App)) => {
+                        "choose the oldest version when building, or raise LSMinimumSystemVersion"
+                    }
+                    _ => "choose the oldest version when building",
+                };
+                (help, Some(fix))
             };
             add("mac-min-version", severity, message, Some(help), fix);
         } else if options.min_macos.is_none() {
@@ -133,7 +147,7 @@ pub(crate) fn judge(
 
 /// Nothing older than macOS 11 exists for Apple silicon, so whoever asks for
 /// 10.15 can only mean the part for Intel.
-fn possible(version: Version, arch: &str) -> Version {
+pub(crate) fn possible(version: Version, arch: &str) -> Version {
     if arch == "arm64" {
         version.max(Version::new(11, 0, 0))
     } else {
@@ -155,10 +169,13 @@ fn compare(
         (Some(wanted), ..) if declared > wanted => {
             Some((Severity::Error, wanted, format!("but {wanted} has to work")))
         }
-        (_, Some(promised), _) if declared > promised => Some((
+        (_, Some((promised, by)), _) if declared > promised => Some((
             Severity::Error,
             promised,
-            format!("but the name of the package promises {promised}"),
+            match by {
+                Promise::Name => format!("but the name of the package promises {promised}"),
+                Promise::App => format!("but Info.plist of the app promises {promised}"),
+            },
         )),
         // Somebody has decided about the version.
         (Some(_), ..) | (_, Some(_), _) => None,

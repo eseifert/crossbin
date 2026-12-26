@@ -5,7 +5,7 @@
 //! Finds the binaries in directories and packages, and what comes with them.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Read},
     path::{Component, Path, PathBuf},
@@ -13,7 +13,7 @@ use std::{
 
 use flate2::read::MultiGzDecoder;
 
-use crate::{Binary, Error, host::Host};
+use crate::{Binary, Error, Version, host::Host};
 
 /// Binaries that are installed together.
 #[derive(Default)]
@@ -24,9 +24,26 @@ pub(crate) struct Package {
     /// The file name, if it is an archive.
     pub name: Option<String>,
     pub binaries: Vec<Binary>,
+    /// The oldest macOS that each app asks for, by its directory.
+    pub apps: BTreeMap<PathBuf, Version>,
 }
 
 impl Package {
+    /// Notes what `Info.plist` says, if `path` is that of an app.
+    fn read_app(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
+        let Some(app) = path.ancestors().nth(2).filter(|app| {
+            path.ends_with("Contents/Info.plist") && app.extension().is_some_and(|e| e == "app")
+        }) else {
+            return Ok(());
+        };
+        let mut plist = Vec::new();
+        data.take(1 << 20).read_to_end(&mut plist)?;
+        if let Some(version) = oldest_macos(&plist) {
+            self.apps.insert(app.to_owned(), version);
+        }
+        Ok(())
+    }
+
     pub fn exists(&self, path: &Path) -> bool {
         match &self.files {
             Some(files) => files.contains(&normalize(path)),
@@ -48,6 +65,15 @@ impl Package {
                 .unwrap_or_default(),
         }
     }
+}
+
+/// Reads `LSMinimumSystemVersion`. Apps have it as XML; the binary format is
+/// common only on phones.
+fn oldest_macos(plist: &[u8]) -> Option<Version> {
+    let text = std::str::from_utf8(plist).ok()?;
+    let (_, rest) = text.split_once("<key>LSMinimumSystemVersion</key>")?;
+    let value = rest.trim_start().strip_prefix("<string>")?;
+    value.split_once("</string>")?.0.trim().parse().ok()
 }
 
 /// Resolves `..` by name only, as there are no links to follow in a listing.
@@ -107,10 +133,14 @@ impl Found {
                 Ok(kind) if kind.is_dir() => self.walk(&path, loose),
                 Ok(kind) if kind.is_file() => match Archive::of(&path) {
                     Some(archive) => self.open(&path, archive),
-                    None => match read_file(&path) {
-                        Ok(binary) => loose.binaries.extend(binary),
-                        Err(e) => self.failures.push((path, e)),
-                    },
+                    None => {
+                        let app =
+                            File::open(&path).and_then(|mut file| loose.read_app(&path, &mut file));
+                        match app.map_err(Error::from).and_then(|()| read_file(&path)) {
+                            Ok(binary) => loose.binaries.extend(binary),
+                            Err(e) => self.failures.push((path, e)),
+                        }
+                    }
                 },
                 Ok(_) => {}
                 Err(e) => self.failures.push((path, e.into())),
@@ -130,7 +160,8 @@ impl Found {
                 .components()
                 .filter(|c| matches!(c, Component::Normal(_)));
             let path = path.join(inside.collect::<PathBuf>());
-            match read(&path, data, LARGEST_IN_ARCHIVE) {
+            let app = package.read_app(&path, data).map_err(Error::from);
+            match app.and_then(|()| read(&path, data, LARGEST_IN_ARCHIVE)) {
                 Ok(binary) => package.binaries.extend(binary),
                 Err(e) => self.failures.push((path.clone(), e)),
             }

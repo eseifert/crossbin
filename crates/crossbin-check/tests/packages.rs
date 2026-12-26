@@ -349,6 +349,43 @@ fn notices_binaries_for_a_newer_macos_than_the_rest() {
 }
 
 #[test]
+fn compares_an_app_with_what_it_promises() {
+    let plist = |version: &str| {
+        let text = "<dict>\n<key>LSMinimumSystemVersion</key>\n\t<string>VERSION</string></dict>";
+        text.replace("VERSION", version).into_bytes()
+    };
+    let library = |cpu, version| {
+        let commands = [macho::min_version(version), macho::signature()];
+        macho::library(cpu, &commands)
+    };
+    let wrong = |cpu, promised, needed| {
+        let files = [
+            ("My.app/Contents/Info.plist", plist(promised)),
+            ("My.app/Contents/Frameworks/a.dylib", library(cpu, needed)),
+            // Not part of the app.
+            ("b.dylib", library(cpu, needed)),
+        ];
+        let mut found = found(&files);
+        found.retain(|(_, _, severity)| *severity == Severity::Error);
+        let zip = directory(&[("app.zip", zip(&files))]);
+        let checked = check_all(&zip.path().join("app.zip"), &Options::default());
+        let in_zip = checked.reports.iter().filter(|report| report.has_errors());
+        assert_eq!(in_zip.count(), found.len());
+        found
+    };
+    let error = expect(
+        "My.app/Contents/Frameworks/a.dylib",
+        "mac-min-version",
+        Severity::Error,
+    );
+    assert_eq!(wrong(macho::X86_64, "12.5", 13), [error]);
+    assert_eq!(wrong(macho::X86_64, "13", 13), []);
+    assert_eq!(wrong(macho::X86_64, "$(MACOSX_DEPLOYMENT_TARGET)", 13), []);
+    // There is nothing older for Apple silicon.
+    assert_eq!(wrong(macho::ARM64, "10.15", 11), []);
+}
+
+#[test]
 fn reports_what_it_cannot_read_and_goes_on() {
     let mut cut = zip(&[("x.dll", pe::library(&["VCRUNTIME140.dll"]))]);
     cut.truncate(cut.len() / 2);

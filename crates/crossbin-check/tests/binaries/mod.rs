@@ -94,6 +94,7 @@ pub mod macho {
         command(0x32, words.as_flattened())
     }
 
+    /// A command that refers to an empty signature.
     pub fn signature() -> Vec<u8> {
         command(0x1d, &[0; 8])
     }

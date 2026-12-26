@@ -174,6 +174,21 @@ fn finds_libraries_that_other_macs_lack() {
 }
 
 #[test]
+fn finds_duplicate_rpaths() {
+    let found = |sdk, rpaths: &[&str]| {
+        let mut commands = vec![macho::versions(11, sdk), macho::signature()];
+        commands.extend(rpaths.iter().map(|path| macho::path(macho::RPATH, path)));
+        let binary = macho::build(macho::ARM64, &commands);
+        let report = check_with(&binary, &[], &options("10", Some("11")));
+        rules(&report)
+    };
+    let refused = [("mac-duplicate-rpath", Severity::Error)];
+    assert_eq!(found(15, &["@loader_path", "/a", "@loader_path"]), refused);
+    assert_eq!(found(14, &["@loader_path", "/a", "@loader_path"]), []);
+    assert_eq!(found(15, &["@loader_path", "@loader_path/"]), []);
+}
+
+#[test]
 fn checks_every_part_of_a_universal_binary() {
     let part = |cpu| (cpu, macho::build(cpu, &[macho::min_version(11)]));
     let binary = macho::universal(&[part(macho::X86_64), part(macho::ARM64)]);

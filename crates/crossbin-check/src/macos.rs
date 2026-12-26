@@ -66,6 +66,8 @@ pub(crate) fn judge(
     report: &mut Report,
 ) {
     let toolchain = report.toolchain;
+    let twice = (facts.rpaths.iter().enumerate())
+        .find(|(index, rpath)| facts.rpaths[..*index].contains(rpath));
     let mut add = |rule, severity, message, help, fix| {
         report.findings.push(Finding {
             rule,
@@ -122,6 +124,24 @@ pub(crate) fn judge(
                 toolchain: None,
                 how: "run this as the last step, or `codesign -s - FILE` on macOS",
                 line: "rcodesign sign FILE".into(),
+            }),
+        );
+    }
+
+    // macOS 15 and later. The first builds only refuse it from this SDK on, and
+    // later ones only from newer SDKs on.
+    if let Some((_, rpath)) = twice
+        && facts.sdk.is_some_and(|sdk| sdk.major >= 15)
+    {
+        add(
+            "mac-duplicate-rpath",
+            Severity::Error,
+            format!("has the rpath {rpath} more than once, which macOS 15 and later may refuse"),
+            Some("pass each rpath to the linker only once"),
+            Some(Fix {
+                toolchain: None,
+                how: "or run this for the file, which removes one of them, and sign it again",
+                line: format!("install_name_tool -delete_rpath {rpath} FILE"),
             }),
         );
     }

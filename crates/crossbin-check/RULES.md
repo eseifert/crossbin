@@ -102,6 +102,16 @@ install_name_tool -change /opt/homebrew/lib/libfoo.dylib @loader_path/libfoo.dyl
 
 *error.* The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`. `@executable_path` stands for the directory of the running program, so helper programs in subdirectories need another path than the main program. If the library is somewhere else in the package, Crossbin prints a command that changes the path, see [`mac-foreign-dylib`](#mac-foreign-dylib).
 
+## `mac-duplicate-rpath`
+
+*error.* The file has the same rpath more than once, and was built with the SDK of macOS 15 or later. macOS 15 and later refuse to load such files with the message "duplicate LC_RPATH". Which SDKs are affected depends on the version of macOS: 15.0 refuses everything from SDK 15.0 on, 15.4 from SDK 15.4 on, and macOS 26 from SDK 26 on. With older SDKs, duplicates do no harm.
+
+Often one rpath comes from the build system and the other from a variable such as `LDFLAGS`. Pass each only once, or remove one from the finished file and sign it again, see [`mac-unsigned`](#mac-unsigned):
+
+```sh
+install_name_tool -delete_rpath @loader_path/../lib FILE
+```
+
 ## `mac-unsigned`
 
 *error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.

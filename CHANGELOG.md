@@ -12,7 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` reports files in a macOS app that need a newer macOS than its `Info.plist` promises.
 - New rule `mac-duplicate-rpath`: macOS 15 and later refuse files that contain the same rpath twice.
 - New rule `mac-broken-signature`: a macOS file was changed after it was signed.
-- New rules `win-missing-function` and `win-wrong-architecture`: a DLL in the package does not fit the files that need it.
+- New rules `win-missing-function`, `win-wrong-architecture` and `mac-missing-symbol`: a library in the package does not fit the files that need it.
 - New rule `win-old-vc-runtime`: the `msvcp140.dll` in a package is older than the compiler, which makes some programs crash.
 - If a macOS library is in the package, but not where a file looks for it, `crossbin check` prints the command that corrects the path.
 - `crossbin check` ignores the parts of universal macOS libraries that no program of the package uses, and knows more DLLs of Windows, such as `lz32.dll`.

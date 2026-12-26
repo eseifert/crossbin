@@ -2,16 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 use object::{
     Endianness, FileKind, macho,
-    read::macho::{CodeSignature, LoadCommandVariant, MachHeader},
+    read::macho::{CodeSignature, ExportsTrieIterator, LoadCommandVariant, MachHeader, Nlist},
 };
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Error, Finding, Fix, Options, Report, Severity, Toolchain, Version, arch_name, package::Package,
+    Binary, Error, Finding, Fix, Options, Report, Severity, Toolchain, Version, arch_name,
+    package::Package, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
@@ -30,12 +35,24 @@ pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
 pub(crate) struct Facts {
     pub minimum: Option<Version>,
     sdk: Option<Version>,
-    /// Path and whether the binary tolerates its absence.
-    dylibs: Vec<(String, bool)>,
+    dylibs: Vec<Dylib>,
+    /// The names of what others can use, if they are readable.
+    exports: Option<HashSet<String>>,
     rpaths: Vec<String>,
     signature: Signature,
     /// A program rather than a library.
     pub program: bool,
+}
+
+/// A library that a binary names.
+struct Dylib {
+    path: String,
+    /// The binary tolerates its absence.
+    optional: bool,
+    /// Whoever uses the binary also gets what is in the library.
+    passed_on: bool,
+    /// What the binary needs from it.
+    symbols: Vec<String>,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -48,12 +65,52 @@ enum Signature {
     Outdated,
 }
 
+/// The libraries of a package by the name of the file.
+pub(crate) struct Dylibs<'a>(HashMap<&'a OsStr, Vec<&'a Binary>>);
+
+impl<'a> Dylibs<'a> {
+    pub fn of(package: &'a Package) -> Self {
+        let mut files: HashMap<_, Vec<_>> = HashMap::new();
+        for binary in &package.binaries {
+            if let Some(name) = binary.path.file_name() {
+                files.entry(name).or_default().push(binary);
+            }
+        }
+        Self(files)
+    }
+
+    fn find(&self, path: &str, arch: &str) -> impl Iterator<Item = &'a Binary> {
+        let files = Path::new(path)
+            .file_name()
+            .and_then(|name| self.0.get(name));
+        (files.into_iter().flatten().copied())
+            .filter(move |file| file.macos(arch).is_some_and(|facts| !facts.program))
+    }
+
+    /// Whether some library with this name has the symbol, or at least nothing
+    /// speaks against it.
+    fn may_have(&self, path: &str, symbol: &str, arch: &str, depth: usize) -> bool {
+        let mut libraries = (self.find(path, arch))
+            .filter_map(|file| file.macos(arch))
+            .peekable();
+        depth > 8
+            || libraries.peek().is_none()
+            || libraries.any(|facts| {
+                let own = facts.exports.as_ref();
+                own.is_none_or(|names| names.contains(symbol))
+                    || (facts.dylibs.iter().filter(|dylib| dylib.passed_on))
+                        .any(|dylib| self.may_have(&dylib.path, symbol, arch, depth + 1))
+            })
+    }
+}
+
 /// What the rest of the package tells about a binary.
 pub(crate) struct Surroundings<'a> {
     pub dir: &'a Path,
     /// Programs that may load this library, with their directories.
     pub programs: Vec<(&'a Path, &'a Facts)>,
     pub package: &'a Package,
+    pub libraries: &'a Dylibs<'a>,
     /// The version that the package promises, and where it does so.
     pub promised: Option<(Version, Promise)>,
     /// The version from which on comparable binaries work.
@@ -174,8 +231,30 @@ pub(crate) fn judge(
         );
     }
 
-    for (path, optional) in &facts.dylibs {
+    for dylib in &facts.dylibs {
+        let path = &dylib.path;
+        let severity = if dylib.optional {
+            Severity::Warning
+        } else {
+            Severity::Error
+        };
         let Some((rule, problem, mut help)) = judge_dylib(path, facts, around) else {
+            let missing: Vec<&str> = (dylib.symbols.iter())
+                .filter(|symbol| !around.libraries.may_have(path, symbol, arch, 0))
+                .map(String::as_str)
+                .collect();
+            if !missing.is_empty() {
+                add(
+                    "mac-missing-symbol",
+                    severity,
+                    format!(
+                        "needs {} from {path}, which the one in the package does not have",
+                        shorten(&missing)
+                    ),
+                    Some("ship the version of the library that the binary was linked with"),
+                    None,
+                );
+            }
             continue;
         };
         let fix = elsewhere(path, arch, around).map(|place| {
@@ -186,11 +265,6 @@ pub(crate) fn judge(
                 line: format!("install_name_tool -change {path} {place} FILE"),
             }
         });
-        let severity = if *optional {
-            Severity::Warning
-        } else {
-            Severity::Error
-        };
         add(
             rule,
             severity,
@@ -315,11 +389,7 @@ fn judge_dylib(
 
 /// Where the package has a library that is not where the binary looks for it.
 fn elsewhere(path: &str, arch: &str, around: &Surroundings<'_>) -> Option<String> {
-    let name = Path::new(path).file_name()?;
-    let library = around.package.binaries.iter().find(|other| {
-        other.path.file_name() == Some(name)
-            && other.macos(arch).is_some_and(|facts| !facts.program)
-    })?;
+    let library = around.libraries.find(path, arch).next()?;
     // From the directory of the binary up to the first one that both share.
     let up = (around.dir.ancestors())
         .position(|dir| !dir.as_os_str().is_empty() && library.path.starts_with(dir))?;
@@ -394,6 +464,7 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
         program: kind == macho::MH_EXECUTE,
         ..Facts::default()
     };
+    let mut symbols = Vec::new();
     let mut commands = header.load_commands(endian, data, 0)?;
     while let Some(command) = commands.next()? {
         match command.cmd() {
@@ -419,10 +490,23 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
                 found.sdk = Some(version(build.sdk.get(endian)));
             }
             LoadCommandVariant::Dylib(dylib) => {
-                let path = text(command.string(endian, dylib.dylib.name)?);
-                found
-                    .dylibs
-                    .push((path, command.cmd() == macho::LC_LOAD_WEAK_DYLIB));
+                found.dylibs.push(Dylib {
+                    path: text(command.string(endian, dylib.dylib.name)?),
+                    optional: command.cmd() == macho::LC_LOAD_WEAK_DYLIB,
+                    passed_on: command.cmd() == macho::LC_REEXPORT_DYLIB,
+                    symbols: Vec::new(),
+                });
+            }
+            LoadCommandVariant::Symtab(table) => {
+                symbols = needed_symbols::<Mach>(table, endian, data).unwrap_or_default();
+            }
+            LoadCommandVariant::DyldInfo(info) => {
+                found.exports = info.exports_trie(endian, data).ok().and_then(names);
+            }
+            LoadCommandVariant::LinkeditData(part)
+                if command.cmd() == macho::LC_DYLD_EXPORTS_TRIE =>
+            {
+                found.exports = part.exports_trie(endian, data).ok().and_then(names);
             }
             LoadCommandVariant::Rpath(rpath) => {
                 found.rpaths.push(text(command.string(endian, rpath.path)?));
@@ -430,7 +514,46 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
             _ => {}
         }
     }
+    // The number of the library has no space for more.
+    if found.dylibs.len() <= macho::MAX_LIBRARY_ORDINAL.into() {
+        for (library, symbol) in symbols {
+            if let Some(dylib) = found.dylibs.get_mut(library)
+                && !is_system_path(&dylib.path)
+            {
+                dylib.symbols.push(symbol);
+            }
+        }
+    }
     Ok(found)
+}
+
+/// What a binary has to get from its libraries, with the index of the library.
+fn needed_symbols<Mach: MachHeader<Endian = Endianness>>(
+    table: &macho::SymtabCommand<Endianness>,
+    endian: Endianness,
+    data: &[u8],
+) -> Result<Vec<(usize, String)>, Error> {
+    let table = table.symbols::<Mach, _>(endian, data)?;
+    let mut needed = Vec::new();
+    for symbol in table.iter() {
+        let library = symbol.library_ordinal(endian);
+        if symbol.is_undefined()
+            && !library.is_reserved()
+            && symbol.n_desc(endian).0 & macho::N_WEAK_REF.0 == 0
+        {
+            let name = String::from_utf8_lossy(symbol.name(endian, table.strings())?);
+            needed.push((usize::from(library.0) - 1, name.into_owned()));
+        }
+    }
+    Ok(needed)
+}
+
+fn names(mut exports: ExportsTrieIterator<'_>) -> Option<HashSet<String>> {
+    let mut names = HashSet::new();
+    while let Some(export) = exports.next().ok()? {
+        names.insert(String::from_utf8_lossy(export.name()).into_owned());
+    }
+    Some(names)
 }
 
 /// Compares the file with the hashes of its pages in the signature.

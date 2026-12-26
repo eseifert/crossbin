@@ -110,6 +110,7 @@ pub mod macho {
     pub const ARM64: u32 = 0x0100_000c;
     pub const LOAD_DYLIB: u32 = 0xc;
     pub const LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
+    pub const REEXPORT_DYLIB: u32 = 0x8000_001f;
     pub const RPATH: u32 = 0x8000_001c;
 
     fn command(id: u32, body: &[u8]) -> Vec<u8> {
@@ -164,6 +165,44 @@ pub mod macho {
     /// Like a program, but marked as a library.
     pub fn library(cpu: u32, commands: &[Vec<u8>]) -> Vec<u8> {
         of_kind(6, cpu, commands)
+    }
+
+    /// A library or program with symbols. `needs` has the number of the library,
+    /// counted from 1, and the name.
+    pub fn with_symbols(mut file: Vec<u8>, needs: &[(u8, &str)], exports: &[&str]) -> Vec<u8> {
+        let symbols = file.len() + 24 + 16;
+        let strings = symbols + 16 * needs.len();
+        let mut entries = Vec::new();
+        let mut names = vec![0];
+        for (library, name) in needs {
+            entries.extend((names.len() as u32).to_le_bytes());
+            entries.extend([1, 0, 0, *library]);
+            entries.extend([0; 8]);
+            names.extend(name.bytes().chain([0]));
+        }
+        // A tree with all names below the root. Each leaf takes four bytes.
+        let mut offset = 2 + exports.iter().map(|name| name.len() + 3).sum::<usize>();
+        let mut tree = vec![0, exports.len() as u8];
+        for name in exports {
+            tree.extend(name.bytes().chain([0]));
+            tree.extend([0x80 | (offset & 0x7f) as u8, (offset >> 7) as u8]);
+            offset += 4;
+        }
+        tree.extend(exports.iter().flat_map(|_| [2, 0, 1, 0]));
+
+        let table = [symbols, needs.len(), strings, names.len()];
+        let table = command(2, table.map(|n| (n as u32).to_le_bytes()).as_flattened());
+        let trie = [strings + names.len(), tree.len()];
+        let trie = command(
+            0x8000_0033,
+            trie.map(|n| (n as u32).to_le_bytes()).as_flattened(),
+        );
+        let commands = u32::from_le_bytes(file[16..20].try_into().unwrap()) + 2;
+        let size = u32::from_le_bytes(file[20..24].try_into().unwrap()) + 40;
+        file[16..20].copy_from_slice(&commands.to_le_bytes());
+        file[20..24].copy_from_slice(&size.to_le_bytes());
+        file.extend([table, trie, entries, names, tree].concat());
+        file
     }
 
     /// What compilers make for the linker.

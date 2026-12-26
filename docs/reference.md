@@ -91,6 +91,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`mac-no-version`](../crates/crossbin-check/RULES.md#mac-no-version) | warning | The file does not say which macOS it needs |
 | [`mac-foreign-dylib`](../crates/crossbin-check/RULES.md#mac-foreign-dylib) | error | A library is expected where only a package manager puts it |
 | [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error | A library of the package is missing |
+| [`mac-missing-symbol`](../crates/crossbin-check/RULES.md#mac-missing-symbol) | error | A library of the package lacks something that is needed |
 | [`mac-duplicate-rpath`](../crates/crossbin-check/RULES.md#mac-duplicate-rpath) | error | The same rpath twice, which newer versions of macOS refuse |
 | [`mac-broken-signature`](../crates/crossbin-check/RULES.md#mac-broken-signature) | error | The file was changed after it was signed |
 | [`mac-unsigned`](../crates/crossbin-check/RULES.md#mac-unsigned) | error | arm64 code without a signature |

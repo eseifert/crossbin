@@ -457,6 +457,57 @@ fn tells_where_a_library_is() {
 }
 
 #[test]
+fn compares_programs_with_the_dylibs_of_the_package() {
+    let with = |dylibs: &[(u32, &str)]| {
+        let mut commands = vec![macho::min_version(11), macho::signature()];
+        let paths = dylibs.iter().map(|(id, path)| macho::path(*id, path));
+        commands.extend(paths);
+        commands
+    };
+    let uses = |dylib: &str, needs| {
+        let dylibs = [
+            (macho::LOAD_DYLIB, "/usr/lib/libSystem.B.dylib"),
+            (macho::LOAD_DYLIB, dylib),
+        ];
+        let program = macho::build(macho::ARM64, &with(&dylibs));
+        macho::with_symbols(program, needs, &[])
+    };
+    let library = |dylibs: &[(u32, &str)], exports| {
+        let library = macho::library(macho::ARM64, &with(dylibs));
+        macho::with_symbols(library, &[], exports)
+    };
+    let error = || expect("app", "mac-missing-symbol", Severity::Error);
+    let problems = |files: &[File<'_>]| {
+        let mut found = found(files);
+        found.retain(|(_, _, severity)| *severity != Severity::Info);
+        found
+    };
+
+    let a = "@loader_path/liba.dylib";
+    let app = || ("app", uses(a, &[(1, "_printf"), (2, "_one"), (2, "_two")]));
+    let with_a = |exports| problems(&[app(), ("liba.dylib", library(&[], exports))]);
+    assert_eq!(with_a(&["_one", "_two", "_three"]), []);
+    assert_eq!(with_a(&["_one"]), [error()]);
+
+    // Some libraries only collect what others have.
+    let collection = |exports| {
+        let b = [(macho::REEXPORT_DYLIB, "@loader_path/libb.dylib")];
+        problems(&[
+            app(),
+            ("liba.dylib", library(&b, &["_one"])),
+            ("libb.dylib", library(&[], exports)),
+        ])
+    };
+    assert_eq!(collection(&["_two"]), []);
+    assert_eq!(collection(&[]), [error()]);
+    let system = [(macho::REEXPORT_DYLIB, "/usr/lib/libc++.1.dylib")];
+    assert_eq!(
+        problems(&[app(), ("liba.dylib", library(&system, &[]))]),
+        []
+    );
+}
+
+#[test]
 fn compares_an_app_with_what_it_promises() {
     let plist = |version: &str| {
         let text = "<dict>\n<key>LSMinimumSystemVersion</key>\n\t<string>VERSION</string></dict>";

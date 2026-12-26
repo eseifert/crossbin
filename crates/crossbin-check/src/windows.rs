@@ -14,7 +14,7 @@ use object::{
 
 use crate::{
     Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name,
-    host::Host,
+    host::Host, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
@@ -195,14 +195,15 @@ fn check_shipped(import: &Imported, files: &[&Binary], report: &mut Report) {
             .filter(missing)
             .map(String::as_str)
             .collect();
-        let shown = match &*functions {
-            [] => return,
-            [a, b, c, _, ..] => format!("{a}, {b}, {c} and {} more", functions.len() - 3),
-            some => some.join(", "),
-        };
+        if functions.is_empty() {
+            return;
+        }
         (
             "win-missing-function",
-            format!("needs {shown} from {dll}, which the one in the package does not have"),
+            format!(
+                "needs {} from {dll}, which the one in the package does not have",
+                shorten(&functions)
+            ),
             "ship the version of the DLL that the program was linked with",
         )
     };

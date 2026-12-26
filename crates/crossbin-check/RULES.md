@@ -136,6 +136,10 @@ Often one rpath comes from the build system and the other from a variable such a
 install_name_tool -delete_rpath @loader_path/../lib FILE
 ```
 
+## `mac-missing-symbol`
+
+*error.* The file uses functions or data of a library in the package, but that library does not have them. macOS then stops the program with "Symbol not found". Usually, the library comes from another version than the one that the program was linked with. Copy the libraries from the installation that you build with, and all of them together.
+
 ## `mac-unsigned`
 
 *error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.

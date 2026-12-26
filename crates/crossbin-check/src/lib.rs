@@ -26,7 +26,7 @@ pub use rules::{explain, rules};
 pub use toolchain::Toolchain;
 pub use version::Version;
 
-use macos::{Promise, Surroundings};
+use macos::{Dylibs, Promise, Surroundings};
 use package::{Found, Package};
 
 /// Which systems the binary is supposed to run on.
@@ -327,6 +327,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     let mut reports = Vec::new();
     for package in packages {
         let dlls = Dlls::of(package);
+        let dylibs = Dylibs::of(package);
         for binary in &package.binaries {
             let mut report = Report {
                 path: binary.path.clone(),
@@ -347,7 +348,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                             continue;
                         }
                         let label = (slices.len() > 1).then(|| arch.clone());
-                        let around = surroundings(packages, package, binary, arch);
+                        let around = surroundings(packages, package, &dylibs, binary, arch);
                         macos::judge(facts, arch, label, &around, options, &mut report);
                     }
                     report.not_checked.push(Gap::MacFunctions);
@@ -358,6 +359,14 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
         }
     }
     reports
+}
+
+/// Lists names in a message, but not hundreds of them.
+fn shorten(names: &[&str]) -> String {
+    match names {
+        [a, b, c, _, ..] => format!("{a}, {b}, {c} and {} more", names.len() - 3),
+        few => few.join(", "),
+    }
 }
 
 /// The DLLs of a package, or whatever has the name of one.
@@ -461,6 +470,7 @@ fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> 
 fn surroundings<'a>(
     packages: &'a [Package],
     package: &'a Package,
+    libraries: &'a Dylibs<'a>,
     binary: &'a Binary,
     arch: &str,
 ) -> Surroundings<'a> {
@@ -492,6 +502,7 @@ fn surroundings<'a>(
                 Some((macos::possible(version, arch), Promise::App))
             }),
         usual: of_programs.or_else(lowest),
+        libraries,
         // Other programs do not help one that runs by itself.
         programs: if is_program { Vec::new() } else { programs },
         package,

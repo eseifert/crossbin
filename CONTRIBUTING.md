@@ -44,4 +44,4 @@ For the same reason Crossbin only looks at what a program can observe: output, e
    git tag -s v0.2.0 -m "Crossbin 0.2.0" && git push origin v0.2.0
    ```
 
-GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all tests, builds the downloads with `tools/package.sh`, publishes the packages on crates.io, installs the result, pushes the container image to ghcr.io, and creates the release with the changelog's text and the downloads.
+GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all tests, builds the downloads with `tools/package.sh`, drafts the release with the changelog's text, and pushes the container image to ghcr.io. Then it publishes the packages on crates.io, installs the result, and publishes the draft. If something fails before crates.io, nobody has seen the version yet, except for the image.

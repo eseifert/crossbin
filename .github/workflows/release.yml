@@ -90,9 +90,43 @@ jobs:
           path: target/downloads
           if-no-files-found: error
 
+  # Before crates.io, where nothing can be replaced if a later step fails.
+  image:
+    name: Container image
+    needs: downloads
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # push the image to ghcr.io
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: crossbin-x86_64-unknown-linux-musl
+          path: downloads
+      # GitHub's machines have some images of GitHub itself. `docker push` reuses
+      # layers of them, and the registry then answers "denied". A builder of its
+      # own only knows the layers of this image.
+      - run: docker buildx create --name release --driver docker-container
+      - run: docker buildx build --builder release --load --tag "$IMAGE:${TAG#v}" --file ci/Containerfile downloads
+      - run: ci/test-image.sh "$IMAGE:${TAG#v}"
+      - name: Push the image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # All layers come from the cache, so this is the image that was tested.
+          docker buildx build --builder release --push \
+            --tag "$IMAGE:${TAG#v}" --tag "$IMAGE:latest" --file ci/Containerfile downloads
+
   publish:
     name: Publish on crates.io
-    needs: downloads
+    needs: image
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -140,37 +174,9 @@ jobs:
       - run: cargo install --locked "crossbin@${TAG#v}"
       - run: test "$(crossbin --version)" = "crossbin ${TAG#v}"
 
-  image:
-    name: Container image
-    needs: install
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write # push the image to ghcr.io
-    env:
-      IMAGE: ghcr.io/${{ github.repository }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: crossbin-x86_64-unknown-linux-musl
-          path: downloads
-      - run: docker build --tag "$IMAGE:${TAG#v}" --tag "$IMAGE:latest" --file ci/Containerfile downloads
-      - run: ci/test-image.sh "$IMAGE:${TAG#v}"
-      - name: Push the image
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:${TAG#v}"
-          docker push "$IMAGE:latest"
-
   release:
     name: Release on GitHub
-    needs: [install, image]
+    needs: install
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

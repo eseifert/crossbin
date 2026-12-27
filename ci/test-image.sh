@@ -6,7 +6,16 @@
 # Tests the container image, whose name is the only argument.
 set -euo pipefail
 image=$1
-engine=$(command -v podman || command -v docker)
+
+# GitHub's machines have both, but only the one that built the image knows it.
+if docker image inspect "$image" > /dev/null 2>&1; then
+  engine=docker
+elif podman image inspect "$image" > /dev/null 2>&1; then
+  engine=podman
+else
+  echo "There is no image $image. Build it as ci/Containerfile says." >&2
+  exit 1
+fi
 
 inside() {
   timeout 300 "$engine" run --rm --env HOME=/home-of-ci "$image" bash -euo pipefail -c "$(cat)"

@@ -2,10 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
-## 0.3.0 (2026-12-27)
+## 0.3.1 (2026-12-27)
 
 - Every release now has downloads for Linux on x86-64 and ARM, so nobody has to compile Crossbin. `gh attestation verify FILE --repo eseifert/crossbin` proves that GitHub has built them from this repository.
-- New GitHub action: `uses: eseifert/crossbin@v0.3.0` checks your files in one step.
+- New GitHub action: `uses: eseifert/crossbin@v0.3.1` checks your files in one step.
 - New template for GitLab CI, `ci/gitlab.yml`, with a job that does the same.
 - New container image `ghcr.io/eseifert/crossbin` with Wine and MinGW, to run Windows tests in CI on Linux.
 - New [skill](skills/check-windows-and-macos-binaries/SKILL.md) that teaches AI coding agents to check, run and test with Crossbin. `npx skills add eseifert/crossbin` installs it.
@@ -26,6 +26,10 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` ignores the parts of universal macOS libraries that no program of the package uses, and knows more DLLs of Windows, such as `lz32.dll`.
 - **Changed:** Without `--min-windows`, `crossbin check` now assumes Windows 10 1809 (`10.0.17763`) instead of the first Windows 10 of 2015, which Microsoft no longer supports. Every program with Qt 6 got errors before. To get the old behaviour, use `--min-windows 10`.
 - `crossbin check` no longer suggests linking `vcomp140.dll` statically, which is not possible.
+
+## 0.3.0 (2026-12-27)
+
+The same program as 0.3.1, but only on crates.io. Its release stopped before the downloads, the GitHub action and the container image were available.
 
 ## 0.2.0 (2026-12-26)
 

@@ -16,6 +16,7 @@ fn options(min_windows: &str, min_macos: Option<&str>) -> Options {
     Options {
         min_windows: min_windows.parse().unwrap(),
         min_macos: min_macos.map(|v| v.parse().unwrap()),
+        min_glibc: None,
     }
 }
 

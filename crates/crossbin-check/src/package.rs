@@ -259,7 +259,7 @@ fn read_file(path: &Path) -> Result<Option<Binary>, Error> {
     read(path, &mut File::open(path)?, u64::MAX)
 }
 
-/// Returns `None` for anything but Windows and macOS binaries, after having
+/// Returns `None` for anything but Windows, macOS and Linux binaries, after having
 /// read only the beginning of most files.
 fn read(path: &Path, data: &mut dyn Read, largest: u64) -> Result<Option<Binary>, Error> {
     let mut bytes = Vec::new();
@@ -272,6 +272,7 @@ fn read(path: &Path, data: &mut dyn Read, largest: u64) -> Result<Option<Binary>
             b"\xcf\xfa\xed\xfe",
             b"\xca\xfe\xba\xbe",
             b"\xca\xfe\xba\xbf",
+            b"\x7fELF",
         ]
         .iter()
         .any(|magic| bytes == *magic);

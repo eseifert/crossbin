@@ -61,12 +61,16 @@ fn the_reference_has_every_option() {
 #[test]
 fn every_rule_is_explained() {
     let mut rules = BTreeSet::new();
-    for system in ["windows", "macos"] {
+    for system in ["windows", "macos", "linux"] {
         let code = read(&format!("crates/crossbin-check/src/{system}.rs"));
         let quoted = code.split('"').skip(1).step_by(2);
         rules.extend(
             quoted
-                .filter(|text| text.starts_with("win-") || text.starts_with("mac-"))
+                .filter(|text| {
+                    ["win-", "mac-", "linux-"]
+                        .iter()
+                        .any(|p| text.starts_with(p))
+                })
                 .map(str::to_owned),
         );
     }
@@ -148,8 +152,10 @@ fn the_skill_is_valid() {
         assert!(known, "{option}");
     }
     let known: Vec<_> = crossbin_check::rules().collect();
-    for rule in words(body, "win-").union(&words(body, "mac-")) {
-        assert!(known.contains(&&**rule), "{rule}");
+    for system in ["win-", "mac-", "linux-"] {
+        for rule in words(body, system) {
+            assert!(known.contains(&&*rule), "{rule}");
+        }
     }
 }
 

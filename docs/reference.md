@@ -29,6 +29,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `<PATHS>...` | One or more files, packages or directories | |
 | `--min-windows <VERSION>` | The oldest [Windows version](#windows-versions) that has to work, such as `8.1`, `10` or `10.0.17763` | `10.0.17763`, Windows 10 1809. It is the oldest version that Microsoft still supports as usual ([until January 2029](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-ltsc-2019)) |
 | `--min-macos <VERSION>` | The oldest macOS that has to work, such as `11.0`. For arm64, anything older counts as `11.0`, the first version for Apple silicon | what each file asks for |
+| `--min-glibc <VERSION>` | The oldest version of the GNU C library that has to work on Linux, such as `2.35`. [Distributions and their versions](../crates/crossbin-check/RULES.md#linux-glibc-too-new) | what the name of a Python wheel promises, or else `2.28`, which RHEL 8 has until 2029 |
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
 | `--strict` | Exit with 1 for warnings, too | |
 | `--format <FORMAT>` | `text` for people and AI agents, [`json`](#json-output) for scripts, [`github`](#reports-for-github-and-gitlab) or [`gitlab`](#reports-for-github-and-gitlab) | `text` |
@@ -43,12 +44,13 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 ### What it reads
 
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
+- **Linux** programs and libraries, for all common processors.
 - **Packages:** `.whl`, `.jar`, `.zip`, `.gem`, `.tar.gz` and `.tgz`, also those of npm. Packages inside packages are not opened.
-- **Directories** with any of these, including subdirectories. Other files, Linux binaries among them, are skipped. Symbolic links are not followed.
+- **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
 Installers, disk images (`.dmg`) and other archives such as `.tar.xz`, `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). The same is true for packages inside of packages. In directories, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
-Object files and static libraries are skipped without a message.
+Object files, static libraries and files that only contain debug symbols are skipped without a message. Files for Android and the BSD systems have the same format as those for Linux. Crossbin does not judge them, and says so with a line `not checked`.
 
 ### How it judges a package
 
@@ -106,6 +108,9 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`mac-duplicate-rpath`](../crates/crossbin-check/RULES.md#mac-duplicate-rpath) | error | The same rpath twice, which newer versions of macOS refuse |
 | [`mac-broken-signature`](../crates/crossbin-check/RULES.md#mac-broken-signature) | error | The file was changed after it was signed |
 | [`mac-unsigned`](../crates/crossbin-check/RULES.md#mac-unsigned) | error | arm64 code without a signature |
+| [`linux-glibc-too-new`](../crates/crossbin-check/RULES.md#linux-glibc-too-new) | error, warning | The file needs a newer glibc than the oldest that has to work |
+| [`linux-libstdcxx-too-new`](../crates/crossbin-check/RULES.md#linux-libstdcxx-too-new) | error | The file needs a newer C++ library than old systems have |
+| [`linux-wrong-library`](../crates/crossbin-check/RULES.md#linux-wrong-library) | error | A library of the package lacks a version that is needed |
 
 ## JSON output
 
@@ -139,7 +144,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | Field | Content |
 |---|---|
 | `path` | The file. For packages, the path of the package and the one inside it |
-| `format` | `pe` for Windows, `macho` for macOS |
+| `format` | `pe` for Windows, `macho` for macOS, `elf` for Linux |
 | `arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
 | `toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
 | `findings` | Problems, errors first |

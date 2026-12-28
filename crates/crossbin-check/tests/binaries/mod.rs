@@ -296,3 +296,175 @@ pub mod macho {
         file
     }
 }
+
+pub mod elf {
+    pub const ARM64: u16 = 183;
+    pub const X86_64: u16 = 62;
+
+    /// A 64-bit file for Linux. By default, a library without dependencies.
+    pub struct File<'a> {
+        pub machine: u16,
+        /// Only programs have it.
+        pub interpreter: &'a str,
+        pub soname: &'a str,
+        pub needed: &'a [&'a str],
+        pub runpath: &'a str,
+        /// Libraries, each with a version that it must have.
+        pub wanted: &'a [(&'a str, &'a str)],
+        pub offers: &'a [&'a str],
+        /// Functions, each with the number of the version in `wanted`.
+        pub functions: &'a [(&'a str, usize)],
+        pub executable_stack: bool,
+        pub page: u64,
+        /// Which system it is for. Linux has 0 or 3.
+        pub abi: u8,
+    }
+
+    impl Default for File<'_> {
+        fn default() -> Self {
+            Self {
+                machine: X86_64,
+                interpreter: "",
+                soname: "",
+                needed: &[],
+                runpath: "",
+                wanted: &[],
+                offers: &[],
+                functions: &[],
+                executable_stack: false,
+                page: 0x10000,
+                abi: 0,
+            }
+        }
+    }
+
+    /// The text of all names, with the empty one at the beginning.
+    struct Names(Vec<u8>);
+
+    impl Names {
+        fn add(&mut self, name: &str) -> u32 {
+            let place = self.0.len() as u32;
+            self.0.extend(name.bytes().chain([0]));
+            if name.is_empty() { 0 } else { place }
+        }
+    }
+
+    impl File<'_> {
+        pub fn build(&self) -> Vec<u8> {
+            let mut names = Names(vec![0]);
+            let mut dynamic: Vec<(u64, u64)> = Vec::new();
+            for library in self.needed {
+                dynamic.push((1, names.add(library).into()));
+            }
+            for (tag, text) in [(14, self.soname), (29, self.runpath)] {
+                if !text.is_empty() {
+                    dynamic.push((tag, names.add(text).into()));
+                }
+            }
+            // One record for each version, even if a library occurs twice.
+            let mut needs = Vec::new();
+            for (index, (library, version)) in self.wanted.iter().enumerate() {
+                let next = if index + 1 < self.wanted.len() { 32 } else { 0 };
+                needs.extend([1_u16, 1].map(u16::to_le_bytes).as_flattened());
+                let words = [names.add(library), 16, next];
+                needs.extend(words.map(u32::to_le_bytes).as_flattened());
+                needs.extend(0_u32.to_le_bytes());
+                needs.extend([0, index as u16 + 2].map(u16::to_le_bytes).as_flattened());
+                let words = [names.add(version), 0];
+                needs.extend(words.map(u32::to_le_bytes).as_flattened());
+            }
+            let mut offers = Vec::new();
+            for (index, version) in self.offers.iter().enumerate() {
+                let next = if index + 1 < self.offers.len() { 28 } else { 0 };
+                let words = [1, 0, index as u16 + 1, 1];
+                offers.extend(words.map(u16::to_le_bytes).as_flattened());
+                let words = [0, 20, next, names.add(version), 0];
+                offers.extend(words.map(u32::to_le_bytes).as_flattened());
+            }
+            let mut symbols = vec![0; 24];
+            let mut numbers = vec![0; 2];
+            for (function, version) in self.functions {
+                symbols.extend(names.add(function).to_le_bytes());
+                symbols.extend([0x12; 1]);
+                symbols.extend([0; 19]);
+                numbers.extend((*version as u16 + 2).to_le_bytes());
+            }
+
+            // The header, up to four entries for parts, and then the tables.
+            let mut file = vec![0; 64 + 4 * 56];
+            let mut place = |table: &[u8]| {
+                file.resize(file.len().next_multiple_of(8), 0);
+                let start = file.len() as u64;
+                file.extend(table);
+                (start, table.len() as u64)
+            };
+            let interpreter = [self.interpreter.as_bytes(), &[0]].concat();
+            let interpreter = place(&interpreter);
+            let names = place(&names.0);
+            let symbols = place(&symbols);
+            let numbers = place(&numbers);
+            let needs = place(&needs);
+            let offers = place(&offers);
+            dynamic.extend([(5, names.0), (10, names.1), (6, symbols.0)]);
+            if !self.wanted.is_empty() {
+                let count = self.wanted.len() as u64;
+                dynamic.extend([(0x6fff_fffe, needs.0), (0x6fff_ffff, count)]);
+            }
+            if !self.offers.is_empty() {
+                let count = self.offers.len() as u64;
+                dynamic.extend([(0x6fff_fffc, offers.0), (0x6fff_fffd, count)]);
+            }
+            dynamic.push((0, 0));
+            let entries = dynamic.iter().flat_map(|(tag, value)| [*tag, *value]);
+            let dynamic = place(&entries.flat_map(u64::to_le_bytes).collect::<Vec<_>>());
+
+            // Type, table of names or symbols, size of an entry.
+            let kinds: [(u32, u32, u64, (u64, u64)); 5] = [
+                (0, 0, 0, (0, 0)),
+                (3, 0, 0, names),
+                (11, 1, 24, symbols),
+                (0x6fff_ffff, 2, 2, numbers),
+                (0x6fff_fffe, 1, 0, needs),
+            ];
+            let mut sections = Vec::new();
+            for (kind, link, entry, (start, size)) in kinds {
+                sections.extend([0, kind].map(u32::to_le_bytes).as_flattened());
+                sections.extend([0, start, start, size].map(u64::to_le_bytes).as_flattened());
+                let count = self.wanted.len() as u32;
+                sections.extend([link, count].map(u32::to_le_bytes).as_flattened());
+                sections.extend([8, entry].map(u64::to_le_bytes).as_flattened());
+            }
+            let sections = place(&sections);
+
+            let size = file.len() as u64;
+            let mut parts = vec![
+                (1, 5, (0, size), self.page),
+                (2, 6, dynamic, 8),
+                (
+                    0x6474_e551,
+                    6 + u32::from(self.executable_stack),
+                    (0, 0),
+                    16,
+                ),
+            ];
+            if !self.interpreter.is_empty() {
+                parts.push((3, 4, interpreter, 1));
+            }
+            for (index, (kind, flags, (start, size), align)) in parts.iter().enumerate() {
+                let words = [*kind, *flags].map(u32::to_le_bytes);
+                let numbers = [*start, *start, *start, *size, *size, *align].map(u64::to_le_bytes);
+                let entry = [words.as_flattened(), numbers.as_flattened()].concat();
+                file[64 + 56 * index..][..56].copy_from_slice(&entry);
+            }
+            file[..8].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, self.abi]);
+            let words = [3, self.machine].map(u16::to_le_bytes);
+            file[16..20].copy_from_slice(words.as_flattened());
+            file[20] = 1;
+            file[32] = 64;
+            file[40..48].copy_from_slice(&sections.0.to_le_bytes());
+            let words = [64, 56, parts.len() as u16, 64, 5, 1].map(u16::to_le_bytes);
+            file[52..64].copy_from_slice(words.as_flattened());
+            file
+        }
+    }
+}

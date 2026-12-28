@@ -1,0 +1,184 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Checks files for Linux, alone and next to others.
+
+mod binaries;
+
+use std::{fs, io::Write};
+
+use binaries::elf::File;
+use crossbin_check::{Checked, Error, Gap, Options, Severity, Version, check_all};
+
+const LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
+const C_LIBRARY: &[&str] = &["libc.so.6"];
+
+/// Checks the files in a directory with that name.
+fn check_dir(name: &str, files: &[(&str, File<'_>)], min_glibc: Option<Version>) -> Checked {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join(name);
+    for (name, file) in files {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, file.build()).unwrap();
+    }
+    let options = Options {
+        min_glibc,
+        ..Options::default()
+    };
+    check_all(&root, &options)
+}
+
+type Found = Vec<(String, &'static str, Severity)>;
+
+fn findings(checked: &Checked) -> Found {
+    let found = checked.reports.iter().flat_map(|report| {
+        let name = report.path.file_name().unwrap().to_string_lossy();
+        let findings = report.findings.iter();
+        findings.map(move |finding| (name.to_string(), finding.rule, finding.severity))
+    });
+    found.collect()
+}
+
+fn found(files: &[(&str, File<'_>)]) -> Found {
+    findings(&check_dir("package", files, None))
+}
+
+/// The findings of one file.
+fn rules(file: File<'_>) -> Vec<(&'static str, Severity)> {
+    let found = found(&[("file", file)]);
+    found
+        .into_iter()
+        .map(|(_, rule, how)| (rule, how))
+        .collect()
+}
+
+fn expect(file: &str, rule: &'static str, severity: Severity) -> (String, &'static str, Severity) {
+    (file.to_owned(), rule, severity)
+}
+
+#[test]
+fn compares_the_version_of_glibc() {
+    let wants = |version| File {
+        interpreter: LOADER,
+        needed: C_LIBRARY,
+        wanted: match version {
+            "2.28" => &[("libc.so.6", "GLIBC_2.2.5"), ("libc.so.6", "GLIBC_2.28")],
+            "2.34" => &[("libc.so.6", "GLIBC_2.34"), ("libc.so.6", "GLIBC_2.4")],
+            "relr" => &[("libc.so.6", "GLIBC_ABI_DT_RELR")],
+            _ => &[("libc.so.6", "GLIBC_PRIVATE")],
+        },
+        functions: &[("stat", 0), ("lstat", 0)],
+        ..File::default()
+    };
+    let error = [("linux-glibc-too-new", Severity::Error)];
+    assert_eq!(rules(wants("2.28")), []);
+    assert_eq!(rules(wants("2.34")), error);
+    assert_eq!(rules(wants("relr")), error);
+    let unclear = [("linux-glibc-too-new", Severity::Warning)];
+    assert_eq!(rules(wants("private")), unclear);
+
+    let with = |oldest| check_dir("a", &[("app", wants("2.34"))], Some(oldest));
+    assert_eq!(findings(&with(Version::new(2, 34, 0))), []);
+    let checked = with(Version::new(2, 17, 0));
+    let finding = &checked.reports[0].findings[0];
+    let message = "needs glibc 2.34 for stat, lstat, but 2.17 has to work";
+    assert_eq!(finding.message, message);
+
+    // LoongArch is younger than the oldest version.
+    let young = File {
+        machine: 258,
+        ..wants("relr")
+    };
+    assert_eq!(rules(young), []);
+}
+
+#[test]
+fn believes_the_name_of_a_wheel() {
+    let library = File {
+        needed: C_LIBRARY,
+        wanted: &[("libc.so.6", "GLIBC_2.25")],
+        ..File::default()
+    };
+    let library = library.build();
+    let dir = tempfile::tempdir().unwrap();
+    let found = |tags: &str| {
+        let path = dir.path().join(format!("a-1.0-cp312-cp312-{tags}.whl"));
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("a.so", options).unwrap();
+        zip.write_all(&library).unwrap();
+        zip.finish().unwrap();
+        findings(&check_all(&path, &Options::default())).len()
+    };
+    assert_eq!(found("manylinux_2_17_x86_64.manylinux2014_x86_64"), 1);
+    assert_eq!(found("manylinux2014_x86_64"), 1);
+    assert_eq!(found("manylinux_2_25_x86_64"), 0);
+    assert_eq!(found("linux_x86_64"), 0);
+}
+
+#[test]
+fn compares_the_cpp_library() {
+    let library = |version| File {
+        needed: &["libstdc++.so.6", "libc.so.6"],
+        wanted: version,
+        ..File::default()
+    };
+    let new = &[("libstdc++.so.6", "GLIBCXX_3.4.30")];
+    let error = [("linux-libstdcxx-too-new", Severity::Error)];
+    assert_eq!(rules(library(new)), error);
+    let old = &[("libstdc++.so.6", "GLIBCXX_3.4.25")];
+    assert_eq!(rules(library(old)), []);
+
+    let shipped = |offers| File {
+        soname: "libstdc++.so.6",
+        offers,
+        ..File::default()
+    };
+    let with = |offers| found(&[("app.so", library(new)), ("lib.so", shipped(offers))]);
+    assert_eq!(with(&["GLIBCXX_3.4.30"]), []);
+    let wrong = [expect("app.so", "linux-wrong-library", Severity::Error)];
+    assert_eq!(with(&["GLIBCXX_3.4.29"]), wrong);
+}
+
+#[test]
+fn leaves_other_systems_out() {
+    let android = File {
+        interpreter: "/system/bin/linker64",
+        needed: &["libc.so", "liblog.so"],
+        ..File::default()
+    };
+    let checked = check_dir("a", &[("app", android)], None);
+    assert_eq!(findings(&checked), []);
+    let gap = Gap::OtherSystem("Android");
+    assert_eq!(checked.reports[0].not_checked, [gap]);
+}
+
+#[test]
+fn survives_damaged_files() {
+    let file = File {
+        interpreter: LOADER,
+        soname: "a",
+        needed: C_LIBRARY,
+        wanted: &[("libc.so.6", "GLIBC_2.34"), ("libc.so.6", "GLIBC_2.4")],
+        offers: &["A", "B"],
+        functions: &[("stat", 0)],
+        ..File::default()
+    };
+    let whole = file.build();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file");
+    // Every byte once, and every length.
+    for place in 0..whole.len() {
+        let mut damaged = whole.clone();
+        damaged[place] ^= 0xff;
+        for data in [&damaged[..], &whole[..place]] {
+            fs::write(&path, data).unwrap();
+            let checked = check_all(&path, &Options::default());
+            for (_, error) in checked.failures {
+                assert!(matches!(error, Error::Malformed(_) | Error::Unsupported));
+            }
+        }
+    }
+}

@@ -212,3 +212,46 @@ install_name_tool -delete_rpath @loader_path/../lib FILE
 *error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.
 
 Such a signature lets the program start, but macOS still blocks it after a download, unless Apple has notarised it.
+
+## `linux-glibc-too-new`
+
+*error.* The file uses functions of a newer glibc, the C library of most distributions, than the oldest one that has to work. Older systems refuse to start it with "version `GLIBC_2.34' not found". This is not about new features: everything built on a new distribution needs a new glibc. Programs linked with glibc 2.34, for example, never start with an older one.
+
+The oldest version is the one in the name of a Python wheel (`manylinux_2_17_x86_64`), the one from `--min-glibc`, or else 2.28:
+
+| glibc | Distributions |
+|---|---|
+| 2.28 | RHEL 8 and its relatives, such as Rocky Linux 8 |
+| 2.31 | Ubuntu 20.04, Debian 11 |
+| 2.34 | RHEL 9, Amazon Linux 2023 |
+| 2.35 | Ubuntu 22.04 |
+| 2.36 | Debian 12 |
+| 2.39 | Ubuntu 24.04, RHEL 10 |
+| 2.41 | Debian 13 |
+
+Build with an old glibc. The result runs with all newer ones:
+
+| Language | How |
+|---|---|
+| C and C++ | In a container with an old distribution, such as `quay.io/pypa/manylinux_2_28_x86_64`, which has a new GCC |
+| Rust | [`cargo zigbuild --target x86_64-unknown-linux-gnu.2.28`](https://github.com/rust-cross/cargo-zigbuild), or `--target x86_64-unknown-linux-musl` for a program that needs no glibc at all |
+| Go | `CGO_ENABLED=0`, for a program that needs no glibc at all |
+| Python wheels | [cibuildwheel](https://cibuildwheel.pypa.io), which uses the containers from above |
+
+It is only a *warning* if glibc gives the version a name instead of a number, and Crossbin does not know since when it exists.
+
+## `linux-libstdcxx-too-new`
+
+*error.* The file needs a newer C++ library than systems with the [oldest glibc](#linux-glibc-too-new) have. They refuse to start it with "version `GLIBCXX_3.4.30' not found". The library `libstdc++.so.6` belongs to GCC, and every distribution has the one of its own GCC: RHEL 8 that of GCC 8, for example.
+
+Link the library into the file:
+
+```sh
+export LDFLAGS="-static-libstdc++ -static-libgcc"
+```
+
+If several libraries of your package exchange C++ objects or exceptions, ship `libstdc++.so.6` and `libgcc_s.so.1` instead. The GCC in the containers of manylinux only uses what the old library has, and links the rest into the file.
+
+## `linux-wrong-library`
+
+*error.* The file needs a certain version of a library, and the library in the package does not offer it. Linux refuses to start the program with "version … not found". Usually, the library comes from another build than the one that the file was linked with. Copy the libraries from the system that you build on, and all of them together.

@@ -1,0 +1,530 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What keeps programs and libraries from starting on Linux.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use object::{
+    Endianness, FileKind, StringTable, elf,
+    read::elf::{Dyn, FileHeader, ProgramHeader, Sym},
+};
+
+use crate::{
+    Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, distributions,
+    names::Limit, package::Package,
+};
+
+/// The parts of the file that decide whether it starts.
+#[derive(Default)]
+pub(crate) struct Facts {
+    /// A program rather than a library.
+    pub program: bool,
+    /// The file that loads the program and its libraries.
+    interpreter: Option<String>,
+    /// The name under which others ask for this library.
+    soname: Option<String>,
+    needed: Vec<String>,
+    wanted: Vec<Wanted>,
+    /// The versions that a library offers. Empty if it does not use any.
+    offers: HashSet<String>,
+    /// Another system than Linux.
+    system: Option<&'static str>,
+}
+
+/// A version of a library that must be there.
+struct Wanted {
+    library: String,
+    version: String,
+    /// Some of the functions that need it, and how many there are.
+    functions: Vec<String>,
+    count: usize,
+}
+
+const NAMED: usize = 3;
+
+pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
+    match FileKind::parse(data)? {
+        FileKind::Elf32 => read_file::<elf::FileHeader32<Endianness>>(data),
+        _ => read_file::<elf::FileHeader64<Endianness>>(data),
+    }
+}
+
+fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts, Error> {
+    let header = Elf::parse(data)?;
+    let endian = header.endian()?;
+    let kind = header.e_type(endian);
+    if ![elf::ET_EXEC, elf::ET_DYN].contains(&kind) {
+        // Object files and memory dumps, which nobody starts.
+        return Err(Error::Unsupported);
+    }
+    let segments = header.program_headers(endian, data)?;
+    let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
+    let mut found = Facts::default();
+    let mut dynamics = None;
+    for segment in segments {
+        match segment.p_type(endian) {
+            elf::PT_INTERP => {
+                found.interpreter = segment.interpreter(endian, data)?.map(text);
+            }
+            elf::PT_DYNAMIC => dynamics = segment.dynamic(endian, data)?,
+            _ => {}
+        }
+    }
+    found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
+
+    // The loader finds everything through this table. Files with debug symbols
+    // only have an empty place for it.
+    let Some(dynamics) = dynamics.filter(|entries| {
+        let first = entries.first().map(|entry| entry.tag(endian));
+        first.is_none_or(|tag| tag != elf::DT_NULL)
+    }) else {
+        if kind == elf::ET_DYN && dynamics.is_some() {
+            return Err(Error::Unsupported);
+        }
+        return Ok(found);
+    };
+    let table = |address: u64| {
+        let mut parts = segments.iter();
+        let part = parts.find_map(|segment| {
+            if segment.p_type(endian) != elf::PT_LOAD {
+                return None;
+            }
+            let place = address.checked_sub(segment.p_vaddr(endian).into())?;
+            if place >= segment.p_filesz(endian).into() {
+                return None;
+            }
+            // After patchelf, a table can go on in the next part.
+            let place = place.checked_add(segment.p_offset(endian).into())?;
+            data.get(usize::try_from(place).ok()?..)
+        });
+        part.ok_or_else(|| Error::Malformed("a table is outside of the file".into()))
+    };
+    let mut values: HashMap<elf::DynamicTag, u64> = HashMap::new();
+    let entries = (dynamics.iter()).take_while(|entry| entry.tag(endian) != elf::DT_NULL);
+    for entry in entries.clone() {
+        values.entry(entry.tag(endian)).or_insert(entry.val(endian));
+    }
+    let strings = match values.get(&elf::DT_STRTAB) {
+        Some(address) => table(*address)?,
+        None => &[],
+    };
+    let strings: StringTable<'_> = StringTable::new(strings);
+    let mut limit = Limit::default();
+    let mut string = |offset: u64| -> Result<String, Error> {
+        let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+        let name = strings.get(offset);
+        let name = name.map_err(|()| Error::Malformed("a name is outside of its table".into()))?;
+        limit.count(name)?;
+        Ok(text(name))
+    };
+    for entry in entries {
+        let value = entry.val(endian);
+        match entry.tag(endian) {
+            elf::DT_NEEDED => found.needed.push(string(value)?),
+            elf::DT_SONAME => found.soname = Some(string(value)?),
+            _ => {}
+        }
+    }
+    if let Some(flags) = values.get(&elf::DT_FLAGS_1) {
+        found.program |= flags & elf::DF_1_PIE.0 != 0;
+    }
+    // The C library can be started like a program, but it is a library.
+    found.program &= found.soname.is_none();
+
+    let mut numbers = HashMap::new();
+    if let Some(address) = values.get(&elf::DT_VERNEED) {
+        let part = table(*address)?;
+        let mut at = 0;
+        for _ in 0..values.get(&elf::DT_VERNEEDNUM).copied().unwrap_or(0) {
+            let need: &elf::Verneed<Endianness> = record(part, at)?;
+            let library = string(need.vn_file.get(endian).into())?;
+            let mut other = at.saturating_add(need.vn_aux.get(endian) as usize);
+            for _ in 0..need.vn_cnt.get(endian) {
+                let version: &elf::Vernaux<Endianness> = record(part, other)?;
+                let name = string(version.vna_name.get(endian).into())?;
+                // The program checks by itself whether these are there.
+                if version.vna_flags.get(endian).0 & elf::VER_FLG_WEAK.0 == 0 {
+                    numbers.insert(version.vna_other.get(endian).0, found.wanted.len());
+                    found.wanted.push(Wanted {
+                        library: library.clone(),
+                        version: name,
+                        functions: Vec::new(),
+                        count: 0,
+                    });
+                }
+                other = other.saturating_add(version.vna_next.get(endian) as usize);
+            }
+            match need.vn_next.get(endian) {
+                0 => break,
+                next => at = at.saturating_add(next as usize),
+            }
+        }
+    }
+    if let Some(address) = values.get(&elf::DT_VERDEF) {
+        let part = table(*address)?;
+        let mut at = 0;
+        for _ in 0..values.get(&elf::DT_VERDEFNUM).copied().unwrap_or(0) {
+            let version: &elf::Verdef<Endianness> = record(part, at)?;
+            let aux = at.saturating_add(version.vd_aux.get(endian) as usize);
+            let name: &elf::Verdaux<Endianness> = record(part, aux)?;
+            found
+                .offers
+                .insert(string(name.vda_name.get(endian).into())?);
+            match version.vd_next.get(endian) {
+                0 => break,
+                next => at = at.saturating_add(next as usize),
+            }
+        }
+    }
+    read_functions::<Elf>(header, endian, data, &numbers, &mut found);
+    found.system = other_system::<Elf>(header, endian, data, &found);
+    Ok(found)
+}
+
+fn record<T: object::Pod>(table: &[u8], at: usize) -> Result<&T, Error> {
+    let bytes = table.get(at..).unwrap_or_default();
+    let record = object::pod::from_bytes(bytes);
+    record.map_or_else(
+        |()| Err(Error::Malformed("a list of versions has no end".into())),
+        |(record, _)| Ok(record),
+    )
+}
+
+/// Notes which functions need which version. This only makes the messages
+/// better, so damage does not matter here, and neither do missing sections.
+fn read_functions<Elf: FileHeader<Endian = Endianness>>(
+    header: &Elf,
+    endian: Endianness,
+    data: &[u8],
+    numbers: &HashMap<u16, usize>,
+    found: &mut Facts,
+) {
+    let Ok(sections) = header.sections(endian, data) else {
+        return;
+    };
+    let Ok(symbols) = sections.symbols(endian, data, elf::SHT_DYNSYM) else {
+        return;
+    };
+    let versions = sections.versions(endian, data).ok().flatten();
+    let mut limit = Limit::default();
+    for (index, symbol) in symbols.enumerate() {
+        if symbol.st_shndx(endian) != elf::SHN_UNDEF {
+            continue;
+        }
+        let Ok(name) = symbol.name(endian, symbols.strings()) else {
+            continue;
+        };
+        if limit.count(name).is_err() {
+            return;
+        }
+        let name = || String::from_utf8_lossy(name);
+        let number = (versions.as_ref()).map(|table| table.version_index(endian, index).index().0);
+        let Some(place) = number.and_then(|number| numbers.get(&number)) else {
+            continue;
+        };
+        if let Some(wanted) = found.wanted.get_mut(*place) {
+            wanted.count += 1;
+            if wanted.functions.len() < NAMED {
+                wanted.functions.push(name().into_owned());
+            }
+        }
+    }
+}
+
+/// Which system a file is for, if it is not Linux.
+fn other_system<Elf: FileHeader<Endian = Endianness>>(
+    header: &Elf,
+    endian: Endianness,
+    data: &[u8],
+    facts: &Facts,
+) -> Option<&'static str> {
+    let interpreter = facts.interpreter.as_deref().unwrap_or_default();
+    let needs = |name| facts.needed.iter().any(|library| library == name);
+    let has_android_note = || {
+        let sections = header.sections(endian, data).ok()?;
+        sections.section_by_name(endian, b".note.android.ident")
+    };
+    match header.e_ident().os_abi {
+        elf::ELFOSABI_FREEBSD => Some("FreeBSD"),
+        elf::ELFOSABI_NETBSD => Some("NetBSD"),
+        elf::ELFOSABI_OPENBSD => Some("OpenBSD"),
+        elf::ELFOSABI_SOLARIS => Some("Solaris"),
+        _ if interpreter.starts_with("/system/bin/linker")
+            || needs("liblog.so")
+            || has_android_note().is_some() =>
+        {
+            Some("Android")
+        }
+        _ if interpreter.starts_with("/libexec/ld-elf") || needs("libc.so.7") => Some("FreeBSD"),
+        _ => None,
+    }
+}
+
+/// The libraries of a package under all their names.
+pub(crate) struct Libraries<'a> {
+    files: HashMap<&'a str, Vec<&'a Binary>>,
+}
+
+impl<'a> Libraries<'a> {
+    pub fn of(package: &'a Package) -> Self {
+        let mut all = Self {
+            files: HashMap::new(),
+        };
+        let known = (package.binaries.iter()).filter_map(|binary| Some((binary, binary.linux()?)));
+        for (binary, facts) in known {
+            let name = binary.path.file_name().and_then(|name| name.to_str());
+            let names: BTreeSet<&str> = name.into_iter().chain(facts.soname.as_deref()).collect();
+            for name in names {
+                all.files.entry(name).or_default().push(binary);
+            }
+        }
+        all
+    }
+
+    fn find(&self, name: &str, user: &Binary) -> Vec<&'a Facts> {
+        let files = self.files.get(name).into_iter().flatten();
+        files
+            .filter(|file| file.identity.arches == user.identity.arches)
+            .filter_map(|file| file.linux())
+            .collect()
+    }
+}
+
+pub(crate) fn judge(
+    facts: &Facts,
+    binary: &Binary,
+    package: &Package,
+    libraries: &Libraries<'_>,
+    options: &Options,
+    report: &mut Report,
+) {
+    if let Some(system) = facts.system {
+        report.not_checked.push(Gap::OtherSystem(system));
+        return;
+    }
+    let file = File {
+        facts,
+        binary,
+        package,
+        libraries,
+        arch: binary.identity.arches.first().map_or("", String::as_str),
+        musl: is_for_musl(facts),
+    };
+    file.check_versions(options, report);
+}
+
+/// A file with everything that decides whether it starts.
+struct File<'a> {
+    facts: &'a Facts,
+    binary: &'a Binary,
+    package: &'a Package,
+    libraries: &'a Libraries<'a>,
+    arch: &'a str,
+    /// It uses another C library than most distributions.
+    musl: bool,
+}
+
+impl File<'_> {
+    /// Whether the libraries are new enough.
+    fn check_versions(&self, options: &Options, report: &mut Report) {
+        let mut glibc: Vec<(Version, &Wanted)> = Vec::new();
+        let mut gcc: Vec<(u32, &Wanted)> = Vec::new();
+        for wanted in &self.facts.wanted {
+            let shipped = self.libraries.find(&wanted.library, self.binary);
+            let fits =
+                |file: &&Facts| file.offers.is_empty() || file.offers.contains(&wanted.version);
+            if !shipped.is_empty() {
+                if !shipped.iter().any(fits) {
+                    report.findings.push(finding(
+                        "linux-wrong-library",
+                        Severity::Error,
+                        format!(
+                            "needs {} of {}, which the one in the package does not have",
+                            wanted.version, wanted.library
+                        ),
+                        "ship the version of the library that the file was linked with",
+                        None,
+                    ));
+                }
+            } else if let Some(version) = distributions::gcc_of(&wanted.version) {
+                gcc.push((version, wanted));
+            } else if let Some(number) = wanted.version.strip_prefix("GLIBC_") {
+                match glibc_version(number) {
+                    Some(version) => glibc.push((version, wanted)),
+                    None => report.findings.push(finding(
+                        "linux-glibc-too-new",
+                        Severity::Warning,
+                        format!(
+                            "needs {} of glibc, which only some versions have",
+                            wanted.version
+                        ),
+                        "build it with an older glibc",
+                        None,
+                    )),
+                }
+            }
+        }
+
+        let (oldest, but) = self.oldest_glibc(options);
+        let newest = glibc.iter().max_by_key(|(version, _)| *version);
+        if let Some((version, wanted)) = newest.filter(|(version, _)| *version > oldest) {
+            report.findings.push(finding(
+                "linux-glibc-too-new",
+                Severity::Error,
+                format!("needs glibc {version}{}, but {but}", reason(wanted)),
+                "build it on a system with an old glibc; newer ones run it, too",
+                older_glibc(oldest, self.arch, report.toolchain),
+            ));
+        }
+        let usual = distributions::usual_gcc(oldest);
+        let newest = gcc.iter().max_by_key(|(version, _)| *version);
+        let newest = newest.filter(|(version, _)| *version > usual && !self.musl);
+        if let Some((version, wanted)) = newest {
+            report.findings.push(finding(
+                "linux-libstdcxx-too-new",
+                Severity::Error,
+                format!(
+                    "needs {} from {} of GCC {version}, but systems with glibc {oldest} have that of GCC {usual}",
+                    wanted.version, wanted.library
+                ),
+                "link the C++ library statically, ship it, or build with an older GCC",
+                Some(Fix {
+                    toolchain: None,
+                    how: "pass this to the compiler when linking",
+                    line: "-static-libstdc++ -static-libgcc".into(),
+                }),
+            ));
+        }
+    }
+
+    /// The glibc that the file has to work with, and why.
+    fn oldest_glibc(&self, options: &Options) -> (Version, String) {
+        let promised = self.package.name.as_deref().and_then(promised);
+        let asked =
+            (options.min_glibc).or_else(|| promised.is_none().then_some(Options::OLDEST_GLIBC));
+        // Installers for Python believe the name, whatever the options say.
+        let oldest = [asked, promised].into_iter().flatten().min();
+        let oldest = possible(oldest.unwrap_or(Options::OLDEST_GLIBC), self.arch);
+        let why = match promised {
+            Some(version) if version <= oldest => {
+                format!("the name of the package promises {version}")
+            }
+            _ => format!("{oldest} has to work"),
+        };
+        (oldest, why)
+    }
+}
+
+fn finding(
+    rule: &'static str,
+    severity: Severity,
+    message: String,
+    help: &'static str,
+    fix: Option<Fix>,
+) -> Finding {
+    Finding {
+        rule,
+        severity,
+        arch: None,
+        message,
+        help: Some(help),
+        fix,
+    }
+}
+
+/// Lists the functions that need a version. If there are only a few, it may be
+/// possible to do without.
+fn reason(wanted: &Wanted) -> String {
+    if (1..=NAMED).contains(&wanted.count) {
+        format!(" for {}", wanted.functions.join(", "))
+    } else {
+        String::new()
+    }
+}
+
+/// `2.34`, or one of the few versions with a name.
+fn glibc_version(name: &str) -> Option<Version> {
+    match name {
+        "ABI_DT_RELR" => Some(Version::new(2, 36, 0)),
+        _ => name.parse().ok(),
+    }
+}
+
+/// glibc has not always known every processor.
+fn possible(version: Version, arch: &str) -> Version {
+    let first = match arch {
+        "arm64" | "ppc64le" => Version::new(2, 17, 0),
+        "loongarch64" => Version::new(2, 36, 0),
+        "riscv64" => Version::new(2, 27, 0),
+        _ => return version,
+    };
+    version.max(first)
+}
+
+/// The oldest glibc that the name of a wheel for Python promises, such as
+/// `manylinux_2_17_x86_64`.
+fn promised(package: &str) -> Option<Version> {
+    let tags = package.strip_suffix(".whl")?.rsplit('-').next()?;
+    let of_tag = |tag: &str| {
+        let rest = tag.strip_prefix("manylinux")?;
+        let old = [
+            ("1_", Version::new(2, 5, 0)),
+            ("2010_", Version::new(2, 12, 0)),
+            ("2014_", Version::new(2, 17, 0)),
+        ];
+        if let Some((_, version)) = old.iter().find(|(name, _)| rest.starts_with(name)) {
+            return Some(*version);
+        }
+        let mut numbers = rest.strip_prefix('_')?.split('_');
+        let major = numbers.next()?.parse().ok()?;
+        Some(Version::new(major, numbers.next()?.parse().ok()?, 0))
+    };
+    tags.split('.').filter_map(of_tag).min()
+}
+
+fn is_musl(library: &str) -> bool {
+    library == "libc.so" || library.starts_with("libc.musl-") || library.starts_with("ld-musl-")
+}
+
+fn is_for_musl(facts: &Facts) -> bool {
+    let interpreter = facts.interpreter.as_deref().unwrap_or_default();
+    interpreter.contains("/ld-musl-") || facts.needed.iter().any(|name| is_musl(name))
+}
+
+/// How to build for an old glibc.
+fn older_glibc(oldest: Version, arch: &str, toolchain: Option<Toolchain>) -> Option<Fix> {
+    let arch = if arch == "arm64" { "aarch64" } else { arch };
+    if !["aarch64", "x86_64"].contains(&arch) {
+        return None;
+    }
+    let (how, line) = match toolchain {
+        Some(Toolchain::Go) => (
+            "build without C, if the program does not need it",
+            "CGO_ENABLED=0".to_owned(),
+        ),
+        Some(Toolchain::Rust) => (
+            "with https://github.com/rust-cross/cargo-zigbuild",
+            format!("cargo zigbuild --release --target {arch}-unknown-linux-gnu.{oldest}"),
+        ),
+        _ => {
+            let image = match (oldest.major, oldest.minor) {
+                (2, ..28) => "manylinux2014",
+                (2, ..34) => "manylinux_2_28",
+                _ => "manylinux_2_34",
+            };
+            (
+                "for example in this container, with your own command at the end",
+                format!(
+                    "docker run --rm -v \"$PWD:/src\" -w /src quay.io/pypa/{image}_{arch} make"
+                ),
+            )
+        }
+    };
+    Some(Fix {
+        toolchain: toolchain.filter(|t| [Toolchain::Go, Toolchain::Rust].contains(t)),
+        how,
+        line,
+    })
+}

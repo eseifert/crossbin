@@ -52,7 +52,7 @@ Examples:
 For Go, CMake and Meson, see
 https://github.com/eseifert/crossbin/blob/main/docs/guide.md";
 
-/// Check and run Windows and macOS binaries on Linux.
+/// Check Windows, macOS and Linux binaries, and run them on Linux.
 #[derive(Parser)]
 #[command(version, after_help = MORE)]
 struct Cli {
@@ -79,6 +79,10 @@ enum Command {
         /// version that a file asks for is accepted.
         #[arg(long, value_name = "VERSION")]
         min_macos: Option<Version>,
+        /// Oldest version of the GNU C library that has to work on Linux, such as
+        /// 2.35 [default: 2.28, or what the name of a Python wheel promises]
+        #[arg(long, value_name = "VERSION")]
+        min_glibc: Option<Version>,
         /// Leave out what this rule finds. Can be used several times.
         #[arg(long, value_name = "RULE", value_parser = known_rule)]
         ignore: Vec<String>,
@@ -151,6 +155,7 @@ fn main() -> ExitCode {
             paths,
             min_windows,
             min_macos,
+            min_glibc,
             ignore,
             strict,
             format,
@@ -159,6 +164,7 @@ fn main() -> ExitCode {
             let options = Options {
                 min_windows,
                 min_macos,
+                min_glibc,
             };
             let mut checked = check_paths(&paths, &options, &ignore);
             let given = |option| {
@@ -175,6 +181,13 @@ fn main() -> ExitCode {
                 if windows {
                     checked.assumed.push(format!(
                         "has to work on Windows {min_windows} and later (--min-windows)"
+                    ));
+                }
+                let linux = has(System::Elf) && !given("min_glibc");
+                if linux {
+                    checked.assumed.push(format!(
+                        "has to work with glibc {} and later, unless the name of a wheel promises something else (--min-glibc)",
+                        Options::OLDEST_GLIBC
                     ));
                 }
                 if macos {

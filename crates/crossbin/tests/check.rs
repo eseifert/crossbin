@@ -7,7 +7,7 @@ mod binaries;
 
 use std::{collections::BTreeSet, fs, path::Path, process::Command};
 
-use binaries::pe;
+use binaries::{elf, pe};
 
 fn check(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
@@ -63,6 +63,18 @@ fn a_single_binary_gets_its_own_report() {
     let (code, out, _) = check(dir.path(), &["--min-macos", "11", "a.dll"]);
     let assumed = "  assumed: has to work on Windows 10.0.17763 and later (--min-windows)\n";
     assert_eq!((code, out), (Some(0), format!("{result}{assumed}")));
+
+    let library = elf::File {
+        wanted: &[("libc.so.6", "GLIBC_2.34")],
+        ..elf::File::default()
+    };
+    fs::write(dir.path().join("a.so"), library.build()).unwrap();
+    let (code, out, _) = check(dir.path(), &["a.so"]);
+    assert_eq!(code, Some(1));
+    assert!(out.contains("\n  assumed: has to work with glibc 2.28 and later"));
+    let (code, out, _) = check(dir.path(), &["a.so", "--min-glibc", "2.34"]);
+    let result = "a.so (x86_64): no problems found\n";
+    assert_eq!((code, &*out), (Some(0), result));
 }
 
 #[test]

@@ -5,8 +5,10 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 
+mod distributions;
 mod host;
 mod libcxx;
+mod linux;
 mod macos;
 mod manifest;
 mod names;
@@ -30,6 +32,7 @@ pub use rules::{explain, rules};
 pub use toolchain::Toolchain;
 pub use version::Version;
 
+use linux::Libraries;
 use macos::{Dylibs, Promise, Surroundings};
 use package::{Found, Package};
 
@@ -40,6 +43,14 @@ pub struct Options {
     pub min_windows: Version,
     /// Oldest macOS version that has to work. `None` accepts whatever the binary declares.
     pub min_macos: Option<Version>,
+    /// Oldest version of the GNU C library that has to work on Linux. `None` means
+    /// what the name of a Python wheel promises, or else 2.28, which RHEL 8 has.
+    pub min_glibc: Option<Version>,
+}
+
+impl Options {
+    /// The glibc of RHEL 8, which gets support until 2029.
+    pub const OLDEST_GLIBC: Version = Version::new(2, 28, 0);
 }
 
 impl Default for Options {
@@ -48,6 +59,7 @@ impl Default for Options {
             // Windows 10 1809, the oldest with regular support, until 2029.
             min_windows: Version::new(10, 0, 17763),
             min_macos: None,
+            min_glibc: None,
         }
     }
 }
@@ -114,7 +126,7 @@ pub enum Format {
     Pe,
     /// macOS.
     MachO,
-    /// Linux and others. [`identify`] knows it, but there are no checks for it.
+    /// Linux.
     Elf,
 }
 
@@ -157,6 +169,8 @@ pub enum Gap {
     /// A Windows file is part of a macOS app. Tools for Python, for example,
     /// bring such files along, and nobody can start them there.
     WindowsFilesInApp,
+    /// The file is for this system, for which there are no checks.
+    OtherSystem(&'static str),
 }
 
 impl fmt::Display for Gap {
@@ -175,6 +189,7 @@ impl fmt::Display for Gap {
             Self::WindowsFilesInApp => {
                 f.write_str("Windows files in macOS apps, because nobody can start them there")
             }
+            Self::OtherSystem(system) => write!(f, "files for {system}, for which there are no checks"),
         }
     }
 }
@@ -197,7 +212,7 @@ impl Report {
 pub enum Error {
     /// It could not be read.
     Io(io::Error),
-    /// Not a Windows or macOS binary.
+    /// Not a Windows, macOS or Linux binary.
     Unsupported,
     /// A package of a kind that has to be unpacked first.
     Unopened,
@@ -209,7 +224,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(e) => e.fmt(f),
-            Self::Unsupported => f.write_str("not a Windows or macOS binary"),
+            Self::Unsupported => f.write_str("not a Windows, macOS or Linux binary"),
             Self::Unopened => f.write_str("unpack it first, for example with 7-Zip"),
             Self::Malformed(e) => write!(f, "damaged file: {e}"),
         }
@@ -265,6 +280,7 @@ enum Facts {
     Windows(windows::Facts),
     /// One entry per architecture.
     MacOs(Vec<(String, macos::Facts)>),
+    Linux(linux::Facts),
 }
 
 impl Binary {
@@ -278,7 +294,11 @@ impl Binary {
                     .map(|(arch, slice)| Ok((arch, macos::read(slice)?)))
                     .collect::<Result<_, Error>>()?,
             ),
-            Format::Elf => return Err(Error::Unsupported),
+            // Programs for graphics cards and the like have this format, too.
+            Format::Elf if identity.arches.iter().any(|arch| arch.starts_with("elf-")) => {
+                return Err(Error::Unsupported);
+            }
+            Format::Elf => Facts::Linux(linux::read(data)?),
         };
         Ok(Self {
             path: path.to_owned(),
@@ -298,14 +318,21 @@ impl Binary {
     fn windows(&self) -> Option<&windows::Facts> {
         match &self.facts {
             Facts::Windows(facts) => Some(facts),
-            Facts::MacOs(_) => None,
+            _ => None,
         }
     }
 
     fn macos(&self, arch: &str) -> Option<&macos::Facts> {
         match &self.facts {
             Facts::MacOs(slices) => Some(&slices.iter().find(|slice| slice.0 == arch)?.1),
-            Facts::Windows(_) => None,
+            _ => None,
+        }
+    }
+
+    fn linux(&self) -> Option<&linux::Facts> {
+        match &self.facts {
+            Facts::Linux(facts) => Some(facts),
+            _ => None,
         }
     }
 }
@@ -354,6 +381,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     for package in packages {
         let dlls = Dlls::of(package);
         let dylibs = Dylibs::of(package);
+        let libraries = Libraries::of(package);
         for binary in &package.binaries {
             let mut report = Report {
                 path: binary.path.clone(),
@@ -390,6 +418,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                         macos::judge(facts, arch, label, &around, options, &mut report);
                     }
                     report.not_checked.push(Gap::MacFunctions);
+                }
+                Facts::Linux(facts) => {
+                    linux::judge(facts, binary, package, &libraries, options, &mut report);
                 }
             }
             report.findings.sort_by_key(|f| f.severity);
@@ -578,7 +609,7 @@ fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> 
     fn slices(binary: &Binary) -> impl Iterator<Item = &(String, macos::Facts)> {
         match &binary.facts {
             Facts::MacOs(slices) => slices.iter(),
-            Facts::Windows(_) => [].iter(),
+            _ => [].iter(),
         }
     }
     let app = app_of(&library.path);
@@ -683,7 +714,12 @@ fn elf_arch(data: &[u8]) -> String {
     match machine {
         3 => "i386".into(),
         62 => "x86_64".into(),
+        21 if data.get(5) == Some(&1) => "ppc64le".into(),
+        22 => "s390x".into(),
+        40 => "arm".into(),
         183 => "arm64".into(),
+        243 => "riscv64".into(),
+        258 => "loongarch64".into(),
         other => format!("elf-machine-{other}"),
     }
 }

@@ -152,6 +152,9 @@ pub enum Gap {
     MacFunctions,
     /// The file is an installer, or a program that unpacks itself.
     PackedFiles,
+    /// A Windows file is part of a macOS app. Tools for Python, for example,
+    /// bring such files along, and nobody can start them there.
+    WindowsFilesInApp,
 }
 
 impl fmt::Display for Gap {
@@ -167,6 +170,9 @@ impl fmt::Display for Gap {
             Self::PackedFiles => f.write_str(
                 "the files packed into an installer; unpack it first, for example with 7-Zip",
             ),
+            Self::WindowsFilesInApp => {
+                f.write_str("Windows files in macOS apps, because nobody can start them there")
+            }
         }
     }
 }
@@ -355,6 +361,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                 not_checked: Vec::new(),
             };
             match &binary.facts {
+                Facts::Windows(_) if app_of(&binary.path).is_some() => {
+                    report.not_checked.push(Gap::WindowsFilesInApp);
+                }
                 Facts::Windows(facts) => {
                     if facts.packed {
                         report.not_checked.push(Gap::PackedFiles);
@@ -555,6 +564,12 @@ impl Assemblies {
     }
 }
 
+/// The directory of the macOS app that the file is in.
+fn app_of(file: &Path) -> Option<&Path> {
+    let mut dirs = file.ancestors().skip(1);
+    dirs.find(|dir| dir.extension().is_some_and(|extension| extension == "app"))
+}
+
 /// The architectures of the programs that load a library, if they are known and
 /// the library has at least one of them. Nobody loads its other parts.
 fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> {
@@ -564,10 +579,7 @@ fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> 
             Facts::Windows(_) => [].iter(),
         }
     }
-    let app = library
-        .path
-        .ancestors()
-        .find(|dir| dir.extension().is_some_and(|extension| extension == "app"));
+    let app = app_of(&library.path);
     let own: BTreeSet<&str> = slices(library).map(|(arch, _)| arch.as_str()).collect();
     if own.len() < 2 || slices(library).any(|(_, facts)| facts.program) {
         return None;

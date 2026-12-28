@@ -36,6 +36,8 @@ pub(crate) struct Facts {
     pub minimum: Option<Version>,
     sdk: Option<Version>,
     dylibs: Vec<Dylib>,
+    /// Under which others refer to this library.
+    install_name: Option<String>,
     /// The names of what others can use, if they are readable.
     exports: Option<Names>,
     rpaths: Vec<String>,
@@ -92,6 +94,11 @@ impl<'a> Dylibs<'a> {
             .and_then(|name| self.files.get(name));
         (files.into_iter().flatten().copied())
             .filter(move |file| file.macos(arch).is_some_and(|facts| !facts.program))
+    }
+
+    fn has_install_name(&self, name: &str, arch: &str) -> bool {
+        let mut files = self.find(name, arch).filter_map(|file| file.macos(arch));
+        files.any(|facts| facts.install_name.as_deref() == Some(name))
     }
 
     /// Whether some library with this name has the symbol, or at least nothing
@@ -259,12 +266,18 @@ pub(crate) fn judge(
 
     for dylib in &facts.dylibs {
         let path = &dylib.path;
-        let severity = if dylib.optional {
+        let mut severity = if dylib.optional {
             Severity::Warning
         } else {
             Severity::Error
         };
-        let Some((rule, problem, mut help)) = judge_dylib(path, facts, around) else {
+        let Some(Missing {
+            rule,
+            mut problem,
+            mut help,
+            certain,
+        }) = judge_dylib(path, facts, around)
+        else {
             let missing: Vec<&str> = (dylib.symbols.iter())
                 .filter(|symbol| !around.libraries.may_have(path, symbol, arch, 0))
                 .map(String::as_str)
@@ -283,6 +296,15 @@ pub(crate) fn judge(
             }
             continue;
         };
+        // Once it is loaded, macOS finds a library by this name alone. Python, for
+        // example, often loads them one after the other.
+        let known = !facts.program && around.libraries.has_install_name(path, arch);
+        if known {
+            problem += ", so something else has to load it first";
+        }
+        if known || !certain {
+            severity = Severity::Warning;
+        }
         let fix = elsewhere(path, arch, around).map(|place| {
             help = "the package has this library, but in another place";
             Fix {
@@ -352,11 +374,16 @@ fn compare(
     }
 }
 
-fn judge_dylib(
-    path: &str,
-    facts: &Facts,
-    around: &Surroundings<'_>,
-) -> Option<(&'static str, String, &'static str)> {
+/// Why a library is not there.
+struct Missing {
+    rule: &'static str,
+    problem: String,
+    help: &'static str,
+    /// The binary does not look at places that Crossbin has not seen.
+    certain: bool,
+}
+
+fn judge_dylib(path: &str, facts: &Facts, around: &Surroundings<'_>) -> Option<Missing> {
     if is_system_path(path) {
         return None;
     }
@@ -367,50 +394,55 @@ fn judge_dylib(
             .chain(&around.programs)
             .flat_map(|(dir, facts)| facts.rpaths.iter().map(|rpath| (*dir, rpath.as_str())))
             .collect();
-        let found = rpaths.iter().any(|(dir, rpath)| {
+        let mut certain = true;
+        for (dir, rpath) in &rpaths {
             let rpath = rpath.trim_end_matches('/');
-            is_system_path(&format!("{rpath}/{file}"))
-                || resolve(rpath, dir, around)
-                    .iter()
-                    .any(|base| around.package.exists(&base.join(file)))
-        });
-        return (!found).then(|| {
-            let problem = if rpaths.is_empty() {
+            if is_system_path(&format!("{rpath}/{file}")) {
+                return None;
+            }
+            for base in resolve(rpath, dir, around) {
+                let library = base.join(file);
+                if around.package.exists(&library) {
+                    return None;
+                }
+                certain &= !around.package.is_outside(&library);
+            }
+        }
+        // Programs of a package often have the same.
+        let mut tried: Vec<&str> = Vec::new();
+        for (_, rpath) in &rpaths {
+            if !tried.contains(rpath) {
+                tried.push(rpath);
+            }
+        }
+        return Some(Missing {
+            rule: "mac-missing-dylib",
+            problem: if tried.is_empty() {
                 "the binary has no rpath to look it up in".to_owned()
             } else {
-                // Programs of a package often have the same.
-                let mut tried: Vec<&str> = Vec::new();
-                for (_, rpath) in &rpaths {
-                    if !tried.contains(rpath) {
-                        tried.push(rpath);
-                    }
-                }
                 format!("not found in any rpath ({})", tried.join(", "))
-            };
-            (
-                "mac-missing-dylib",
-                problem,
-                "ship the library and add an rpath such as @executable_path/../lib",
-            )
+            },
+            help: "ship the library and add an rpath such as @executable_path/../lib",
+            certain,
         });
     }
     let places = resolve(path, around.dir, around);
     if !places.is_empty() {
         let found = places.iter().any(|file| around.package.exists(file));
-        return (!found).then(|| {
-            (
-                "mac-missing-dylib",
-                "not where the binary expects it".to_owned(),
-                "ship the library along with the binary",
-            )
+        return (!found).then(|| Missing {
+            rule: "mac-missing-dylib",
+            problem: "not where the binary expects it".to_owned(),
+            help: "ship the library along with the binary",
+            certain: !places.iter().any(|file| around.package.is_outside(file)),
         });
     }
-    Some((
-        "mac-foreign-dylib",
-        "this path exists only where the library was installed separately, for example by Homebrew"
+    Some(Missing {
+        rule: "mac-foreign-dylib",
+        problem: "this path exists only where the library was installed separately, for example by Homebrew"
             .to_owned(),
-        "link it statically, or ship it and rewrite the path with install_name_tool",
-    ))
+        help: "link it statically, or ship it and rewrite the path with install_name_tool",
+        certain: true,
+    })
 }
 
 /// Where the package has a library that is not where the binary looks for it.
@@ -514,6 +546,9 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
             {
                 found.minimum = Some(version(build.minos.get(endian)));
                 found.sdk = Some(version(build.sdk.get(endian)));
+            }
+            LoadCommandVariant::IdDylib(dylib) => {
+                found.install_name = Some(text(command.string(endian, dylib.dylib.name)?));
             }
             LoadCommandVariant::Dylib(dylib) => {
                 found.dylibs.push(Dylib {

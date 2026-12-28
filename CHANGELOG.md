@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` finds the DLLs of side-by-side assemblies, which are directories with a manifest that a program names in its own manifest. Blender, for example, got more than a hundred false errors.
 - New rule `win-missing-assembly`: the manifest of a program names a side-by-side assembly that is not there.
 - New rule `win-old-common-controls`: a program uses a function such as `TaskDialogIndirect`, but its manifest does not ask for the version of `comctl32.dll` that has it.
+- `crossbin check` has fewer false alarms: Node modules may use `node.exe`, Windows files inside a macOS app are left out, and a missing macOS library is only a warning if the package alone cannot settle it.
 - `crossbin check` gives up on files that would need endless time or memory because all their entries point to the same long name.
 - `crossbin check` needs up to a quarter less memory for packages with large libraries.
 

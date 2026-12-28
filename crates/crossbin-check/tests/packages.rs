@@ -13,10 +13,10 @@ use std::{
 };
 
 use binaries::{
-    macho::{self, ARM64, LOAD_DYLIB, RPATH, X86_64},
+    macho::{self, ARM64, ID_DYLIB, LOAD_DYLIB, RPATH, X86_64},
     pe,
 };
-use crossbin_check::{Checked, Error, Options, Severity, check_all};
+use crossbin_check::{Checked, Error, Gap, Options, Severity, check_all};
 use flate2::{Compression, write::GzEncoder};
 use tempfile::TempDir;
 
@@ -216,6 +216,7 @@ fn knows_what_the_host_of_a_library_brings_along() {
             "i/x.so",
             pe::library(&["x64-ucrt-ruby400.dll", "VCRUNTIME140.dll"]),
         ),
+        ("j/x.node", pe::library(&["node.exe", "VCRUNTIME140.dll"])),
     ];
     let host = "win-host-runtime";
     let missing = "win-vc-runtime";
@@ -233,6 +234,7 @@ fn knows_what_the_host_of_a_library_brings_along() {
             expect("g/x.pyd", host, Severity::Info),
             expect("h/php_x.dll", host, Severity::Info),
             expect("i/x.so", missing, Severity::Error),
+            expect("j/x.node", missing, Severity::Error),
         ]
     );
 }
@@ -659,6 +661,76 @@ fn misses_the_plugin_that_qt_needs() {
         library(),
     );
     assert_eq!(rules(&[exe, dylib, plugin]), []);
+}
+
+#[test]
+fn leaves_out_windows_files_in_macos_apps() {
+    let program = pe::build(&[("VCRUNTIME140.dll", &[])], (6, 0));
+    let dir = directory(&[
+        (
+            "My.app/Contents/Resources/setuptools/cli.exe",
+            program.clone(),
+        ),
+        ("other/cli.exe", program),
+    ]);
+    let checked = check_all(dir.path(), &Options::default());
+    assert_eq!(
+        findings(dir.path(), &checked),
+        [expect("other/cli.exe", "win-vc-runtime", Severity::Error)]
+    );
+    assert_eq!(checked.reports[0].not_checked, [Gap::WindowsFilesInApp]);
+}
+
+#[test]
+fn admits_what_only_the_whole_installation_can_tell() {
+    let library = |name, rpath| {
+        let commands = [
+            macho::min_version(11),
+            macho::signature(),
+            macho::path(LOAD_DYLIB, name),
+            macho::path(RPATH, rpath),
+        ];
+        macho::library(ARM64, &commands)
+    };
+    let id = [
+        macho::min_version(11),
+        macho::signature(),
+        macho::path(ID_DYLIB, "@rpath/core.so"),
+    ];
+    let files = [
+        // Python loads it before, and macOS then goes by the name.
+        ("a/core.so", macho::library(ARM64, &id)),
+        (
+            "a/more.so",
+            library("@rpath/core.so", "@loader_path/../lib"),
+        ),
+        (
+            "a/typo.so",
+            library("@rpath/c0re.so", "@loader_path/../lib"),
+        ),
+        // npm installs packages side by side.
+        (
+            "b.tgz",
+            tar_gz(&[(
+                "package/lib/x.node",
+                library("@rpath/y.dylib", "@loader_path/../../../y/lib"),
+            )]),
+        ),
+    ];
+    let mut all = found(&files);
+    all.retain(|(_, rule, _)| *rule == "mac-missing-dylib");
+    assert_eq!(
+        all,
+        [
+            expect("a/more.so", "mac-missing-dylib", Severity::Warning),
+            expect("a/typo.so", "mac-missing-dylib", Severity::Error),
+            expect(
+                "b.tgz/package/lib/x.node",
+                "mac-missing-dylib",
+                Severity::Warning
+            ),
+        ]
+    );
 }
 
 #[test]

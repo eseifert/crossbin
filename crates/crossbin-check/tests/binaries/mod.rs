@@ -170,6 +170,7 @@ pub mod pe {
 pub mod macho {
     pub const X86_64: u32 = 0x0100_0007;
     pub const ARM64: u32 = 0x0100_000c;
+    pub const ID_DYLIB: u32 = 0xd;
     pub const LOAD_DYLIB: u32 = 0xc;
     pub const LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
     pub const REEXPORT_DYLIB: u32 = 0x8000_001f;

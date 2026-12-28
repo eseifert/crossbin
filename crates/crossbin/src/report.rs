@@ -67,29 +67,18 @@ fn text_of(checked: &Checked) -> Vec<String> {
             .iter()
             .map(|text| format!("  assumed: {text}")),
     );
-    let gaps = || {
-        checked
-            .reports
-            .iter()
-            .flat_map(|report| &report.not_checked)
-    };
-    let functions = gaps()
-        .map(|gap| match gap {
-            Gap::WindowsFunctions(count) => *count,
-            Gap::MacFunctions | Gap::PackedFiles => 0,
-        })
-        .sum();
-    if functions > 0 {
-        lines.push(format!(
-            "  not checked: {}",
-            Gap::WindowsFunctions(functions)
-        ));
-    }
-    for gap in [Gap::MacFunctions, Gap::PackedFiles] {
-        if gaps().any(|other| *other == gap) {
-            lines.push(format!("  not checked: {gap}"));
+    let mut functions = 0;
+    let mut gaps = BTreeSet::new();
+    for gap in checked.reports.iter().flat_map(|r| &r.not_checked) {
+        match gap {
+            Gap::WindowsFunctions(count) => functions += count,
+            other => drop(gaps.insert(*other)),
         }
     }
+    if functions > 0 {
+        gaps.insert(Gap::WindowsFunctions(functions));
+    }
+    lines.extend(gaps.iter().map(|gap| format!("  not checked: {gap}")));
     lines
 }
 

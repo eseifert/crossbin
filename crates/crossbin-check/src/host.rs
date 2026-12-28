@@ -11,6 +11,7 @@ use crate::windows::versioned;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Host {
     Java,
+    Node,
     Php,
     Python,
     Ruby,
@@ -35,7 +36,10 @@ impl Host {
 
     /// Libraries that call their host by its DLL can only be loaded by it.
     pub fn of_dll(dll: &str) -> Option<Self> {
-        if versioned(dll, "python", &["", "t"]) {
+        if dll == "node.exe" {
+            // Electron and others have it built in, under another name.
+            Some(Self::Node)
+        } else if versioned(dll, "python", &["", "t"]) {
             Some(Self::Python)
         } else if versioned(dll, "php", &["", "ts"]) {
             Some(Self::Php)
@@ -60,8 +64,8 @@ impl Host {
                 // Does not start without the redistributable.
                 Self::Php => current_runtime || dll == "msvcp140.dll",
                 Self::Python => current_runtime,
-                // Is compiled with MinGW.
-                Self::Ruby => false,
+                // Node has the runtime built in, and Ruby is compiled with MinGW.
+                Self::Node | Self::Ruby => false,
             }
     }
 }

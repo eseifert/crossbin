@@ -151,7 +151,12 @@ install_name_tool -change /opt/homebrew/lib/libfoo.dylib @loader_path/libfoo.dyl
 
 ## `mac-missing-dylib`
 
-*error.* The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`. `@executable_path` stands for the directory of the running program, so helper programs in subdirectories need another path than the main program. If the library is somewhere else in the package, Crossbin prints a command that changes the path, see [`mac-foreign-dylib`](#mac-foreign-dylib).
+*error* or *warning*. The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`. `@executable_path` stands for the directory of the running program, so helper programs in subdirectories need another path than the main program. If the library is somewhere else in the package, Crossbin prints a command that changes the path, see [`mac-foreign-dylib`](#mac-foreign-dylib).
+
+It is only a *warning* if the package alone cannot settle it:
+
+- One of the paths leads out of the package. npm, for example, installs packages side by side, and one of them can have the library of another.
+- The package has a library with exactly this name (`@rpath/libfoo.dylib`), but in a place where the file does not look. This works if something else has loaded the library before.
 
 ## `mac-broken-signature`
 

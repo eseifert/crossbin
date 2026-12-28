@@ -27,6 +27,8 @@ pub(crate) struct Package {
     pub host: Option<Host>,
     /// The file name, if it is an archive.
     pub name: Option<String>,
+    /// The archive, or the directory that was searched.
+    pub root: Option<PathBuf>,
     pub binaries: Vec<Binary>,
     /// The oldest macOS that each app asks for, by its directory.
     pub apps: BTreeMap<PathBuf, Version>,
@@ -103,6 +105,24 @@ impl Package {
                 .unwrap_or_default(),
         }
     }
+
+    /// Whether a path leads out of what was looked at, for example from one npm
+    /// package to another.
+    pub fn is_outside(&self, path: &Path) -> bool {
+        let root = self.root.as_ref();
+        let Some(inside) = root.and_then(|root| path.strip_prefix(root).ok()) else {
+            return false;
+        };
+        let mut depth = 0;
+        inside.components().any(|part| {
+            match part {
+                Component::Normal(_) => depth += 1,
+                Component::ParentDir => depth -= 1,
+                _ => {}
+            }
+            depth < 0
+        })
+    }
 }
 
 fn is_manifest(path: &Path) -> bool {
@@ -147,6 +167,7 @@ pub(crate) fn find(path: &Path) -> Found {
     let mut found = Found::default();
     let mut loose = Package::default();
     if path.is_dir() {
+        loose.root = Some(path.to_owned());
         found.walk(path, &mut loose);
     } else if let Some(archive) = Archive::of(path) {
         found.open(path, archive);
@@ -203,6 +224,7 @@ impl Found {
         let mut package = Package {
             host: Host::of_package(path),
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            root: Some(path.to_owned()),
             ..Package::default()
         };
         let result = archive.each_file(path, &mut |name, data| {

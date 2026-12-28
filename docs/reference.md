@@ -58,7 +58,8 @@ All loose files of a directory count as one package, and so do the contents of e
 - If the manifest of a Windows program names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) of the package, the program and its libraries also find the DLLs that the assembly lists.
 - Python extensions also find the DLLs in a directory `*.libs`, where [delvewheel](https://github.com/adang1345/delvewheel) puts them.
 - macOS libraries can use the rpaths of the programs of the package.
-- Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Ruby for Windows has none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`) or by the host's DLL that they use, so check packages as they are, not unpacked.
+- Windows files inside a macOS app are not judged, because nobody can start them there. The report says so with a line `not checked`.
+- Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Node and Ruby for Windows have none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`) or by the host's DLL that they use, so check packages as they are, not unpacked.
 - The macOS versions of libraries are compared with those of other files, see [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version).
 
 ### Windows versions
@@ -98,7 +99,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version) | any | The file needs a newer macOS than it should |
 | [`mac-no-version`](../crates/crossbin-check/RULES.md#mac-no-version) | warning | The file does not say which macOS it needs |
 | [`mac-foreign-dylib`](../crates/crossbin-check/RULES.md#mac-foreign-dylib) | error | A library is expected where only a package manager puts it |
-| [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error | A library of the package is missing |
+| [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error, warning | A library of the package is missing |
 | [`mac-missing-symbol`](../crates/crossbin-check/RULES.md#mac-missing-symbol) | error | A library of the package lacks something that is needed |
 | [`mac-missing-qt-plugin`](../crates/crossbin-check/RULES.md#mac-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`mac-duplicate-rpath`](../crates/crossbin-check/RULES.md#mac-duplicate-rpath) | error | The same rpath twice, which newer versions of macOS refuse |

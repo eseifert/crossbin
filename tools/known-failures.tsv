@@ -1,0 +1,16 @@
+# Releases that did not start for their users, and those that solved it, for
+# known-failures.sh. The columns, with a tab between them: the report, the errors
+# that Crossbin has to find (- for none), the SHA-256 checksum, and the address.
+uutils/coreutils#10929	win-vc-runtime	f223058a51e8a2a4b92d9f1a1b2954f7a02b6d0f42e4a7e0413fcdb93be2e287	https://github.com/uutils/coreutils/releases/download/0.6.0/coreutils-0.6.0-x86_64-pc-windows-msvc.zip
+uutils/coreutils#10929	-	df878e29fc738bc4273e85c9d2c35ab898e31568021e6baf1c330c7961943c8f	https://github.com/uutils/coreutils/releases/download/0.7.0/coreutils-0.7.0-x86_64-pc-windows-msvc.zip
+typst/typst#4242	mac-foreign-dylib	80af70250cd48644df36c84ced8f3e66c10903ee40cf98fe42368b42bcdc8bba	https://github.com/typst/typst/releases/download/v0.11.1/typst-aarch64-apple-darwin.tar.xz
+typst/typst#4242	-	0e7e7b370b240dab104654bad1ceffdbbcb17b1c98ee8b7778360ddad479fb5d	https://github.com/typst/typst/releases/download/v0.12.0/typst-aarch64-apple-darwin.tar.xz
+inducer/meshpy#150	win-mingw-runtime	4a45fc1183c199f3aebfce99624e6c12297939bdea101f7358ac8cfd093ab0cf	https://files.pythonhosted.org/packages/f9/59/281a98f7e184ec1c0410a5e427954855c74709e06cfc11fc885f829909f3/meshpy-2025.1.1-cp313-cp313-win_amd64.whl
+inducer/meshpy#150	-	94cd31e7205577b9d6c464a94b152c4a6abefd5e6425a72c7f1632388f725c76	https://files.pythonhosted.org/packages/d0/5b/f78ef578e730c58bbd5e9025aa1ccd699dc0aa4107fb614615015881e9da/meshpy-2026.1.1-cp313-cp313-win_amd64.whl
+pnpm/pnpm#18983	win-vc-runtime	cac3c37ac0efb23c9465422664f0916be8ef3003a5fd2b3e40823e5c7db58b35	https://github.com/pnpm/pnpm/releases/download/pnpr%400.1.0-alpha.23/pnpr-win32-x64.zip
+pnpm/pnpm#18983	-	5f564e17ce657d279fa51259023cd82aa8e9190f8973beb5cd271d5553b15274	https://github.com/pnpm/pnpm/releases/download/pnpr%400.1.0-alpha.25/pnpr-win32-x64.zip
+earlephilhower/pico-quick-toolchain#30	win-mingw-runtime	1e0753f80f7db59cfba18656981d48567aa99fa2126a0b7d2f915c8637219a4d	https://github.com/earlephilhower/pico-quick-toolchain/releases/download/2.1.0-a/x86_64-w64-mingw32.arm-none-eabi-d3d2e6b.230911.zip
+earlephilhower/pico-quick-toolchain#30	-	97dda385e4c20a228bfe59b8d61ebb23f2f419e9ebd4d04fb57980a6a1e6edd2	https://github.com/earlephilhower/pico-quick-toolchain/releases/download/2.1.0-a/x86_64-w64-mingw32.arm-none-eabi-d3d2e6b.230911-v2.zip
+haskell/ghcup-hs#745	win-mingw-runtime	c80008f5d7b19770fbfbe7759136c0f6313de0cfd6d2c9b5e60438ce29d23f29	https://github.com/haskell/ghcup-hs/releases/download/v0.1.19.0/x86_64-mingw64-ghcup-0.1.19.0.exe
+haskell/ghcup-hs#745	-	8cac0e2cbd1ffe8609fc457ac491dea3b98d9332966a46b8f643a6d42ffc22b1	https://downloads.haskell.org/ghcup/0.1.19.2/x86_64-mingw64-ghcup-0.1.19.2.exe
+erigontech/erigon#9063	win-mingw-runtime	d8a09964653966172ee39f507e73a3821026efec0385d691a4966aeb9afda523	https://github.com/erigontech/erigon/releases/download/v2.55.1/erigon_2.55.1_windows_amd64.tar.gz

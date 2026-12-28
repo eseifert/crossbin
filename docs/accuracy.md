@@ -18,6 +18,24 @@ It does not see:
 
 For Linux, we compared the results with the tools that come with it. In 2338 files, among them those of Blender, FreeCAD, Neovim, OpenCV, PowerShell and VSCodium, Crossbin found the same newest version of glibc as `objdump`.
 
+### Would it have found problems that users reported?
+
+In December 2026 we checked releases that did not start for their users, and the later ones that solved it:
+
+| Report | What was missing | In the broken release | In the solved one |
+|---|---|---|---|
+| [uutils/coreutils](https://github.com/uutils/coreutils/issues/10929) | Visual C++ runtime | found | no errors |
+| [pnpm](https://github.com/pnpm/pnpm/issues/18983), its program `pnpr` | Visual C++ runtime | found | no errors |
+| [Typst](https://github.com/typst/typst/issues/4242) | a library of Homebrew | found | no errors |
+| [MeshPy](https://github.com/inducer/meshpy/issues/150) | libraries of MinGW | found | no errors |
+| [pico-quick-toolchain](https://github.com/earlephilhower/pico-quick-toolchain/issues/30) | libraries of MinGW | found | no errors |
+| [GHCup](https://github.com/haskell/ghcup-hs/issues/745) | library of MinGW | found | no errors |
+| [Erigon](https://github.com/erigontech/erigon/issues/9063) | libraries of MinGW | found | we know of none |
+
+These are few, none is about Linux, and we chose them because `crossbin check` is made for such problems. So they do not tell how many others it misses. Do you know a release that did not start, and Crossbin finds nothing? Please [report it](https://github.com/eseifert/crossbin/issues).
+
+`tools/known-failures.sh` repeats this, so that no change to Crossbin loses one of these problems.
+
 ## `crossbin run`
 
 Wine and Darling are not Windows and macOS. A failure is worth looking at. A pass is a good sign, but no proof. Keep a run on the real systems before each release.

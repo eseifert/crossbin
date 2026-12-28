@@ -149,6 +149,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
       "format": "pe",
       "arches": ["x86_64"],
       "toolchain": "rust",
+      "role": "program",
       "needs": [
         {
           "windows": "8.0",
@@ -182,6 +183,10 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
 | `files[].arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
 | `files[].toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
+| `files[].role` | `program`; `linked` for a library without which a program in the package does not start; `unlinked` for a library that no program in the package links, such as a plugin; `library` if the package has no programs for this system |
+| `files[].programs` | The programs that link the library, directly or through others. Only for `linked` |
+| `files[].more` | `true` if there are more programs than those. Crossbin names up to 100 |
+| `files[].through` | A library that links this one, if no program does so directly |
 | `files[].needs` | What the file needs from the computer, even if that is no problem. Universal binaries have one entry for each architecture that something in the package uses. Empty if the file was not checked, and `not_checked` has the reason |
 | `files[].needs[].arch` | The architecture concerned, only for universal binaries |
 | `files[].needs[].windows` | The oldest Windows, going by the header of the file and the documentation of the functions that it needs to start. Functions without a documented version can need a newer one, and `not_checked` has their number |

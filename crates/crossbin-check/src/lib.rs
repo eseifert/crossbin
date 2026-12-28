@@ -175,6 +175,31 @@ pub struct Needs {
     pub libraries: BTreeSet<String>,
 }
 
+/// What a file is there for, as far as the links between the files tell.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(tag = "role", rename_all = "lowercase")]
+pub enum Role {
+    /// A program.
+    Program,
+    /// A library without which a program in the package does not start.
+    Linked {
+        /// These programs link it, directly or through other libraries.
+        programs: Vec<PathBuf>,
+        /// There are more programs than that.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
+        /// A library that links it, if no program does so directly.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        through: Option<PathBuf>,
+    },
+    /// A library that no program in the package links. Often, it is a plugin that
+    /// a program loads later, but it can also be left over.
+    Unlinked,
+    /// A library in a package without programs.
+    #[default]
+    Library,
+}
+
 /// The result for one binary.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
@@ -186,6 +211,9 @@ pub struct Report {
     /// What it was made with, if it is known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<Toolchain>,
+    /// Whether it is a program, or which program needs it.
+    #[serde(flatten)]
+    pub role: Role,
     /// What it needs from the computer, for each architecture that something in
     /// the package uses. Empty if the file was left out, see `not_checked`.
     pub needs: Vec<Needs>,
@@ -488,6 +516,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     let mut reports = Vec::new();
     let oldest = oldest_macos(packages);
     for package in packages {
+        let first = reports.len();
         let programs = Programs::of(package);
         let shipped = Shipped::of(package);
         let (dlls, dylibs, libraries) = (&shipped.dlls, &shipped.dylibs, &shipped.libraries);
@@ -496,6 +525,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                 path: binary.path.clone(),
                 identity: binary.identity.clone(),
                 toolchain: binary.toolchain,
+                role: Role::default(),
                 needs: Vec::new(),
                 findings: Vec::new(),
                 not_checked: Vec::new(),
@@ -545,6 +575,12 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
             }
             report.findings.sort_by_key(|f| f.severity);
             reports.push(report);
+        }
+        for (report, role) in reports[first..]
+            .iter_mut()
+            .zip(links::roles(package, &shipped))
+        {
+            report.role = role;
         }
     }
     reports

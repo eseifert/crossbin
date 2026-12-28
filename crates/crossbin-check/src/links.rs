@@ -4,9 +4,12 @@
 
 //! Follows the links between the files of a package.
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
+    path::Path,
+};
 
-use crate::{Binary, Dlls, Facts, linux::Libraries, macos::Dylibs, package::Package};
+use crate::{Binary, Dlls, Facts, Role, linux::Libraries, macos::Dylibs, package::Package};
 
 /// The number of a file, and one of its architectures.
 pub(crate) type Node<'a> = (usize, &'a str);
@@ -69,6 +72,105 @@ pub(crate) fn each<'a>(
                     let files = shipped.libraries.files(name, binary).take(MOST);
                     files.for_each(|file| add(arch, file));
                 }
+            }
+        }
+    }
+}
+
+/// What each file of a package is there for.
+pub(crate) fn roles<'a>(package: &'a Package, shipped: &Shipped<'a>) -> Vec<Role> {
+    let files = &package.binaries;
+    let mut links: HashMap<Node<'a>, Vec<Node<'a>>> = HashMap::new();
+    each(package, shipped, 0, |user, library| {
+        links.entry(user).or_default().push(library);
+    });
+    let programs = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.is_program());
+    let formats: BTreeSet<_> = programs
+        .clone()
+        .map(|(_, file)| file.identity.format)
+        .collect();
+    let mut roles: Vec<Role> = (files.iter())
+        .map(|file| match file {
+            file if file.is_program() => Role::Program,
+            file if formats.contains(&file.identity.format) => Role::Unlinked,
+            _ => Role::Library,
+        })
+        .collect();
+    let starts = |index: usize| {
+        let arches = files.get(index).map(|file| file.identity.arches.iter());
+        let arches = arches.into_iter().flatten();
+        arches.map(move |arch| (index, arch.as_str()))
+    };
+    let path = |index: usize| files.get(index).map(|file| file.path.clone());
+    // All programs at once, so that each library is visited once, and it is certain
+    // which ones are linked at all.
+    let programs: Vec<usize> = programs.map(|(index, _)| index).collect();
+    let mut unlimited = usize::MAX;
+    let all = programs.iter().copied().flat_map(starts);
+    follow(&links, all, &mut unlimited, |user, library| {
+        if let Some(role @ Role::Unlinked) = roles.get_mut(library) {
+            let is_program = programs.binary_search(&user).is_ok();
+            *role = Role::Linked {
+                programs: Vec::new(),
+                more: false,
+                through: path(user).filter(|_| !is_program),
+            };
+        }
+    });
+    // Then one by one, to name them.
+    let mut steps = MOST_STEPS;
+    for program in programs {
+        follow(&links, starts(program), &mut steps, |_, library| {
+            let Some(Role::Linked { programs, more, .. }) = roles.get_mut(library) else {
+                return;
+            };
+            if programs.len() >= MOST_PROGRAMS {
+                *more = true;
+            } else if let Some(path) = path(program)
+                && programs.last() != Some(&path)
+            {
+                programs.push(path);
+            }
+        });
+    }
+    if steps == 0 {
+        for role in &mut roles {
+            if let Role::Linked { more, .. } = role {
+                *more = true;
+            }
+        }
+    }
+    roles
+}
+
+/// Nobody reads more names than that.
+const MOST_PROGRAMS: usize = 100;
+
+/// Real packages need some thousands. A hostile one could take hours.
+const MOST_STEPS: usize = 5_000_000;
+
+/// Calls `found` with each file that is linked from `starts`, directly or through
+/// others, and before it the file that links it. Ends after so many `steps`.
+fn follow<'a>(
+    links: &HashMap<Node<'a>, Vec<Node<'a>>>,
+    starts: impl Iterator<Item = Node<'a>>,
+    steps: &mut usize,
+    mut found: impl FnMut(usize, usize),
+) {
+    let mut open: VecDeque<Node<'a>> = starts.collect();
+    let mut known: HashSet<Node<'a>> = open.iter().copied().collect();
+    while let Some(user) = open.pop_front() {
+        for library in links.get(&user).into_iter().flatten() {
+            if *steps == 0 {
+                return;
+            }
+            *steps -= 1;
+            if known.insert(*library) {
+                open.push_back(*library);
+                found(user.0, library.0);
             }
         }
     }

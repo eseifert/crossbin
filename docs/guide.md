@@ -302,7 +302,7 @@ Programs for Apple silicon (arm64) cannot run, but `crossbin check` checks them.
 
 ## Use Crossbin with an AI coding agent
 
-Agents like to call a build finished when it compiles. Crossbin tells them whether the files start on other computers, and what to change. Install the [skill](../skills/check-windows-and-macos-binaries/SKILL.md), which works with all agents that know the [Agent Skills](https://agentskills.io) format, such as Claude Code, Codex, Cursor and Gemini CLI. This command from [skills](https://github.com/vercel-labs/skills) copies it into your project for the agents that you choose:
+Agents like to call a build finished when it compiles. Crossbin tells them whether the files start on other computers, and what to change. Install the [skill](../skills/check-release-binaries/SKILL.md), which works with all agents that know the [Agent Skills](https://agentskills.io) format, such as Claude Code, Codex, Cursor and Gemini CLI. This command from [skills](https://github.com/vercel-labs/skills) copies it into your project for the agents that you choose:
 
 ```sh
 npx skills add eseifert/crossbin

@@ -131,7 +131,7 @@ fn examples_have_the_current_version() {
 /// what it says without a chance to ask.
 #[test]
 fn the_skill_is_valid() {
-    let name = "check-windows-and-macos-binaries";
+    let name = "check-release-binaries";
     let skill = read(&format!("skills/{name}/SKILL.md"));
     let field = |key: &str| {
         let line = skill.lines().find_map(|line| line.strip_prefix(key));

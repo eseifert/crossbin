@@ -1,5 +1,5 @@
 ---
-name: check-windows-and-macos-binaries
+name: check-release-binaries
 description: Check binaries for Windows (.exe, .dll), macOS (Mach-O, .app, .dylib) and Linux (ELF, .so) with Crossbin, and run Windows and macOS ones on Linux. Use it after compiling for others, before publishing a release, wheel, gem or archive with such files, when users report a missing DLL, "Symbol not found", "Library not loaded", "version GLIBC_2.34 not found", an app that is damaged or needs a newer system, and to run Windows tests of Rust, Go, C or C++ projects without a Windows machine.
 license: MPL-2.0
 compatibility: Linux. `crossbin check` needs nothing else, `crossbin run` needs Wine for Windows programs.

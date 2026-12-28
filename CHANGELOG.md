@@ -28,6 +28,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rules `linux-executable-stack` and `linux-page-size`: new versions of glibc refuse to load a library, or ARM systems with large memory pages do.
 - New rule `linux-missing-qt-plugin`: a program for Linux lacks the plugin that Qt needs for windows.
 - **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, `Finding` has `functions`, `Error` has `TooLarge`, and `Gap` can no longer be copied without `clone`.
+- **Changed:** The skill for AI coding agents is now called `check-release-binaries`, because it also covers Linux. If you have installed it, remove `check-windows-and-macos-binaries` and install it again with `npx skills add eseifert/crossbin`.
 - The downloads contain the licences of the data that Crossbin is built with.
 
 ## 0.3.1 (2026-12-27)
@@ -36,7 +37,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New GitHub action: `uses: eseifert/crossbin@v0.3.1` checks your files in one step.
 - New template for GitLab CI, `ci/gitlab.yml`, with a job that does the same.
 - New container image `ghcr.io/eseifert/crossbin` with Wine and MinGW, to run Windows tests in CI on Linux.
-- New [skill](skills/check-windows-and-macos-binaries/SKILL.md) that teaches AI coding agents to check, run and test with Crossbin. `npx skills add eseifert/crossbin` installs it.
+- New [skill](https://github.com/eseifert/crossbin/blob/v0.3.1/skills/check-windows-and-macos-binaries/SKILL.md) that teaches AI coding agents to check, run and test with Crossbin. `npx skills add eseifert/crossbin` installs it.
 - `crossbin check` recognises programs made with Rust, Go, Visual C++ and MinGW, and prints a line to copy that solves the problem. The JSON output has it in `fix`, and the compiler in `toolchain`.
 - `crossbin explain` prints what a rule finds and how to solve the problem.
 - `crossbin check` tells which versions of Windows and macOS it assumes if you do not name them.

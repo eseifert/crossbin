@@ -291,3 +291,25 @@ It is only a *warning* if the path is relative, because the program starts as lo
 *warning.* The file was built for musl, the C library of Alpine Linux. Most other distributions have glibc instead, and there the program does not start. If this is what you want, write `musl` or `alpine` into the name of the package or directory, so that people take the right one. Crossbin then says nothing.
 
 A program that is linked statically with musl runs everywhere. Rust does this for `x86_64-unknown-linux-musl`, and GCC with `-static`.
+
+## `linux-executable-stack`
+
+*error* or *warning*. The library asks for a stack that may contain code. glibc 2.41 and later refuse to load such a library into a running program: "cannot enable executable stack". It is an *error* if no other file in the package names the library, because then only a running program can load it, as Python does with its modules. Otherwise, it is a *warning*.
+
+Hardly any library needs this on purpose. Mostly, a file in assembly language does not say that it can do without. Add this line to it:
+
+```asm
+.section .note.GNU-stack,"",%progbits
+```
+
+Or pass `-Wl,-z,noexecstack` when linking. For a finished file, use `patchelf --clear-execstack FILE`.
+
+## `linux-page-size`
+
+*error.* The file only works with small memory pages. The size of these parts of the memory differs between ARM systems: mostly 4 KiB, but 16 KiB on a Raspberry Pi 5 and on Macs with Asahi Linux, and 64 KiB with RHEL 8 and on some servers. A file that was linked for small pages does not start with larger ones. Link it for the largest, which works with all of them:
+
+```sh
+export LDFLAGS="-Wl,-z,max-page-size=65536"
+```
+
+GCC and Clang do this by themselves for arm64, unless the build says something else.

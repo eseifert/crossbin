@@ -117,6 +117,8 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`linux-wrong-library`](../crates/crossbin-check/RULES.md#linux-wrong-library) | error | A library of the package lacks a version that is needed |
 | [`linux-foreign-interpreter`](../crates/crossbin-check/RULES.md#linux-foreign-interpreter) | error, warning | The program is started through a file that other computers do not have |
 | [`linux-needs-musl`](../crates/crossbin-check/RULES.md#linux-needs-musl) | warning | The file only runs on Alpine Linux and similar systems |
+| [`linux-executable-stack`](../crates/crossbin-check/RULES.md#linux-executable-stack) | error, warning | New versions of glibc refuse to load the library |
+| [`linux-page-size`](../crates/crossbin-check/RULES.md#linux-page-size) | error | An arm64 file does not work with large memory pages |
 
 ## JSON output
 

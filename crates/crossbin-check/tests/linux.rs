@@ -218,6 +218,36 @@ fn notices_programs_that_only_start_on_similar_systems() {
 }
 
 #[test]
+fn notices_what_the_loader_refuses() {
+    let stack = || File {
+        needed: C_LIBRARY,
+        executable_stack: true,
+        ..File::default()
+    };
+    let error = [("linux-executable-stack", Severity::Error)];
+    assert_eq!(rules(stack()), error);
+    let user = File {
+        interpreter: LOADER,
+        needed: &["liba.so"],
+        ..File::default()
+    };
+    // Loaded at the start, it still works.
+    let warning = expect("liba.so", "linux-executable-stack", Severity::Warning);
+    assert_eq!(found(&[("app", user), ("liba.so", stack())]), [warning]);
+
+    let small = |machine| File {
+        machine,
+        page: 0x1000,
+        ..File::default()
+    };
+    assert_eq!(rules(small(ARM64)), [("linux-page-size", Severity::Error)]);
+    assert_eq!(rules(small(binaries::elf::X86_64)), []);
+    // Newer versions of glibc look closer, and see that the file fits.
+    let new = Some(Version::new(2, 35, 0));
+    assert_eq!(findings(&check_dir("a", &[("a", small(ARM64))], new)), []);
+}
+
+#[test]
 fn survives_damaged_files() {
     let file = File {
         interpreter: LOADER,

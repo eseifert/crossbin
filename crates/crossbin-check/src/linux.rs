@@ -34,6 +34,12 @@ pub(crate) struct Facts {
     wanted: Vec<Wanted>,
     /// The versions that a library offers. Empty if it does not use any.
     offers: HashSet<String>,
+    /// It asks for a stack that can contain code.
+    executable_stack: bool,
+    /// The largest memory pages that it works with.
+    largest_page: u64,
+    /// What the file says about them.
+    alignment: u64,
     /// Another system than Linux.
     system: Option<&'static str>,
 }
@@ -71,17 +77,35 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     let segments = header.program_headers(endian, data)?;
     let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
     let mut found = Facts::default();
+    let (mut largest_page, mut alignment) = (u64::MAX, u64::MAX);
     let mut dynamics = None;
+    let mut stack = None;
     for segment in segments {
         match segment.p_type(endian) {
             elf::PT_INTERP => {
                 found.interpreter = segment.interpreter(endian, data)?.map(text);
             }
             elf::PT_DYNAMIC => dynamics = segment.dynamic(endian, data)?,
+            elf::PT_GNU_STACK => {
+                stack = Some(segment.p_flags(endian).0 & elf::PF_X.0 != 0);
+            }
+            elf::PT_LOAD => {
+                // The place in the page has to be the same in the file and in memory.
+                let start: u64 = segment.p_vaddr(endian).into();
+                let distance = start.abs_diff(segment.p_offset(endian).into());
+                let page = 1_u64.checked_shl(distance.trailing_zeros());
+                largest_page = largest_page.min(page.unwrap_or(u64::MAX));
+                alignment = alignment.min(segment.p_align(endian).into());
+            }
             _ => {}
         }
     }
+    // Without the entry, the old rules of the processor count.
+    let code_by_default = [elf::EM_386, elf::EM_X86_64].contains(&header.e_machine(endian));
+    found.executable_stack = stack.unwrap_or(code_by_default);
     found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
+    found.largest_page = largest_page;
+    found.alignment = alignment;
 
     // The loader finds everything through this table. Files with debug symbols
     // only have an empty place for it.
@@ -282,6 +306,8 @@ pub(crate) struct Libraries<'a> {
     /// Names of libraries that some file finds by itself. Once it has loaded one,
     /// the others can use it, too.
     found: BTreeSet<&'a str>,
+    /// Those that some file names.
+    needed: BTreeSet<&'a str>,
 }
 
 impl<'a> Libraries<'a> {
@@ -289,6 +315,7 @@ impl<'a> Libraries<'a> {
         let mut all = Self {
             files: HashMap::new(),
             found: BTreeSet::new(),
+            needed: BTreeSet::new(),
         };
         let known = (package.binaries.iter()).filter_map(|binary| Some((binary, binary.linux()?)));
         for (binary, facts) in known {
@@ -298,6 +325,7 @@ impl<'a> Libraries<'a> {
                 all.files.entry(name).or_default().push(binary);
             }
             for name in &facts.needed {
+                all.needed.insert(name);
                 if !all.found.contains(name.as_str())
                     && places(facts, binary.dir()).any(|dir| package.exists(&dir.join(name)))
                 {
@@ -348,8 +376,10 @@ pub(crate) fn judge(
         musl: is_for_musl(facts),
     };
     file.check_loader(report);
-    file.check_versions(options, report);
+    let (oldest, why) = file.oldest_glibc(options);
+    file.check_versions(oldest, &why, report);
     file.check_libraries(report);
+    file.check_memory(oldest, report);
 }
 
 /// A file with everything that decides whether it starts.
@@ -406,7 +436,7 @@ impl File<'_> {
     }
 
     /// Whether the libraries are new enough.
-    fn check_versions(&self, options: &Options, report: &mut Report) {
+    fn check_versions(&self, oldest: Version, why: &str, report: &mut Report) {
         let mut glibc: Vec<(Version, &Wanted)> = Vec::new();
         let mut gcc: Vec<(u32, &Wanted)> = Vec::new();
         for wanted in &self.facts.wanted {
@@ -445,13 +475,12 @@ impl File<'_> {
             }
         }
 
-        let (oldest, but) = self.oldest_glibc(options);
         let newest = glibc.iter().max_by_key(|(version, _)| *version);
         if let Some((version, wanted)) = newest.filter(|(version, _)| *version > oldest) {
             report.findings.push(finding(
                 "linux-glibc-too-new",
                 Severity::Error,
-                format!("needs glibc {version}{}, but {but}", reason(wanted)),
+                format!("needs glibc {version}{}, but {why}", reason(wanted)),
                 "build it on a system with an old glibc; newer ones run it, too",
                 older_glibc(oldest, self.arch, report.toolchain),
             ));
@@ -533,6 +562,53 @@ impl File<'_> {
         }
         if !common.is_empty() {
             report.not_checked.push(Gap::SystemLibraries(common));
+        }
+    }
+
+    /// Whether the system can put the file into its memory.
+    fn check_memory(&self, oldest: Version, report: &mut Report) {
+        let facts = self.facts;
+        // musl does not look at the first.
+        if facts.executable_stack && !facts.program && !facts.needed.is_empty() && !self.musl {
+            // Python and others load their modules later.
+            let name = self.binary.path.file_name().and_then(|name| name.to_str());
+            let mut names = name.into_iter().chain(facts.soname.as_deref());
+            let severity = match names.any(|name| self.libraries.needed.contains(name)) {
+                true => Severity::Warning,
+                false => Severity::Error,
+            };
+            report.findings.push(finding(
+                "linux-executable-stack",
+                severity,
+                "wants to run code on the stack, which glibc 2.41 and later refuse for libraries that a program loads while it runs".into(),
+                "most often, a file in assembly language lacks a section .note.GNU-stack",
+                Some(Fix {
+                    toolchain: None,
+                    how: "or run this for the file",
+                    line: "patchelf --clear-execstack FILE".into(),
+                }),
+            ));
+        }
+        let mut largest_page = facts.largest_page;
+        // Older versions of glibc also refuse libraries that only say so.
+        if !facts.program && !self.musl && oldest < Version::new(2, 35, 0) {
+            largest_page = largest_page.min(facts.alignment);
+        }
+        if self.arch == "arm64" && largest_page < 1 << 16 {
+            report.findings.push(finding(
+                "linux-page-size",
+                Severity::Error,
+                format!(
+                    "only works with memory pages of up to {} KiB, but some ARM systems have up to 64 KiB",
+                    largest_page >> 10
+                ),
+                "align it for the largest pages, which work everywhere",
+                Some(Fix {
+                    toolchain: None,
+                    how: "pass this to the compiler when linking",
+                    line: "-Wl,-z,max-page-size=65536".into(),
+                }),
+            ));
         }
     }
 }

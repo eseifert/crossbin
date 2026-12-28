@@ -38,4 +38,7 @@ all = { level = "warn", priority = -1 }
 inherits = "release"
 codegen-units = 1
 lto = true
+# A fifth smaller, and as fast.
+opt-level = "s"
+panic = "abort"
 strip = true

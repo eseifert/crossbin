@@ -45,6 +45,7 @@ We also put ten Windows bugs, which had been fixed, back into six of these proje
 
 - watching directories for changes
 - symbolic links
+- mistakes in the manifest of a program, which `crossbin check` finds instead
 - information about the computer, such as processors and memory
 - the order of files that were made in quick succession
 - file names that Windows does not allow

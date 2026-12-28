@@ -16,7 +16,8 @@ use object::{
 };
 
 use crate::{
-    Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name,
+    Assemblies, Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version,
+    arch_name,
     host::Host,
     manifest::{self, Manifest},
     names::{Limit, Names},
@@ -47,8 +48,8 @@ pub(crate) struct Facts {
     pub packed: bool,
     /// The names of the functions that others can use, if they are readable.
     exports: Option<Names>,
-    /// Side-by-side assemblies that the manifest asks for.
-    pub assemblies: Vec<String>,
+    /// Side-by-side assemblies that the manifest asks for, if there is one.
+    pub assemblies: Option<Vec<String>>,
     /// A program rather than a library.
     pub program: bool,
 }
@@ -76,7 +77,6 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
     let characteristics = file.nt_headers().file_header().characteristics.get(LE);
     let program = characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0;
     let manifest = manifest(file, if program { 1 } else { 2 });
-    let manifest = manifest.map(Manifest::parse).unwrap_or_default();
     Ok(Facts {
         declared: Version::new(
             header.major_subsystem_version().into(),
@@ -93,7 +93,7 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
         hybrid: is_hybrid(file).unwrap_or_default(),
         packed: is_packed(file),
         exports: exports(file).ok(),
-        assemblies: manifest.needs,
+        assemblies: manifest.map(|xml| Manifest::parse(xml).needs),
         program,
     })
 }
@@ -206,6 +206,68 @@ pub(crate) fn judge_qt<'a>(
         });
     }
 }
+
+/// Reports what the manifest asks for in vain, and what it lacks.
+pub(crate) fn judge_manifest(facts: &Facts, assemblies: &Assemblies, report: &mut Report) {
+    let missing = assemblies.missing.iter().filter(|name| {
+        // These are in a directory of Windows itself.
+        !name.starts_with("microsoft.windows.") && !name.starts_with("microsoft-windows-")
+    });
+    for name in missing {
+        report.findings.push(Finding {
+            rule: "win-missing-assembly",
+            // The program that loads a library may have the assembly.
+            severity: if facts.program {
+                Severity::Error
+            } else {
+                Severity::Warning
+            },
+            arch: None,
+            message: format!(
+                "its manifest asks for the assembly {name}, which is neither in the package nor part of Windows"
+            ),
+            help: Some(if name.starts_with("microsoft.vc") {
+                "install the Visual C++ Redistributable of that version, or build with a newer compiler"
+            } else {
+                "ship the directory of the assembly with its manifest, or remove it from the manifest of the program"
+            }),
+            fix: None,
+        });
+    }
+
+    let new = (facts.imports.iter())
+        .filter(|import| import.dll == "comctl32.dll" && !import.delayed)
+        .flat_map(|import| &import.functions)
+        .find(|name| NEW_CONTROLS.iter().any(|(_, new)| new == name));
+    if let Some(function) = new
+        && facts.program
+        && !(assemblies.asked.iter()).any(|name| name == "microsoft.windows.common-controls")
+    {
+        report.findings.push(Finding {
+            rule: "win-old-common-controls",
+            severity: Severity::Error,
+            arch: None,
+            message: format!(
+                "uses {function}, but has no manifest that asks for version 6 of comctl32.dll, and the usual one does not have it"
+            ),
+            help: Some("add a manifest that names Microsoft.Windows.Common-Controls"),
+            fix: (report.toolchain == Some(Toolchain::VisualCpp)).then(|| Fix {
+                toolchain: Some(Toolchain::VisualCpp),
+                how: "pass this to the linker",
+                line: "/MANIFEST:EMBED \"/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"".into(),
+            }),
+        });
+    }
+}
+
+/// What only version 6 of `comctl32.dll` has, with the numbers by which
+/// Microsoft's linker refers to these functions.
+const NEW_CONTROLS: &[(u16, &str)] = &[
+    (344, "TaskDialog"),
+    (345, "TaskDialogIndirect"),
+    (380, "LoadIconMetric"),
+    (381, "LoadIconWithScaleDown"),
+];
 
 /// Turns the names of Windows versions and the numbers of their first releases
 /// into the numbers that Microsoft's documentation uses.
@@ -438,6 +500,7 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
         Ok::<_, Error>(String::from_utf8_lossy(name).into_owned())
     };
     let mut add = |dll: u32, list: u32, delayed| {
+        let dll = name(dll, 0)?.to_ascii_lowercase();
         let mut functions = Vec::new();
         let (data, start) = sections
             .pe_data_containing(file.data(), list)
@@ -447,10 +510,14 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
             if !thunk.is_ordinal() {
                 // A number that helps to find the function comes first.
                 functions.push(name(thunk.address(), 2)?);
+            } else if dll == "comctl32.dll" {
+                let mut known = NEW_CONTROLS.iter();
+                let known = known.find(|(number, _)| *number == thunk.ordinal());
+                functions.extend(known.map(|(_, name)| (*name).to_owned()));
             }
         }
         Ok::<_, Error>(Imported {
-            dll: name(dll, 0)?.to_ascii_lowercase(),
+            dll,
             functions,
             delayed,
         })

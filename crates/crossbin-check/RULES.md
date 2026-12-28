@@ -72,6 +72,35 @@ Ship the DLLs that come with your compiler, from its directory `VC\Redist`. The 
 
 *error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture. Hybrid files (ARM64EC and ARM64X), which work for arm64 and x86-64, are not reported.
 
+## `win-missing-assembly`
+
+*error* for programs, *warning* for libraries. The manifest of the file names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) that is neither in the package nor a part of Windows. Windows then says that "the side-by-side configuration is incorrect" and does not start the program. Wine starts it anyway.
+
+An assembly is a directory `NAME` next to the program, with a file `NAME.manifest` that lists its DLLs. Ship this directory, or remove the dependency from the manifest of the program. Names such as `Microsoft.VC90.CRT` stand for the Visual C++ runtimes of 2005 and 2008, which come with their own redistributable.
+
+## `win-old-common-controls`
+
+*error.* The program uses a function such as `TaskDialogIndirect` that only version 6 of `comctl32.dll` has. Windows gives programs an older version unless their manifest asks for the new one, and then says that "the procedure entry point TaskDialogIndirect" or "the ordinal 345 could not be located". Without a window, only the exit code 0xC0000139 tells it. Wine starts the program anyway.
+
+Add this to the manifest of the program:
+
+```xml
+<dependency>
+  <dependentAssembly>
+    <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
+      processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+  </dependentAssembly>
+</dependency>
+```
+
+If there is no manifest yet, put the lines between `<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">` and `</assembly>` into a file `app.manifest`:
+
+| Compiler | How to add it |
+|---|---|
+| Visual C++ | linker options `/MANIFEST:EMBED /MANIFESTINPUT:app.manifest`. CMake takes the file as a source of the program |
+| MinGW | a file `app.rc` with the line `1 24 "app.manifest"`, compiled with `windres` and linked |
+| Rust | the crate [`embed-manifest`](https://crates.io/crates/embed-manifest) in `build.rs` |
+
 ## `win-missing-qt-plugin`
 
 *error.* The program uses Qt, and the package has Qt's DLLs, but not the plugin `platforms\qwindows.dll`. Qt loads it by itself when the program starts, so no file mentions it. Without it, the program ends with "no Qt platform plugin could be initialized".

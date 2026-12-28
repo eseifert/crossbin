@@ -361,6 +361,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     }
                     let shipped = |dll: &str| dlls.find(dll, binary, facts.program);
                     windows::judge(facts, &shipped, package.host, options, &mut report);
+                    if let Some(assemblies) = dlls.assemblies.get(&*binary.path) {
+                        windows::judge_manifest(facts, assemblies, &mut report);
+                    }
                     if !dlls.qt_platform {
                         windows::judge_qt(facts, &shipped, &mut report);
                     }
@@ -400,7 +403,7 @@ struct Dlls<'a> {
     /// Directories of programs with their assemblies, and those of delvewheel.
     shared: Vec<Place>,
     /// The assemblies of each binary.
-    assemblies: BTreeMap<&'a Path, Vec<Place>>,
+    assemblies: BTreeMap<&'a Path, Assemblies>,
     /// The package has a plugin that Qt needs for windows.
     qt_platform: bool,
 }
@@ -439,17 +442,15 @@ impl<'a> Dlls<'a> {
                 continue;
             };
             let dir = binary.dir();
-            let assemblies: Vec<_> = (facts.assemblies.iter())
-                .filter_map(|name| assembly(package, dir, name))
-                .collect();
+            let assemblies = Assemblies::of(package, binary, facts);
             if facts.program || dir.extension().is_some_and(|e| e == "libs") {
-                for place in [Place::of(dir)].iter().chain(&assemblies) {
+                for place in [Place::of(dir)].iter().chain(&assemblies.places) {
                     if !dlls.shared.contains(place) {
                         dlls.shared.push(place.clone());
                     }
                 }
             }
-            for place in &assemblies {
+            for place in &assemblies.places {
                 dlls.list(package, &place.dir);
             }
             dlls.assemblies.insert(&binary.path, assemblies);
@@ -477,7 +478,8 @@ impl<'a> Dlls<'a> {
     /// one, but nothing is known about whether it fits.
     fn find(&self, name: &str, user: &Binary, program: bool) -> Option<Vec<&'a Binary>> {
         let own = Place::of(user.dir());
-        let assemblies = self.assemblies.get(&*user.path).into_iter().flatten();
+        let assemblies = self.assemblies.get(&*user.path);
+        let assemblies = assemblies.into_iter().flat_map(|all| &all.places);
         let shared = self.shared.iter().filter(|_| !program);
         let mut places = vec![&own];
         for place in assemblies.chain(shared) {
@@ -506,23 +508,51 @@ impl<'a> Dlls<'a> {
     }
 }
 
-/// Looks for an assembly as Windows does for a program in `dir`: next to it,
-/// and in a directory with the name of the assembly.
-fn assembly(package: &Package, dir: &Path, name: &str) -> Option<Place> {
-    // Nobody but a hostile file leads to another place.
-    if name.contains(['/', '\\']) {
-        return None;
-    }
-    let file = format!("{name}.manifest");
-    [dir.to_owned(), dir.join(name)]
-        .into_iter()
-        .find_map(|dir| {
-            let manifest = package.manifest(&dir, &file)?;
-            Some(Place {
-                dir,
-                only: Some(manifest.files),
+/// What the manifest of a binary asks for.
+struct Assemblies {
+    asked: Vec<String>,
+    places: Vec<Place>,
+    /// Those that the package does not have.
+    missing: Vec<String>,
+}
+
+impl Assemblies {
+    /// Looks for assemblies as Windows does: next to the binary, and there in a
+    /// directory with the name of the assembly.
+    fn of(package: &Package, binary: &Binary, facts: &windows::Facts) -> Self {
+        let dir = binary.dir();
+        let find = |name: &str| {
+            // Nobody but a hostile file leads to another place.
+            if name.contains(['/', '\\']) {
+                return None;
+            }
+            let file = format!("{name}.manifest");
+            let mut dirs = [dir.to_owned(), dir.join(name)].into_iter();
+            dirs.find_map(|dir| {
+                let only = Some(package.manifest(&dir, &file)?.files);
+                Some(Place { dir, only })
             })
-        })
+        };
+        let outside = || {
+            // Without a manifest inside, Windows takes the file next to a program.
+            let name = binary.path.file_name().filter(|_| facts.program)?;
+            package.manifest(dir, &format!("{}.manifest", name.to_string_lossy()))
+        };
+        let inside = facts.assemblies.clone();
+        let asked = inside.or_else(|| Some(outside()?.needs));
+        let mut all = Self {
+            asked: asked.unwrap_or_default(),
+            places: Vec::new(),
+            missing: Vec::new(),
+        };
+        for name in &all.asked {
+            match find(name) {
+                Some(place) => all.places.push(place),
+                None => all.missing.push(name.clone()),
+            }
+        }
+        all
+    }
 }
 
 /// The architectures of the programs that load a library, if they are known and

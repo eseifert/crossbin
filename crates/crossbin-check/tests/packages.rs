@@ -264,6 +264,37 @@ fn finds_the_dlls_of_assemblies() {
 }
 
 #[test]
+fn notices_what_is_wrong_with_a_manifest() {
+    const CONTROLS: &str = "Microsoft.Windows.Common-Controls";
+    let program = || pe::build(&[("comctl32.dll", &["TaskDialogIndirect"])], (6, 0));
+    let external =
+        format!("<dependentAssembly><assemblyIdentity name=\"{CONTROLS}\"/></dependentAssembly>");
+    let files = [
+        ("a.exe", program()),
+        ("b.exe", pe::with_manifest(program(), 1, &[CONTROLS])),
+        // Windows ignores the second number for programs.
+        ("c.exe", pe::with_manifest(program(), 2, &[CONTROLS])),
+        ("d.exe", program()),
+        ("d.exe.manifest", external.into()),
+        ("e.dll", pe::with_manifest(pe::library(&[]), 2, &["Gone"])),
+        (
+            "f.exe",
+            pe::with_manifest(program(), 1, &[CONTROLS, "Gone", "../a"]),
+        ),
+    ];
+    assert_eq!(
+        found(&files),
+        [
+            expect("a.exe", "win-old-common-controls", Severity::Error),
+            expect("c.exe", "win-old-common-controls", Severity::Error),
+            expect("e.dll", "win-missing-assembly", Severity::Warning),
+            expect("f.exe", "win-missing-assembly", Severity::Error),
+            expect("f.exe", "win-missing-assembly", Severity::Error),
+        ]
+    );
+}
+
+#[test]
 fn finds_what_delvewheel_has_added() {
     let needs = |dll| pe::library(&[dll, "VCRUNTIME140.dll"]);
     let wheel = |dll| {

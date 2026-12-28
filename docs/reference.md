@@ -90,6 +90,8 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`win-missing-function`](../crates/crossbin-check/RULES.md#win-missing-function) | error | A DLL of the package lacks a function that is needed |
 | [`win-wrong-architecture`](../crates/crossbin-check/RULES.md#win-wrong-architecture) | error | A DLL of the package is for another processor |
 | [`win-old-vc-runtime`](../crates/crossbin-check/RULES.md#win-old-vc-runtime) | warning | The Visual C++ runtime of the package is older than the compiler |
+| [`win-missing-assembly`](../crates/crossbin-check/RULES.md#win-missing-assembly) | error | The manifest asks for a side-by-side assembly that is missing |
+| [`win-old-common-controls`](../crates/crossbin-check/RULES.md#win-old-common-controls) | error | The manifest does not ask for the version of `comctl32.dll` that is needed |
 | [`win-missing-qt-plugin`](../crates/crossbin-check/RULES.md#win-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`win-api-too-new`](../crates/crossbin-check/RULES.md#win-api-too-new) | error | A function is newer than `--min-windows` |
 | [`win-subsystem-version`](../crates/crossbin-check/RULES.md#win-subsystem-version) | error | The file asks for a newer Windows than `--min-windows` |

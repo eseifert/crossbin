@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
+## Unreleased
+
+- `crossbin check` no longer takes Windows files for damaged if a tool such as delvewheel has moved the names of DLLs to another place in the file.
+- `crossbin check` gives up on files that would need endless time or memory because all their entries point to the same long name.
+
 ## 0.3.1 (2026-12-27)
 
 - Every release now has downloads for Linux on x86-64 and ARM, so nobody has to compile Crossbin. `gh attestation verify FILE --repo eseifert/crossbin` proves that GitHub has built them from this repository.

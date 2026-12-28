@@ -9,12 +9,15 @@ use std::{
 
 use object::{
     FileKind, LittleEndian as LE, pe,
-    read::pe::{ImageNtHeaders, ImageOptionalHeader, Import, PeFile, PeFile32, PeFile64},
+    read::pe::{
+        ImageNtHeaders, ImageOptionalHeader, ImageThunkData, ImportTable, PeFile, PeFile32,
+        PeFile64,
+    },
 };
 
 use crate::{
     Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name,
-    host::Host, qt, shorten,
+    host::Host, names::Limit, qt, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
@@ -410,10 +413,36 @@ fn static_runtime(rule: &str, dll: &str, report: &Report) -> Option<Fix> {
     })
 }
 
+/// Every part of the lists can be in a section of its own. delvewheel, for
+/// example, puts longer names of DLLs wherever there is space.
 fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, Error> {
-    fn name(raw: &[u8]) -> String {
-        String::from_utf8_lossy(raw).into_owned()
-    }
+    let sections = file.section_table();
+    let mut limit = Limit::default();
+    let mut name = |address: u32, start: usize| {
+        let data = sections.pe_data_at(file.data(), address);
+        let name = data.and_then(|data| data.get(start..)?.split(|byte| *byte == 0).next());
+        let name = name.ok_or_else(|| Error::Malformed("no name for an import".into()))?;
+        limit.count(name)?;
+        Ok::<_, Error>(String::from_utf8_lossy(name).into_owned())
+    };
+    let mut add = |dll: u32, list: u32, delayed| {
+        let mut functions = Vec::new();
+        let (data, start) = sections
+            .pe_data_containing(file.data(), list)
+            .ok_or_else(|| Error::Malformed("no list of functions for an import".into()))?;
+        let mut thunks = ImportTable::new(data, start, list).thunks(list)?;
+        while let Some(thunk) = thunks.next::<Pe>()? {
+            if !thunk.is_ordinal() {
+                // A number that helps to find the function comes first.
+                functions.push(name(thunk.address(), 2)?);
+            }
+        }
+        Ok::<_, Error>(Imported {
+            dll: name(dll, 0)?.to_ascii_lowercase(),
+            functions,
+            delayed,
+        })
+    };
     let mut found = Vec::new();
     if let Some(table) = file.import_table()? {
         let mut descriptors = table.descriptors()?;
@@ -423,35 +452,14 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
                 0 => descriptor.first_thunk.get(LE),
                 address => address,
             };
-            let mut functions = Vec::new();
-            let mut thunks = table.thunks(list)?;
-            while let Some(thunk) = thunks.next::<Pe>()? {
-                if let Import::Name(_, function) = table.import::<Pe>(thunk)? {
-                    functions.push(name(function));
-                }
-            }
-            found.push(Imported {
-                dll: name(table.name(descriptor.name.get(LE))?).to_ascii_lowercase(),
-                functions,
-                delayed: false,
-            });
+            found.push(add(descriptor.name.get(LE), list, false)?);
         }
     }
     if let Some(table) = file.delay_load_import_table()? {
         let mut descriptors = table.descriptors()?;
         while let Some(descriptor) = descriptors.next()? {
-            let mut functions = Vec::new();
-            let mut thunks = table.thunks(descriptor.import_name_table_rva.get(LE))?;
-            while let Some(thunk) = thunks.next::<Pe>()? {
-                if let Import::Name(_, function) = table.import::<Pe>(thunk)? {
-                    functions.push(name(function));
-                }
-            }
-            found.push(Imported {
-                dll: name(table.name(descriptor.dll_name_rva.get(LE))?).to_ascii_lowercase(),
-                functions,
-                delayed: true,
-            });
+            let list = descriptor.import_name_table_rva.get(LE);
+            found.push(add(descriptor.dll_name_rva.get(LE), list, true)?);
         }
     }
     Ok(found)

@@ -90,6 +90,19 @@ pub mod pe {
         file
     }
 
+    /// Moves the name of the first DLL into a section of its own.
+    pub fn move_name(mut file: Vec<u8>, name: &str) -> Vec<u8> {
+        const RVA: u32 = 0x10_0000;
+        let start = file.len() as u32;
+        let size = name.len() as u32 + 1;
+        file.extend(name.bytes().chain([0]));
+        file[0x46] = 2;
+        file[0x40c..0x410].copy_from_slice(&RVA.to_le_bytes());
+        let header = [size, RVA, size, start].map(u32::to_le_bytes);
+        file[0x58 + 240 + 48..][..16].copy_from_slice(header.as_flattened());
+        file
+    }
+
     /// Adds the note that the file is for ARM processors as well. It lies in the
     /// section, after everything else.
     pub fn hybrid(mut file: Vec<u8>) -> Vec<u8> {

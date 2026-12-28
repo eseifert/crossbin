@@ -7,6 +7,7 @@
 
 mod host;
 mod macos;
+mod names;
 mod package;
 mod qt;
 mod rules;

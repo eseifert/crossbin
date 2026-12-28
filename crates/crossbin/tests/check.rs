@@ -52,6 +52,52 @@ fn lists_a_problem_of_many_files_once() {
 }
 
 #[test]
+fn begins_with_the_problems_of_programs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |interpreter, needed: &[&str]| {
+        let file = elf::File {
+            interpreter,
+            needed,
+            runpath: "$ORIGIN",
+            ..elf::File::default()
+        };
+        file.build()
+    };
+    let loader = "/lib64/ld-linux-x86-64.so.2";
+    fs::create_dir(dir.path().join("app")).unwrap();
+    for (name, data) in [
+        ("helper", file(loader, &["libtool.so"])),
+        ("liba.so", file("", &["libtool.so"])),
+        ("libtool.so", file("", &["libfoo.so.1"])),
+        ("libz.so", file("", &["libbar.so.1"])),
+        ("main", file(loader, &["liba.so", "libz.so"])),
+        ("plugin1.so", file("", &["libfoo.so.1", "libbaz.so.1"])),
+        ("plugin2.so", file("", &["libbaz.so.1"])),
+        ("plugin3.so", file("", &["libbaz.so.1"])),
+    ] {
+        fs::write(dir.path().join("app").join(name), data).unwrap();
+    }
+    let (_, out, _) = check(dir.path(), &["--min-glibc", "2.28", "app"]);
+    let lines = out.lines().filter(|line| !line.contains("help:"));
+    let why = "neither in the package nor the same on every distribution (linux-missing-library)";
+    let expected = [
+        "app: 8 binaries, 5 may not run everywhere",
+        &format!("  warning: needs libfoo.so.1: {why}"),
+        "    in libtool.so, plugin1.so",
+        "    needed by helper, main",
+        &format!("  warning: needs libbar.so.1: {why}"),
+        "    in libz.so",
+        "    needed by main",
+        &format!("  warning: needs libbaz.so.1: {why}"),
+        "    in plugin1.so, plugin2.so, plugin3.so, which no program links",
+    ];
+    assert_eq!(lines.collect::<Vec<_>>(), expected);
+
+    let (_, out, _) = check(dir.path(), &["--format", "github", "app"]);
+    assert!(out.contains("%0Ain libz.so%0Aneeded by main%0A"), "{out}");
+}
+
+#[test]
 fn a_single_binary_gets_its_own_report() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.dll"), pe::library(&["KERNEL32.dll"])).unwrap();

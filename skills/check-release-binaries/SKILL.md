@@ -36,6 +36,7 @@ mkdir -p ~/.local/bin && curl -sSfL "https://github.com/eseifert/crossbin/releas
 | 2 | Something could not be checked, for example because there are no binaries |
 
 - `win-unknown-dll` and `linux-missing-library` are only warnings, but often a library that somebody forgot to ship. Find out where it comes from.
+- Problems of programs come first. `which no program links` often means a plugin, which users only miss when they need it. Do not ignore it without asking: the main feature can be a plugin, too.
 - `not checked` is not a mistake. Functions without a documented version mostly belong to the C runtime or are old, but a new one can hide among them. Look closer only if the program uses very new functions of Windows.
 - Files inside installers and in packages listed as skipped (`.dmg`, `.msi`, `.7z`) were not checked at all. Unpack those into an empty directory, for example with `7z x`, and check that.
 - Do not make errors disappear with `--ignore`, or by raising `--min-windows`, `--min-macos` or `--min-glibc`, unless the user agrees. All of them change what is promised to users.

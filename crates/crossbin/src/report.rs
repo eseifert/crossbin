@@ -10,7 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crossbin_check::{Change, Comparison, Error, Finding, Fix, Gap, Needs, Pair, Report, Severity};
+use crossbin_check::{
+    Change, Comparison, Error, Finding, Fix, Gap, Needs, Pair, Report, Role, Severity,
+};
 use serde::Serialize;
 use serde_json::json;
 
@@ -94,6 +96,8 @@ fn text_of(checked: &Checked) -> Vec<String> {
         ));
         if !is_short {
             lines.push(format!("    in {}", problem.places(str::to_owned)));
+            let programs = problem.needed_by(str::to_owned);
+            lines.extend(programs.map(|programs| format!("    needed by {programs}")));
         }
         if let Some(functions) = problem.functions() {
             lines.push(format!("    because of {functions}"));
@@ -331,6 +335,8 @@ pub fn github_notes(checked: &[Checked]) -> String {
             visible(&problem.finding.message),
             problem.places(visible)
         );
+        let programs = problem.needed_by(visible);
+        message.extend(programs.map(|programs| format!("\nneeded by {programs}")));
         for (help, fix) in Advice::default().unsaid(&problem) {
             message.extend(help.map(|help| format!("\nhelp: {help}")));
             if let Some(fix) = fix {
@@ -359,12 +365,15 @@ pub fn github_summary(checked: &[Checked]) -> String {
             if problem.finding.severity == Severity::Info {
                 continue;
             }
+            let programs = problem.needed_by(markdown);
+            let programs = programs.map(|programs| format!("<br>needed by {programs}"));
             out += &format!(
-                "\n- **{}**: {} (`{}`)<br>in {}\n",
+                "\n- **{}**: {} (`{}`)<br>in {}{}\n",
                 problem.kind(),
                 markdown(&problem.finding.message),
                 problem.finding.rule,
-                problem.places(markdown)
+                problem.places(markdown),
+                programs.unwrap_or_default()
             );
             for (help, fix) in advice.unsaid(&problem) {
                 out.extend(help.map(|help| format!("\n  Help: {}\n", markdown(help))));
@@ -439,7 +448,8 @@ fn markdown(text: &str) -> String {
 struct Problem<'a> {
     root: &'a Path,
     finding: &'a Finding,
-    found: Vec<(&'a Path, &'a Finding)>,
+    /// Files that users notice first come first.
+    found: Vec<(&'a Report, &'a Finding)>,
 }
 
 impl Problem<'_> {
@@ -464,7 +474,54 @@ impl Problem<'_> {
     }
 
     fn places(&self, escape: impl Fn(&str) -> String) -> String {
-        names(self.found.iter().map(|found| found.0), self.root, escape)
+        let files = self.found.iter().map(|(report, _)| &*report.path);
+        let files = names(files, self.root, escape);
+        if self.is_unlinked() {
+            files + ", which no program links"
+        } else {
+            files
+        }
+    }
+
+    /// Whether it only concerns libraries that no program links, such as plugins.
+    fn is_unlinked(&self) -> bool {
+        let mut files = self.found.iter();
+        files.all(|(report, _)| report.role == Role::Unlinked)
+    }
+
+    /// The programs that do not start because of a library, unless they have the
+    /// problem themselves.
+    fn needed_by(&self, escape: impl Fn(&str) -> String) -> Option<String> {
+        let mut needed_by = BTreeSet::new();
+        let mut others = false;
+        for (report, _) in &self.found {
+            if let Role::Linked { programs, more, .. } = &report.role {
+                needed_by.extend(programs.iter().map(|path| &**path));
+                others |= more;
+            }
+        }
+        for (report, _) in &self.found {
+            needed_by.remove(&*report.path);
+        }
+        if needed_by.is_empty() {
+            return None;
+        }
+        let mut text = names(needed_by.into_iter(), self.root, &escape);
+        if others {
+            text += " and others";
+        }
+        // With several programs, each can have its own way to the library.
+        if let [(report, _)] = self.found.as_slice()
+            && let Role::Linked {
+                programs,
+                more: false,
+                through: Some(library),
+            } = &report.role
+            && let ([_], Some(library)) = (programs.as_slice(), library.file_name())
+        {
+            text += &format!(", through {}", escape(&library.to_string_lossy()));
+        }
+        Some(text)
     }
 }
 
@@ -487,11 +544,21 @@ fn problems(checked: &Checked) -> Vec<Problem<'_>> {
                 });
             }
             if let Some(problem) = problems.get_mut(place) {
-                problem.found.push((&report.path, finding));
+                problem.found.push((report, finding));
             }
         }
     }
-    problems.sort_by_key(|problem| (problem.finding.severity, Reverse(problem.found.len())));
+    for problem in &mut problems {
+        problem.found.sort_by_key(|(report, _)| match report.role {
+            Role::Program => 0,
+            Role::Linked { .. } | Role::Library => 1,
+            Role::Unlinked => 2,
+        });
+    }
+    problems.sort_by_key(|problem| {
+        let count = Reverse(problem.found.len());
+        (problem.finding.severity, problem.is_unlinked(), count)
+    });
     problems
 }
 

@@ -69,6 +69,12 @@ All loose files of a directory count as one package, and so do the contents of e
 - Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Node and Ruby for Windows have none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`, `.vsix`) or by the host's DLL that they use, so check packages as they are, not unpacked.
 - The macOS versions of libraries are compared with those of other files, see [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version).
 
+### What it reports first
+
+Errors come before warnings. Among them, problems of programs come first, along with those of the libraries that a program needs to start. `needed by` names these programs, unless they have the same problem themselves and are already listed.
+
+`which no program links` stands behind libraries that no program in the package needs to start. Many of them are plugins or extension modules, which a program loads only when it uses them, so a problem there can still matter. Others are left over. If a package has no programs for that system, as most wheels, Crossbin does not say anything about it.
+
 ### Files from strangers
 
 `crossbin check` never runs the files that it checks, and writes nothing but its report. It is meant to survive files that somebody damaged or built to do harm:

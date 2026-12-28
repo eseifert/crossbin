@@ -11,4 +11,5 @@ target=$1
 cargo build --locked --package crossbin --profile dist --target "$target"
 mkdir -p target/downloads
 tar -czf "target/downloads/crossbin-$target.tar.gz" --owner=0 --group=0 \
-  -C "target/$target/dist" crossbin -C "$PWD" LICENSE README.md
+  -C "target/$target/dist" crossbin -C "$PWD" LICENSE README.md \
+  -C crates/crossbin-check/data LICENSE-LLVM LICENSE-MICROSOFT

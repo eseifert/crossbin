@@ -12,6 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` has fewer false alarms: Node modules may use `node.exe`, Windows files inside a macOS app are left out, and a missing macOS library is only a warning if the package alone cannot settle it.
 - `crossbin check` gives up on files that would need endless time or memory because all their entries point to the same long name.
 - `crossbin check` needs up to a quarter less memory for packages with large libraries.
+- The downloads contain the licences of the data that Crossbin is built with.
 
 ## 0.3.1 (2026-12-27)
 

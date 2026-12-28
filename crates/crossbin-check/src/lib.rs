@@ -5,6 +5,7 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 
+mod archive;
 mod distributions;
 mod host;
 mod libcxx;
@@ -252,14 +253,19 @@ impl std::error::Error for Error {}
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Self::Io(e)
+        match e.downcast::<Self>() {
+            Ok(own) => own,
+            // Not from the system, but from something that unpacks.
+            Err(e) if e.raw_os_error().is_none() => Self::Malformed(e.to_string()),
+            Err(e) => Self::Io(e),
+        }
     }
 }
 
 impl From<zip::result::ZipError> for Error {
     fn from(e: zip::result::ZipError) -> Self {
         match e {
-            zip::result::ZipError::Io(e) => Self::Io(e),
+            zip::result::ZipError::Io(e) => e.into(),
             other => Self::Malformed(other.to_string()),
         }
     }
@@ -375,7 +381,9 @@ pub struct Checked {
     pub reports: Vec<Report>,
     /// Files that could not be checked.
     pub failures: Vec<(PathBuf, Error)>,
-    /// Packages in the directory or package that have to be unpacked first.
+    /// Packages in the directory or package that have to be unpacked first, because
+    /// Crossbin does not know the kind, or because they are too large or too deep
+    /// inside of others.
     pub unopened: Vec<PathBuf>,
 }
 

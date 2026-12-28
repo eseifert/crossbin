@@ -341,6 +341,49 @@ fn tells_what_it_did_not_open() {
 }
 
 #[test]
+fn opens_packages_inside_packages() {
+    let library = || pe::library(&["VCRUNTIME140.dll"]);
+    // Python has the runtime, and a wheel stays one wherever it is.
+    let wheel = || zip(&[("a.pyd", library()), ("b.manifest", vec![])]);
+    let inner = tar_gz(&[("a-1.0-cp314-cp314-win_amd64.whl", wheel())]);
+    let deep = zip(&[("3.zip", zip(&[("4.zip", wheel())]))]);
+    let deep = zip(&[("1.zip", zip(&[("2.zip", deep)]))]);
+    let dir = directory(&[
+        (
+            "all.zip",
+            zip(&[("wheels.tar.gz", inner), ("b.dll", library())]),
+        ),
+        (
+            "bad.zip",
+            zip(&[("damaged.jar", vec![1, 2, 3]), ("._notes.jar", vec![0, 5])]),
+        ),
+        ("deep.zip", deep),
+    ]);
+    let checked = check_all(dir.path(), &Options::default());
+    let wheel = "all.zip/wheels.tar.gz/a-1.0-cp314-cp314-win_amd64.whl/a.pyd";
+    let expected = [
+        (
+            "all.zip/b.dll".to_owned(),
+            "win-vc-runtime",
+            Severity::Error,
+        ),
+        (wheel.to_owned(), "win-host-runtime", Severity::Info),
+    ];
+    let mut found = findings(dir.path(), &checked);
+    found.sort_by_key(|(path, ..)| path.len());
+    assert_eq!(found, expected);
+
+    let [(path, error)] = &checked.failures[..] else {
+        panic!("{:?}", checked.failures);
+    };
+    assert_eq!(*path, dir.path().join("bad.zip").join("damaged.jar"));
+    assert!(matches!(error, Error::Malformed(_)));
+    let deepest = Path::new("deep.zip/1.zip/2.zip/3.zip/4.zip");
+    let deepest = deepest.iter().collect::<std::path::PathBuf>();
+    assert_eq!(checked.unopened, [dir.path().join(deepest)]);
+}
+
+#[test]
 fn finds_libraries_inside_archives() {
     let library = |path| {
         macho::library(

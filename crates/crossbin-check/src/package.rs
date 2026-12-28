@@ -11,10 +11,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use flate2::read::MultiGzDecoder;
-
 use crate::{
     Binary, Error, Version,
+    archive::{Archive, Budget, Source},
     host::Host,
     manifest::{self, Manifest},
 };
@@ -37,6 +36,12 @@ pub(crate) struct Package {
 }
 
 impl Package {
+    /// Notes what the small files say that describe others.
+    fn read_text(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
+        self.read_app(path, data)?;
+        self.read_manifest(path, data)
+    }
+
     /// Notes what `Info.plist` says, if `path` is that of an app.
     fn read_app(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
         let Some(app) = path.ancestors().nth(2).filter(|app| {
@@ -220,6 +225,24 @@ impl Found {
     }
 
     fn open(&mut self, path: &Path, archive: Archive) {
+        let file = File::open(path).and_then(|file| Ok((file.metadata()?.len(), file)));
+        match file {
+            Ok((size, file)) => {
+                self.open_source(path, archive, Source::File(file), &Budget::new(size), 0);
+            }
+            Err(e) => self.failures.push((path.to_owned(), e.into())),
+        }
+    }
+
+    /// `depth` says how many packages this one is inside of.
+    fn open_source(
+        &mut self,
+        path: &Path,
+        archive: Archive,
+        source: Source<'_>,
+        budget: &Budget,
+        depth: usize,
+    ) {
         let mut files = BTreeSet::new();
         let mut package = Package {
             host: Host::of_package(path),
@@ -227,30 +250,41 @@ impl Found {
             root: Some(path.to_owned()),
             ..Package::default()
         };
-        let result = archive.each_file(path, &mut |name, data| {
+        let result = archive.each_file(source, budget, &mut |name, data| {
             let inside = name
                 .components()
                 .filter(|c| matches!(c, Component::Normal(_)));
             let path = path.join(inside.collect::<PathBuf>());
-            if is_package(&path) {
-                self.unopened.push(path.clone());
-            }
-            let text = (package.read_app(&path, data))
-                .and_then(|()| package.read_manifest(&path, data))
-                .map_err(Error::from);
-            match text.and_then(|()| read(&path, data, LARGEST_IN_ARCHIVE)) {
-                Ok(binary) => package.binaries.extend(binary),
-                Err(e) => self.failures.push((path.clone(), e)),
+            if let Some(data) = data {
+                match Archive::of(&path).filter(|_| depth < DEEPEST) {
+                    Some(archive) => {
+                        self.open_source(&path, archive, Source::Stream(data), budget, depth + 1);
+                    }
+                    None if is_package(&path) => self.unopened.push(path.clone()),
+                    None => match package.read_text(&path, data) {
+                        Ok(()) => match read(&path, data, LARGEST_IN_ARCHIVE) {
+                            Ok(binary) => package.binaries.extend(binary),
+                            Err(e) => self.failures.push((path.clone(), e)),
+                        },
+                        Err(e) => self.failures.push((path.clone(), e.into())),
+                    },
+                }
             }
             files.insert(path);
         });
-        if let Err(e) = result {
-            self.failures.push((path.to_owned(), e));
+        match result {
+            Ok(()) => {}
+            Err(Error::Unopened) => self.unopened.push(path.to_owned()),
+            Err(e) => self.failures.push((path.to_owned(), e)),
         }
         package.files = Some(files);
         self.packages.push(package);
     }
 }
+
+/// So many packages can be inside of each other: a wheel in an archive in the
+/// download of a build, for example.
+const DEEPEST: usize = 3;
 
 /// Small archives can contain endless files.
 const LARGEST_IN_ARCHIVE: u64 = 1 << 30;
@@ -300,68 +334,6 @@ fn is_package(path: &Path) -> bool {
     .iter()
     .any(|suffix| name.ends_with(suffix))
         || Archive::of(path).is_some()
-}
-
-type Visit<'a> = &'a mut dyn FnMut(&Path, &mut dyn Read);
-
-#[derive(Clone, Copy)]
-enum Archive {
-    Gem,
-    TarGz,
-    Zip,
-}
-
-impl Archive {
-    fn of(path: &Path) -> Option<Self> {
-        let name = path.file_name()?.to_str()?;
-        let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| name.ends_with(suffix));
-        if ends(&[".zip", ".whl", ".jar"]) {
-            Some(Self::Zip)
-        } else if ends(&[".tar.gz", ".tgz"]) {
-            Some(Self::TarGz)
-        } else {
-            ends(&[".gem"]).then_some(Self::Gem)
-        }
-    }
-
-    fn each_file(self, path: &Path, visit: Visit<'_>) -> Result<(), Error> {
-        let file = io::BufReader::new(File::open(path)?);
-        match self {
-            Self::Gem => {
-                for entry in tar::Archive::new(file).entries()? {
-                    let entry = entry?;
-                    if *entry.path()? == *Path::new("data.tar.gz") {
-                        return each_in_tar(&mut MultiGzDecoder::new(entry), visit);
-                    }
-                }
-                Err(Error::Malformed("no data.tar.gz inside".into()))
-            }
-            Self::TarGz => each_in_tar(&mut MultiGzDecoder::new(file), visit),
-            Self::Zip => {
-                let mut zip = zip::ZipArchive::new(file)?;
-                for index in 0..zip.len() {
-                    let mut entry = zip.by_index(index)?;
-                    if !entry.is_dir() {
-                        let name = PathBuf::from(entry.name()?.into_owned());
-                        visit(&name, &mut entry);
-                    }
-                }
-                Ok(())
-            }
-        }
-    }
-}
-
-fn each_in_tar(data: &mut dyn Read, visit: Visit<'_>) -> Result<(), Error> {
-    for entry in tar::Archive::new(data).entries()? {
-        let mut entry = entry?;
-        // Links have no content here, but the name counts.
-        if !entry.header().entry_type().is_dir() {
-            let name = entry.path()?.into_owned();
-            visit(&name, &mut entry);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

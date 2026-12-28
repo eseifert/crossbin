@@ -45,10 +45,10 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
 - **Linux** programs and libraries, for all common processors.
-- **Packages:** `.whl`, `.jar`, `.zip`, `.gem`, `.tar.gz` and `.tgz`, also those of npm. Packages inside packages are not opened.
+- **Packages:** `.whl`, `.jar`, `.zip`, `.gem`, `.tar.gz` and `.tgz`, also those of npm. Packages inside packages are opened, too, up to three levels deep. Crossbin unpacks only into memory, and gives up if a package grows to more than a hundred times its size and 1 GB.
 - **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
-Installers, disk images (`.dmg`) and other archives such as `.tar.xz`, `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). The same is true for packages inside of packages. In directories, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
+Installers, disk images (`.dmg`) and other archives such as `.tar.xz`, `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
 Object files, static libraries and files that only contain debug symbols are skipped without a message. Files for Android and the BSD systems have the same format as those for Linux. Crossbin does not judge them, and says so with a line `not checked`.
 

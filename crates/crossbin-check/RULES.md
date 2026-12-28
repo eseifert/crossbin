@@ -255,3 +255,23 @@ If several libraries of your package exchange C++ objects or exceptions, ship `l
 ## `linux-wrong-library`
 
 *error.* The file needs a certain version of a library, and the library in the package does not offer it. Linux refuses to start the program with "version … not found". Usually, the library comes from another build than the one that the file was linked with. Copy the libraries from the system that you build on, and all of them together.
+
+## `linux-missing-library`
+
+*warning.* The file needs a library that is neither in the package nor on all distributions under the same name. If it is not there, the program does not start: "cannot open shared object file". Many libraries have other names on other distributions. OpenSSL, for example, is `libssl.so.3` on new systems and `libssl.so.1.1` on older ones.
+
+Link the library statically, or ship it and tell the file where to look. `$ORIGIN` stands for the directory of the file:
+
+```sh
+export LDFLAGS="-Wl,-rpath,'\$\$ORIGIN/../lib'"
+```
+
+This is for Makefiles, which turn `$$` into `$`. For a finished file, use `patchelf --set-rpath '$ORIGIN/../lib' FILE`. For Python wheels, [auditwheel](https://github.com/pypa/auditwheel) does all this.
+
+It is only a warning, because something else may install the library: a package manager, or the driver of a graphics card for names such as `libcuda.so.1`.
+
+Libraries such as `libX11.so.6` and `libGL.so.1` have the same name everywhere, but servers and containers often lack them. Crossbin lists them after `not checked`.
+
+## `linux-foreign-library`
+
+*error.* The file needs a library with its whole path, such as `/home/me/build/libfoo.so`. This path only exists on the computer that built it. It happens if a library without a soname is given to the linker with its path. Build that library with `-Wl,-soname,libfoo.so`, or link it with `-L` and `-l`.

@@ -68,12 +68,17 @@ fn text_of(checked: &Checked) -> Vec<String> {
             .map(|text| format!("  assumed: {text}")),
     );
     let mut functions = 0;
+    let mut libraries = BTreeSet::new();
     let mut gaps = BTreeSet::new();
     for gap in checked.reports.iter().flat_map(|r| &r.not_checked) {
         match gap {
             Gap::WindowsFunctions(count) => functions += count,
-            other => drop(gaps.insert(*other)),
+            Gap::SystemLibraries(names) => libraries.extend(names),
+            other => drop(gaps.insert(other.clone())),
         }
+    }
+    if !libraries.is_empty() {
+        gaps.insert(Gap::SystemLibraries(libraries));
     }
     if functions > 0 {
         gaps.insert(Gap::WindowsFunctions(functions));

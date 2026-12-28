@@ -6,9 +6,9 @@
 
 mod binaries;
 
-use std::{fs, io::Write};
+use std::{collections::BTreeSet, fs, io::Write, slice::from_ref};
 
-use binaries::elf::File;
+use binaries::elf::{ARM64, File};
 use crossbin_check::{Checked, Error, Gap, Options, Severity, Version, check_all};
 
 const LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
@@ -140,6 +140,56 @@ fn compares_the_cpp_library() {
     assert_eq!(with(&["GLIBCXX_3.4.30"]), []);
     let wrong = [expect("app.so", "linux-wrong-library", Severity::Error)];
     assert_eq!(with(&["GLIBCXX_3.4.29"]), wrong);
+}
+
+#[test]
+fn looks_for_libraries() {
+    let program = |needed, runpath| File {
+        interpreter: LOADER,
+        needed,
+        runpath,
+        ..File::default()
+    };
+    let library = |soname| File {
+        soname,
+        ..File::default()
+    };
+    let missing = expect("app", "linux-missing-library", Severity::Warning);
+    let own = |runpath| {
+        let app = ("bin/app", program(&["liba.so.1", "libGL.so.1"], runpath));
+        check_dir("a", &[app, ("lib/liba.so.1", library("liba.so.1"))], None)
+    };
+    let graphics = Gap::SystemLibraries(BTreeSet::from(["libGL.so.1"]));
+    let checked = own("$ORIGIN/../lib");
+    assert_eq!(findings(&checked), []);
+    assert_eq!(checked.reports[0].not_checked, from_ref(&graphics));
+    // Perhaps a script tells the program where the library is.
+    let checked = own("");
+    assert_eq!(findings(&checked), []);
+    let gaps = [Gap::LibraryPath, graphics];
+    assert_eq!(checked.reports[0].not_checked, gaps);
+
+    let alone = |needed| found(&[("app", program(needed, ""))]);
+    assert_eq!(alone(&["libgone.so.3"]), from_ref(&missing));
+    let path = [expect("app", "linux-foreign-library", Severity::Error)];
+    assert_eq!(alone(&["/home/me/libp.so"]), path);
+
+    // A library for another processor does not help.
+    let foreign = File {
+        machine: ARM64,
+        ..library("liba.so.1")
+    };
+    let app = ("app", program(&["liba.so.1"], ""));
+    assert_eq!(found(&[app, ("liba.so.1", foreign)]), [missing]);
+
+    // Python loads its modules, and so is there. Programs have to find it.
+    let python: &[&str] = &["libpython3.14.so.1.0"];
+    let module = File {
+        needed: python,
+        ..File::default()
+    };
+    assert_eq!(rules(module), []);
+    assert_eq!(alone(python).len(), 1);
 }
 
 #[test]

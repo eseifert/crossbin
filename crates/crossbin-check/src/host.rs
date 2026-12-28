@@ -50,6 +50,13 @@ impl Host {
         }
     }
 
+    /// Libraries that name one of these on Linux are loaded by it.
+    pub fn brings_so(library: &str) -> bool {
+        let hosts = ["libpython", "libruby", "libphp"];
+        hosts.iter().any(|host| library.starts_with(host))
+            || ["libjava.so", "libjawt.so", "libjvm.so"].contains(&library)
+    }
+
     /// Whether the DLL is in the process before the library is loaded, or next
     /// to the program.
     pub fn provides(self, dll: &str) -> bool {

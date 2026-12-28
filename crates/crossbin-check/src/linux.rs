@@ -4,7 +4,10 @@
 
 //! What keeps programs and libraries from starting on Linux.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    path::{Path, PathBuf},
+};
 
 use object::{
     Endianness, FileKind, StringTable, elf,
@@ -13,7 +16,7 @@ use object::{
 
 use crate::{
     Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, distributions,
-    names::Limit, package::Package,
+    host::Host, names::Limit, package::Package,
 };
 
 /// The parts of the file that decide whether it starts.
@@ -26,6 +29,8 @@ pub(crate) struct Facts {
     /// The name under which others ask for this library.
     soname: Option<String>,
     needed: Vec<String>,
+    /// Where it looks for them.
+    rpaths: Vec<String>,
     wanted: Vec<Wanted>,
     /// The versions that a library offers. Empty if it does not use any.
     offers: HashSet<String>,
@@ -43,6 +48,10 @@ struct Wanted {
 }
 
 const NAMED: usize = 3;
+
+/// Real files have a few. With thousands, the search for libraries would take
+/// too long.
+const MOST_RPATHS: usize = 100;
 
 pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
     match FileKind::parse(data)? {
@@ -124,6 +133,11 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
         match entry.tag(endian) {
             elf::DT_NEEDED => found.needed.push(string(value)?),
             elf::DT_SONAME => found.soname = Some(string(value)?),
+            elf::DT_RPATH | elf::DT_RUNPATH => {
+                let paths = string(value)?;
+                let paths = paths.split(':').map(str::to_owned);
+                found.rpaths.extend(paths.take(MOST_RPATHS));
+            }
             _ => {}
         }
     }
@@ -265,12 +279,16 @@ fn other_system<Elf: FileHeader<Endian = Endianness>>(
 /// The libraries of a package under all their names.
 pub(crate) struct Libraries<'a> {
     files: HashMap<&'a str, Vec<&'a Binary>>,
+    /// Names of libraries that some file finds by itself. Once it has loaded one,
+    /// the others can use it, too.
+    found: BTreeSet<&'a str>,
 }
 
 impl<'a> Libraries<'a> {
     pub fn of(package: &'a Package) -> Self {
         let mut all = Self {
             files: HashMap::new(),
+            found: BTreeSet::new(),
         };
         let known = (package.binaries.iter()).filter_map(|binary| Some((binary, binary.linux()?)));
         for (binary, facts) in known {
@@ -278,6 +296,13 @@ impl<'a> Libraries<'a> {
             let names: BTreeSet<&str> = name.into_iter().chain(facts.soname.as_deref()).collect();
             for name in names {
                 all.files.entry(name).or_default().push(binary);
+            }
+            for name in &facts.needed {
+                if !all.found.contains(name.as_str())
+                    && places(facts, binary.dir()).any(|dir| package.exists(&dir.join(name)))
+                {
+                    all.found.insert(name);
+                }
             }
         }
         all
@@ -290,6 +315,16 @@ impl<'a> Libraries<'a> {
             .filter_map(|file| file.linux())
             .collect()
     }
+}
+
+/// The directories where a file in `dir` looks for its libraries.
+fn places(facts: &Facts, dir: &Path) -> impl Iterator<Item = PathBuf> {
+    facts.rpaths.iter().filter_map(move |rpath| {
+        let rest = ["$ORIGIN", "${ORIGIN}"]
+            .iter()
+            .find_map(|origin| rpath.strip_prefix(origin))?;
+        Some(dir.join(rest.trim_start_matches('/')))
+    })
 }
 
 pub(crate) fn judge(
@@ -313,6 +348,7 @@ pub(crate) fn judge(
         musl: is_for_musl(facts),
     };
     file.check_versions(options, report);
+    file.check_libraries(report);
 }
 
 /// A file with everything that decides whether it starts.
@@ -415,6 +451,48 @@ impl File<'_> {
         };
         (oldest, why)
     }
+
+    /// Whether the libraries are there.
+    fn check_libraries(&self, report: &mut Report) {
+        let mut common = BTreeSet::new();
+        let mut hidden = false;
+        for name in &self.facts.needed {
+            if name.starts_with('/') && !is_system_path(name) {
+                report.findings.push(finding(
+                    "linux-foreign-library",
+                    Severity::Error,
+                    format!("needs {name}, a path that only the computer has that built it"),
+                    "link the library by its name, with -L and -l, and give it a soname",
+                    None,
+                ));
+            } else if !self.libraries.find(name, self.binary).is_empty() {
+                hidden |= !self.libraries.found.contains(name.as_str());
+            } else if self.libraries.found.contains(name.as_str())
+                || (distributions::is_everywhere(name) && !self.musl)
+                || is_musl(name)
+                || (!self.facts.program && Host::brings_so(name))
+            {
+            } else if let Some(name) = distributions::common(name).or_else(|| gcc_library(name)) {
+                common.insert(name);
+            } else {
+                report.findings.push(finding(
+                    "linux-missing-library",
+                    Severity::Warning,
+                    format!(
+                        "needs {name}: neither in the package nor the same on every distribution"
+                    ),
+                    "ship it with the package, link it statically, or tell users to install it",
+                    None,
+                ));
+            }
+        }
+        if hidden {
+            report.not_checked.push(Gap::LibraryPath);
+        }
+        if !common.is_empty() {
+            report.not_checked.push(Gap::SystemLibraries(common));
+        }
+    }
 }
 
 fn finding(
@@ -432,6 +510,11 @@ fn finding(
         help: Some(help),
         fix,
     }
+}
+
+/// Where distributions put their libraries, such as `/lib64`.
+fn is_system_path(path: &str) -> bool {
+    path.starts_with("/lib") || path.starts_with("/usr/lib")
 }
 
 /// Lists the functions that need a version. If there are only a few, it may be
@@ -491,6 +574,12 @@ fn is_musl(library: &str) -> bool {
 fn is_for_musl(facts: &Facts) -> bool {
     let interpreter = facts.interpreter.as_deref().unwrap_or_default();
     interpreter.contains("/ld-musl-") || facts.needed.iter().any(|name| is_musl(name))
+}
+
+/// Alpine Linux only installs them on demand.
+fn gcc_library(name: &str) -> Option<&'static str> {
+    let mut libraries = ["libgcc_s.so.1", "libstdc++.so.6"].into_iter();
+    libraries.find(|library| *library == name)
 }
 
 /// How to build for an old glibc.

@@ -157,7 +157,7 @@ pub struct Report {
 }
 
 /// A question that the file alone cannot answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Gap {
     /// So many imported functions have no documented minimum Windows version.
     WindowsFunctions(usize),
@@ -169,6 +169,12 @@ pub enum Gap {
     /// A Windows file is part of a macOS app. Tools for Python, for example,
     /// bring such files along, and nobody can start them there.
     WindowsFilesInApp,
+    /// The file needs these libraries, which every Linux distribution offers, but
+    /// which are not on every computer.
+    SystemLibraries(BTreeSet<&'static str>),
+    /// The package has the libraries that a Linux file needs, but the file does not
+    /// say where. Often, a script sets `LD_LIBRARY_PATH`.
+    LibraryPath,
     /// The file is for this system, for which there are no checks.
     OtherSystem(&'static str),
 }
@@ -189,6 +195,17 @@ impl fmt::Display for Gap {
             Self::WindowsFilesInApp => {
                 f.write_str("Windows files in macOS apps, because nobody can start them there")
             }
+            Self::SystemLibraries(names) => {
+                let names: Vec<&str> = names.iter().copied().collect();
+                let names = names.join(", ");
+                write!(
+                    f,
+                    "whether these libraries of the system are installed, which servers and containers often lack: {names}"
+                )
+            }
+            Self::LibraryPath => f.write_str(
+                "whether something tells Linux programs where the libraries of the package are, such as a script with LD_LIBRARY_PATH",
+            ),
             Self::OtherSystem(system) => write!(f, "files for {system}, for which there are no checks"),
         }
     }

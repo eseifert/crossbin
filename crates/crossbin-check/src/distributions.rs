@@ -81,6 +81,128 @@ pub(crate) fn gcc_of(version: &str) -> Option<u32> {
     }
 }
 
+/// Whether every distribution with glibc has the library, even a small container.
+pub(crate) fn is_everywhere(library: &str) -> bool {
+    const LIBRARIES: [&str; 12] = [
+        "libBrokenLocale.so.1",
+        "libanl.so.1",
+        "libc.so.6",
+        "libdl.so.2",
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libmvec.so.1",
+        "libpthread.so.0",
+        "libresolv.so.2",
+        "librt.so.1",
+        "libstdc++.so.6",
+        "libutil.so.1",
+    ];
+    LIBRARIES.contains(&library) || library.starts_with("ld-linux") || library.starts_with("ld64")
+}
+
+/// What [`common`] knows, sorted for the search.
+const COMMON: [&str; 92] = [
+    "libEGL.so.1",
+    "libGL.so.1",
+    "libGLESv2.so.2",
+    "libGLU.so.1",
+    "libGLX.so.0",
+    "libGLdispatch.so.0",
+    "libICE.so.6",
+    "libOpenGL.so.0",
+    "libSM.so.6",
+    "libX11-xcb.so.1",
+    "libX11.so.6",
+    "libXau.so.6",
+    "libXcomposite.so.1",
+    "libXcursor.so.1",
+    "libXdamage.so.1",
+    "libXext.so.6",
+    "libXfixes.so.3",
+    "libXi.so.6",
+    "libXinerama.so.1",
+    "libXrandr.so.2",
+    "libXrender.so.1",
+    "libXss.so.1",
+    "libXt.so.6",
+    "libXtst.so.6",
+    "libXxf86vm.so.1",
+    "libasound.so.2",
+    "libatk-1.0.so.0",
+    "libatk-bridge-2.0.so.0",
+    "libatomic.so.1",
+    "libatspi.so.0",
+    "libblkid.so.1",
+    "libcairo-gobject.so.2",
+    "libcairo.so.2",
+    "libcap.so.2",
+    "libcom_err.so.2",
+    "libcups.so.2",
+    "libdbus-1.so.3",
+    "libdrm.so.2",
+    "libexpat.so.1",
+    "libfontconfig.so.1",
+    "libfreetype.so.6",
+    "libgbm.so.1",
+    "libgdk-3.so.0",
+    "libgdk_pixbuf-2.0.so.0",
+    "libgio-2.0.so.0",
+    "libglib-2.0.so.0",
+    "libgmodule-2.0.so.0",
+    "libgobject-2.0.so.0",
+    "libgssapi_krb5.so.2",
+    "libgthread-2.0.so.0",
+    "libgtk-3.so.0",
+    "libharfbuzz.so.0",
+    "libjack.so.0",
+    "libmount.so.1",
+    "libnspr4.so",
+    "libnss3.so",
+    "libnssutil3.so",
+    "libpango-1.0.so.0",
+    "libpangocairo-1.0.so.0",
+    "libpangoft2-1.0.so.0",
+    "libpipewire-0.3.so.0",
+    "libplc4.so",
+    "libplds4.so",
+    "libpulse-simple.so.0",
+    "libpulse.so.0",
+    "libsecret-1.so.0",
+    "libselinux.so.1",
+    "libsmime3.so",
+    "libsystemd.so.0",
+    "libudev.so.1",
+    "libusb-1.0.so.0",
+    "libuuid.so.1",
+    "libvulkan.so.1",
+    "libwayland-client.so.0",
+    "libwayland-cursor.so.0",
+    "libwayland-egl.so.1",
+    "libxcb-dri3.so.0",
+    "libxcb-glx.so.0",
+    "libxcb-present.so.0",
+    "libxcb-randr.so.0",
+    "libxcb-render.so.0",
+    "libxcb-shape.so.0",
+    "libxcb-shm.so.0",
+    "libxcb-sync.so.1",
+    "libxcb-xfixes.so.0",
+    "libxcb-xkb.so.1",
+    "libxcb.so.1",
+    "libxkbcommon-x11.so.0",
+    "libxkbcommon.so.0",
+    "libxkbfile.so.1",
+    "libz.so.1",
+    "libzstd.so.1",
+];
+
+/// Finds a library that every distribution offers under the same name, but that
+/// is not on every computer.
+pub(crate) fn common(library: &str) -> Option<&'static str> {
+    let place = COMMON.binary_search(&library).ok()?;
+    COMMON.get(place).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,5 +219,13 @@ mod tests {
         assert_eq!(usual_gcc(Version::new(2, 28, 0)), 8);
         assert_eq!(usual_gcc(Version::new(2, 5, 0)), 4);
         assert_eq!(usual_gcc(Version::new(2, 36, 0)), 12);
+    }
+
+    #[test]
+    fn finds_common_libraries() {
+        assert!(COMMON.is_sorted());
+        assert_eq!(common("libX11.so.6"), Some("libX11.so.6"));
+        assert_eq!(common("libssl.so.3"), None);
+        assert!(is_everywhere("libc.so.6") && !is_everywhere("libGL.so.1"));
     }
 }

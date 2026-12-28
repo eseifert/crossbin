@@ -3,6 +3,7 @@
 How to do common tasks with Crossbin. Every option is explained in the [reference](reference.md).
 
 - [Check a release before you publish it](#check-a-release-before-you-publish-it)
+- [Compare with the last release](#compare-with-the-last-release)
 - [Let GitHub or GitLab check every build](#let-github-or-gitlab-check-every-build)
 - [Before you run programs](#before-you-run-programs)
 - [Run your tests as Windows programs](#run-your-tests-as-windows-programs)
@@ -43,6 +44,34 @@ crossbin check unpacked
 ```
 
 For a `.dmg` file, add the option `-snld20`. Otherwise 7-Zip leaves out some symbolic links, and Crossbin may report libraries as missing.
+
+## Compare with the last release
+
+A new compiler or a new image in the CI can raise what your files need, without any change in your project. Users of older systems notice it after the release. `crossbin compare` notices it before. It needs the files of the last release, which `gh` can download from GitHub:
+
+```console
+$ gh release download --pattern '*' --dir last-release
+$ crossbin compare last-release dist
+dist: 2 files got worse since last-release
+  error: needs glibc 2.34, up from 2.18 (linux-glibc-too-new)
+    in mytool-1.1-linux-x64.tar.gz/mytool-1.1/mytool
+  error: needs macOS 14.0, up from 12.0 (mac-min-version)
+    in mytool-1.1-macos-arm64.tar.xz/mytool-1.1/mytool
+  assumed: may need up to Windows 10.0.17763 (--min-windows)
+  assumed: may need up to glibc 2.28 (--min-glibc)
+  not checked: 45 imported functions without a documented minimum Windows version
+  not checked: whether the oldest macOS version has every system function it uses, apart from C++
+```
+
+Without a tag, `gh` takes the latest release. File names may contain versions, and Crossbin shows which packages have no counterpart.
+
+If you want to require newer systems, say so. Then the exit code is 0 again, and the line begins with `info`:
+
+```sh
+crossbin compare --min-glibc 2.34 --min-macos 14.0 last-release dist
+```
+
+`crossbin check` answers another question: whether the files work on the systems that you name, whatever they needed before. Use both before a release.
 
 ## Let GitHub or GitLab check every build
 

@@ -18,7 +18,7 @@ use std::{
 use clap::{
     ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum, parser::ValueSource,
 };
-use crossbin_check::{Format as System, Options, Report, Severity, Version, check_all};
+use crossbin_check::{Format as System, Options, Report, Severity, Version, check_all, compare};
 use crossbin_run::{Outcome, Runner};
 use report::Checked;
 
@@ -41,6 +41,12 @@ Examples:
   crossbin check --format json mytool-1.0-py3-none-win_amd64.whl
 
 To learn more about a finding, use `crossbin explain RULE`.";
+
+const COMPARE_EXAMPLES: &str = "\
+Examples:
+  crossbin compare mytool-1.0 mytool-1.1
+  crossbin compare mytool-1.0.zip mytool-1.1.zip
+  crossbin compare --min-glibc 2.34 last-release dist";
 
 const RUN_EXAMPLES: &str = "\
 Examples:
@@ -97,6 +103,32 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         output: Option<PathBuf>,
     },
+    /// Find out what got worse since the last release.
+    ///
+    /// Tells which files need a newer Windows, macOS or glibc than before.
+    /// Nothing is executed. Exits with 1 if something got worse, and with 2 if a
+    /// file could not be checked.
+    #[command(after_long_help = COMPARE_EXAMPLES)]
+    Compare {
+        /// The last release: a directory with its files, a package or a binary.
+        old: PathBuf,
+        /// The new one.
+        new: PathBuf,
+        /// Files may need up to this Windows version, whatever the last release
+        /// needed.
+        #[arg(long, value_name = "VERSION", default_value_t = Options::default().min_windows)]
+        min_windows: Version,
+        /// Files may need up to this macOS version. Without it, none may need a
+        /// newer one than before.
+        #[arg(long, value_name = "VERSION")]
+        min_macos: Option<Version>,
+        /// Files may need up to this version of the GNU C library.
+        #[arg(long, value_name = "VERSION", default_value_t = Options::OLDEST_GLIBC)]
+        min_glibc: Version,
+        /// How to report the results.
+        #[arg(long, value_enum, default_value_t = CompareFormat::Text)]
+        format: CompareFormat,
+    },
     /// Explain a rule of `check` and how to solve the problem.
     ///
     /// Without a rule, lists all of them.
@@ -143,6 +175,14 @@ enum Format {
     Github,
     /// A code quality report for GitLab.
     Gitlab,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CompareFormat {
+    /// For people and AI agents.
+    Text,
+    /// For scripts.
+    Json,
 }
 
 const TIMED_OUT: u8 = 124;
@@ -206,6 +246,61 @@ fn main() -> ExitCode {
             if checked.iter().any(Checked::is_incomplete) {
                 ExitCode::from(2)
             } else if worst == Some(Severity::Error) || strict && worst == Some(Severity::Warning) {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Command::Compare {
+            old,
+            new,
+            min_windows,
+            min_macos,
+            min_glibc,
+            format,
+        } => {
+            let options = Options {
+                min_windows,
+                min_macos,
+                min_glibc: Some(min_glibc),
+            };
+            let result = compare(&old, &new, &options);
+            let has = |system| {
+                let is = |report: &Report| report.identity.format == system;
+                result.new.reports.iter().any(is)
+            };
+            let given = |option| {
+                let compare = matches.subcommand_matches("compare");
+                compare.is_some_and(|compare| is_given(compare, option))
+            };
+            let mut assumed = Vec::new();
+            if has(System::Pe) && !given("min_windows") {
+                assumed.push(format!(
+                    "may need up to Windows {min_windows} (--min-windows)"
+                ));
+            }
+            if has(System::Elf) && !given("min_glibc") {
+                assumed.push(format!("may need up to glibc {min_glibc} (--min-glibc)"));
+            }
+            let mut is_incomplete = false;
+            for (path, checked) in [(&old, &result.old), (&new, &result.new)] {
+                warn(path, checked);
+                is_incomplete |= checked.reports.is_empty() || !checked.failures.is_empty();
+            }
+            let text = match format {
+                CompareFormat::Text => Ok(report::comparison(&old, &new, &result, &assumed)),
+                CompareFormat::Json => {
+                    report::comparison_json(&result, &assumed).map_err(io::Error::from)
+                }
+            };
+            if let Err(e) = text.and_then(|text| print(&text)) {
+                eprintln!("crossbin: {e}");
+                return ExitCode::from(2);
+            }
+            let is_worse = result.changes.iter().any(|c| c.severity == Severity::Error);
+            if is_incomplete {
+                ExitCode::from(2)
+            } else if is_worse {
                 ExitCode::from(1)
             } else {
                 ExitCode::SUCCESS
@@ -285,28 +380,7 @@ fn known_rule(name: &str) -> Result<String, &'static str> {
 fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<Checked> {
     let check = |path: &PathBuf| {
         let mut checked = check_all(path, options);
-        for (file, e) in &checked.failures {
-            let text = format!("{}: {e}", file.display());
-            eprintln!("crossbin: {}", report::visible(&text));
-        }
-        if !checked.unopened.is_empty() {
-            let files = checked
-                .unopened
-                .iter()
-                .map(|file| file.display().to_string());
-            let mut names: Vec<_> = files.take(10).collect();
-            if let more @ 1.. = checked.unopened.len() - names.len() {
-                names.push(format!("{more} more"));
-            }
-            eprintln!(
-                "crossbin: skipped, unpack these first, for example with 7-Zip: {}",
-                report::visible(&names.join(", "))
-            );
-        }
-        let empty = checked.reports.is_empty() && checked.failures.is_empty();
-        if empty {
-            eprintln!("crossbin: {}: contains no binaries", path.display());
-        }
+        warn(path, &checked);
         for report in &mut checked.reports {
             report
                 .findings
@@ -321,6 +395,31 @@ fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<C
         }
     };
     paths.iter().map(check).collect()
+}
+
+/// Says what was not checked.
+fn warn(path: &Path, checked: &crossbin_check::Checked) {
+    for (file, e) in &checked.failures {
+        let text = format!("{}: {e}", file.display());
+        eprintln!("crossbin: {}", report::visible(&text));
+    }
+    if !checked.unopened.is_empty() {
+        let files = checked
+            .unopened
+            .iter()
+            .map(|file| file.display().to_string());
+        let mut names: Vec<_> = files.take(10).collect();
+        if let more @ 1.. = checked.unopened.len() - names.len() {
+            names.push(format!("{more} more"));
+        }
+        eprintln!(
+            "crossbin: skipped, unpack these first, for example with 7-Zip: {}",
+            report::visible(&names.join(", "))
+        );
+    }
+    if checked.reports.is_empty() && checked.failures.is_empty() {
+        eprintln!("crossbin: {}: contains no binaries", path.display());
+    }
 }
 
 fn write_report(checked: &[Checked], format: Format, output: Option<&Path>) -> io::Result<()> {
@@ -346,7 +445,11 @@ fn write_report(checked: &[Checked], format: Format, output: Option<&Path>) -> i
     } else {
         report
     };
-    match io::stdout().write_all(screen.as_bytes()) {
+    print(&screen)
+}
+
+fn print(text: &str) -> io::Result<()> {
+    match io::stdout().write_all(text.as_bytes()) {
         // Someone has seen enough, as with `crossbin check dist | head`.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         result => result,

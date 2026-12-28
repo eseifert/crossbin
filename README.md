@@ -43,6 +43,7 @@ Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and print
 | Command | |
 |---|---|
 | `crossbin check` | Reads binaries and packages without running them, and reports what would keep them from starting. Needs neither Wine nor Darling. |
+| `crossbin compare` | Tells what got worse since the last release, for example that a program needs a newer macOS or glibc than before. |
 | `crossbin explain` | Explains a problem that `check` has found, and how to solve it. |
 | `crossbin run` | Runs a Windows or macOS program like a Linux one, with its output and exit code. `cargo test`, `go test`, CTest and Meson can use it to run your tests. |
 | `crossbin doctor` | Shows whether Wine and Darling are there, and whether Cargo and Go can build and run Windows programs. If not, it tells what to do. |

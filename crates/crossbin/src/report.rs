@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crossbin_check::{Error, Finding, Fix, Gap, Needs, Report, Severity};
+use crossbin_check::{Change, Comparison, Error, Finding, Fix, Gap, Needs, Pair, Report, Severity};
 use serde::Serialize;
 use serde_json::json;
 
@@ -79,7 +79,7 @@ fn text_of(checked: &Checked) -> Vec<String> {
                 Some(Severity::Warning) => "may not run everywhere",
                 _ => "no problems found",
             };
-            let more = not_checked(checked);
+            let more = not_checked(checked.not_checked().count());
             format!("{} ({arches}): {verdict}{more}", report.path.display())
         }
         _ => headline(checked),
@@ -112,11 +112,17 @@ fn text_of(checked: &Checked) -> Vec<String> {
             .iter()
             .map(|text| format!("  assumed: {text}")),
     );
+    lines.extend(gaps(&checked.reports));
+    lines
+}
+
+/// Lines with the questions that these reports do not answer, each only once.
+fn gaps(reports: &[Report]) -> impl Iterator<Item = String> {
     let mut functions = 0;
     let mut libraries = BTreeSet::new();
     let mut debian = BTreeSet::new();
     let mut gaps = BTreeSet::new();
-    for gap in checked.reports.iter().flat_map(|r| &r.not_checked) {
+    for gap in reports.iter().flat_map(|r| &r.not_checked) {
         match gap {
             Gap::WindowsFunctions(count) => functions += count,
             Gap::SystemLibraries(names) => libraries.extend(names),
@@ -133,8 +139,129 @@ fn text_of(checked: &Checked) -> Vec<String> {
     if functions > 0 {
         gaps.insert(Gap::WindowsFunctions(functions));
     }
-    lines.extend(gaps.iter().map(|gap| format!("  not checked: {gap}")));
-    lines
+    let line = |gap: Gap| format!("  not checked: {gap}");
+    gaps.into_iter().map(line)
+}
+
+/// What got worse from one release to the next.
+pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String]) -> String {
+    let mut lines = Vec::new();
+    let worse = result.changes.iter();
+    let worse = worse.filter(|change| change.severity != Severity::Info);
+    let verdict = match worse
+        .map(|change| &change.path)
+        .collect::<BTreeSet<_>>()
+        .len()
+    {
+        0 => "nothing got worse".to_owned(),
+        1 => "1 file got worse".to_owned(),
+        count => format!("{count} files got worse"),
+    };
+    let sides = [&result.old, &result.new].into_iter();
+    let more = not_checked(
+        sides
+            .map(|side| side.failures.len() + side.unopened.len())
+            .sum(),
+    );
+    lines.push(format!(
+        "{}: {verdict} since {}{more}",
+        new.display(),
+        old.display()
+    ));
+    let mut groups: Vec<(&Change, Vec<&Path>)> = Vec::new();
+    for change in &result.changes {
+        let same = groups.iter_mut().find(|(first, _)| {
+            (first.rule, first.severity, &first.message)
+                == (change.rule, change.severity, &change.message)
+        });
+        match same {
+            // Universal files can have the same change for each architecture.
+            Some((_, files)) if files.last() == Some(&&*change.path) => {}
+            Some((_, files)) => files.push(&change.path),
+            None => groups.push((change, vec![&change.path])),
+        }
+    }
+    for (change, files) in groups {
+        let (severity, message) = (change.severity, &change.message);
+        lines.push(format!("  {severity}: {message} ({})", change.rule));
+        lines.push(format!(
+            "    in {}",
+            names(files.into_iter(), new, str::to_owned)
+        ));
+    }
+    let only = |side: fn(&Pair) -> (&Option<PathBuf>, &Option<PathBuf>)| {
+        let pairs = result.pairs.iter().map(side);
+        let own = pairs.filter_map(|(own, other)| own.as_deref().filter(|_| other.is_none()));
+        own.collect::<Vec<_>>()
+    };
+    for (own, root, word) in [
+        (only(|pair| (&pair.old, &pair.new)), old, "gone"),
+        (only(|pair| (&pair.new, &pair.old)), new, "new"),
+    ] {
+        if !own.is_empty() {
+            let names = names(own.into_iter(), root, str::to_owned);
+            lines.push(format!("  {word}, so not compared: {names}"));
+        }
+    }
+    lines.extend(assumed.iter().map(|text| format!("  assumed: {text}")));
+    lines.extend(gaps(&result.new.reports));
+    lines.iter().map(|line| visible(line) + "\n").collect()
+}
+
+/// The first of some files, by their paths inside `root`.
+fn names<'a>(
+    files: impl ExactSizeIterator<Item = &'a Path>,
+    root: &Path,
+    escape: impl Fn(&str) -> String,
+) -> String {
+    const SHOWN: usize = 3;
+    let more = files.len().saturating_sub(SHOWN);
+    let name = |file: &Path| match file.strip_prefix(root) {
+        Ok(inside) if inside != Path::new("") => escape(&inside.display().to_string()),
+        _ => escape(&file.display().to_string()),
+    };
+    let names = files.take(SHOWN).map(name).collect::<Vec<_>>().join(", ");
+    match more {
+        0 => names,
+        more => format!("{names} and {more} more"),
+    }
+}
+
+/// Fails for names of files that are not Unicode.
+pub fn comparison_json(result: &Comparison, assumed: &[String]) -> serde_json::Result<String> {
+    let sides = [&result.old, &result.new];
+    let failures = sides.iter().flat_map(|side| &side.failures);
+    let unopened = sides.iter().flat_map(|side| &side.unopened);
+    let not_checked = (failures.map(|(path, e)| (path, e)))
+        .chain(unopened.map(|path| (path, &Error::Unopened)))
+        .map(|(path, reason)| NotChecked {
+            path,
+            reason: reason.to_string(),
+        });
+    let all = ComparisonJson {
+        version: 1,
+        assumed,
+        changes: &result.changes,
+        packages: &result.pairs,
+        not_checked: not_checked.collect(),
+    };
+    Ok(serde_json::to_string_pretty(&all)? + "\n")
+}
+
+#[derive(Serialize)]
+struct ComparisonJson<'a> {
+    /// As in [`Json`].
+    version: u32,
+    assumed: &'a [String],
+    changes: &'a [Change],
+    packages: &'a [Pair],
+    not_checked: Vec<NotChecked<'a>>,
+}
+
+#[derive(Serialize)]
+struct NotChecked<'a> {
+    path: &'a Path,
+    reason: String,
 }
 
 /// Fails for names of files that are not Unicode.
@@ -333,21 +460,7 @@ impl Problem<'_> {
     }
 
     fn places(&self, escape: impl Fn(&str) -> String) -> String {
-        const SHOWN: usize = 3;
-        let names: Vec<String> = self
-            .found
-            .iter()
-            .take(SHOWN)
-            .map(|(file, _)| match file.strip_prefix(self.root) {
-                Ok(inside) if inside != Path::new("") => escape(&inside.display().to_string()),
-                _ => escape(&file.display().to_string()),
-            })
-            .collect();
-        let more = match self.found.len().saturating_sub(SHOWN) {
-            0 => String::new(),
-            more => format!(" and {more} more"),
-        };
-        names.join(", ") + &more
+        names(self.found.iter().map(|found| found.0), self.root, escape)
     }
 }
 
@@ -392,13 +505,13 @@ fn headline(checked: &Checked) -> String {
         1 => "1 binary".to_owned(),
         count => format!("{count} binaries"),
     };
-    let more = not_checked(checked);
+    let more = not_checked(checked.not_checked().count());
     format!("{}: {binaries}, {verdict}{more}", checked.path.display())
 }
 
 /// The reasons are on the standard error output.
-fn not_checked(checked: &Checked) -> String {
-    match checked.not_checked().count() {
+fn not_checked(count: usize) -> String {
+    match count {
         0 => String::new(),
         1 => ", 1 file not checked".to_owned(),
         count => format!(", {count} files not checked"),

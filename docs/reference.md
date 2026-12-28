@@ -5,6 +5,7 @@
 - [JSON output](#json-output)
 - [Reports for GitHub and GitLab](#reports-for-github-and-gitlab)
 - [GitHub action](#github-action)
+- [`crossbin compare`](#crossbin-compare)
 - [`crossbin explain`](#crossbin-explain)
 - [`crossbin run`](#crossbin-run)
 - [`crossbin doctor`](#crossbin-doctor)
@@ -222,6 +223,105 @@ Both leave out findings of the severity `info`.
 | `strict` | `true` to fail for warnings, too | `false` |
 
 Put quotes around versions such as `"11.0"`. Otherwise, YAML takes them for numbers.
+
+## `crossbin compare`
+
+```
+crossbin compare [OPTIONS] <OLD> <NEW>
+```
+
+Finds out what got worse since the last release. Nothing is executed.
+
+| Argument or option | Meaning | Default |
+|---|---|---|
+| `<OLD>`, `<NEW>` | The last release and the new one. Each is a file, a package or a directory, and [everything that `crossbin check` reads](#what-it-reads) counts | |
+| `--min-windows <VERSION>` | Files may need up to this [Windows version](#windows-versions), whatever the last release needed | `10.0.17763`, as in `crossbin check` |
+| `--min-macos <VERSION>` | Files may need up to this version of macOS | none may need a newer one than before |
+| `--min-glibc <VERSION>` | Files may need up to this version of the GNU C library | `2.28`, as in `crossbin check` |
+| `--format <FORMAT>` | `text` for people and AI agents, or `json` for scripts | `text` |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Nothing got worse |
+| 1 | Something got worse |
+| 2 | A file could not be read, one of the releases contains no binaries, or the command line is wrong |
+
+It reports a file that needs a newer Windows, macOS, glibc or C++ library than the same package did before. So it finds what `crossbin check` cannot know: a program that needs macOS 14 has no mistake, but the last version may have worked with macOS 12. Problems that both releases have are not reported.
+
+If a newer system is intended, name it, for example with `--min-macos 14.0`. Crossbin then still mentions the change with the word `info`, but it is no error. For the C++ library, the version counts that comes with `--min-glibc`. If the C library already needs a system that has it, Crossbin only names the C library.
+
+### How it recognises packages
+
+Crossbin compares packages, not single files, because files get split and merged from one release to the next. Packages inside of others belong to the outermost one. Of loose files, each program in the directory of the release counts as a package of its own, and so does each subdirectory. All other files there count as one.
+
+- Names that only differ in versions with a dot, such as `mytool-1.0-linux.zip` and `mytool-1.1-linux.zip`, belong together.
+- Of the others, those belong together that have the most words of their names in common, at least half of them, and contain files for the same systems. `x86_64`, `amd64`, `x64` and `win64` count as the same word, and so do other names of the same system or processor. If two packages fit equally well, Crossbin takes neither.
+- If both releases consist of one package, their names do not matter.
+
+What has no counterpart is listed as `new` or `gone`. Look there first if you miss something in the report, and use `crossbin check` for new packages.
+
+### JSON output of `crossbin compare`
+
+`--format json` prints an object:
+
+```json
+{
+  "version": 1,
+  "assumed": [
+    "may need up to Windows 10.0.17763 (--min-windows)",
+    "may need up to glibc 2.28 (--min-glibc)"
+  ],
+  "changes": [
+    {
+      "path": "dist/mytool-1.1-linux-x64.tar.gz/mytool-1.1/mytool",
+      "severity": "error",
+      "rule": "linux-glibc-too-new",
+      "arch": "x86_64",
+      "message": "needs glibc 2.34, up from 2.18",
+      "old": "2.18",
+      "new": "2.34"
+    },
+    {
+      "path": "dist/mytool-1.1-macos-arm64.tar.xz/mytool-1.1/mytool",
+      "severity": "error",
+      "rule": "mac-min-version",
+      "arch": "arm64",
+      "message": "needs macOS 14.0, up from 12.0",
+      "old": "12.0",
+      "new": "14.0"
+    }
+  ],
+  "packages": [
+    {
+      "old": "last-release/mytool-1.0-linux-x64.tar.gz",
+      "new": "dist/mytool-1.1-linux-x64.tar.gz"
+    },
+    {
+      "old": "last-release/mytool-1.0-macos-arm64.tar.xz",
+      "new": "dist/mytool-1.1-macos-arm64.tar.xz"
+    },
+    {
+      "old": "last-release/mytool-1.0-windows-x64.zip",
+      "new": "dist/mytool-1.1-windows-x64.zip"
+    }
+  ],
+  "not_checked": []
+}
+```
+
+| Field | Content |
+|---|---|
+| `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
+| `assumed` | Which versions files may need, because no option says it |
+| `changes` | What got worse, errors first |
+| `changes[].path` | The file in the new release that needs the version. If several do, it is the first one |
+| `changes[].severity` | `error`, or `info` if the options or their defaults allow it |
+| `changes[].rule` | The [rule](#rules) that tells what to do about it |
+| `changes[].arch` | The architecture concerned |
+| `changes[].message` | One sentence for people |
+| `changes[].old`, `changes[].new` | The versions that were and are needed. `old` is missing if there was none, for example because the program was linked statically |
+| `packages` | Which packages were compared. `old` is `null` for new ones, and `new` for those that are gone |
+| `not_checked` | Files that could not be checked, each with a `path` and a `reason` |
 
 ## `crossbin explain`
 

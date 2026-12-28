@@ -39,7 +39,7 @@ fn words(text: &str, prefix: &str) -> BTreeSet<String> {
 
 #[test]
 fn the_reference_has_every_option() {
-    for command in ["check", "explain", "run", "doctor", "stop"] {
+    for command in ["check", "compare", "explain", "run", "doctor", "stop"] {
         let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
             .args([command, "--help"])
             .output()

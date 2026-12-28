@@ -760,7 +760,7 @@ fn glibc_version(name: &str) -> Option<Version> {
 }
 
 /// glibc has not always known every processor.
-fn possible(version: Version, arch: &str) -> Version {
+pub(crate) fn possible(version: Version, arch: &str) -> Version {
     let first = match arch {
         "arm64" | "ppc64le" => Version::new(2, 17, 0),
         "loongarch64" => Version::new(2, 36, 0),

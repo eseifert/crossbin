@@ -6,6 +6,7 @@
 #![warn(missing_docs)]
 
 mod archive;
+mod compare;
 mod distributions;
 mod host;
 mod libcxx;
@@ -16,6 +17,7 @@ mod names;
 mod package;
 mod qt;
 mod rules;
+mod similar;
 mod squashfs;
 mod toolchain;
 mod version;
@@ -30,6 +32,7 @@ use std::{
 use object::{Architecture, FileKind, read::macho::FatArch};
 use serde::Serialize;
 
+pub use compare::{Change, Comparison, Pair, compare};
 pub use rules::{explain, rules};
 pub use toolchain::Toolchain;
 pub use version::Version;
@@ -126,7 +129,7 @@ pub struct Fix {
 }
 
 /// The kind of binary, and with it the system that it is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     /// Windows.
@@ -400,6 +403,15 @@ impl Binary {
         match self.path.parent() {
             Some(dir) if !dir.as_os_str().is_empty() => dir,
             _ => Path::new("."),
+        }
+    }
+
+    /// A program rather than a library.
+    fn is_program(&self) -> bool {
+        match &self.facts {
+            Facts::Windows(facts) => facts.program,
+            Facts::MacOs(slices) => slices.iter().any(|(_, facts)| facts.program),
+            Facts::Linux(facts) => facts.program,
         }
     }
 

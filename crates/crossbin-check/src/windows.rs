@@ -288,7 +288,7 @@ const NEW_CONTROLS: &[(u16, &str)] = &[
 
 /// Turns the names of Windows versions and the numbers of their first releases
 /// into the numbers that Microsoft's documentation uses.
-fn comparable(version: Version) -> Version {
+pub(crate) fn comparable(version: Version) -> Version {
     match (version.major, version.minor, version.patch) {
         (5, 1, 0) => Version::new(5, 1, 2600),
         (6, 0, 0) => Version::new(6, 0, 6000),

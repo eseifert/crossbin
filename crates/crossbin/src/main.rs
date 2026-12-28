@@ -302,8 +302,8 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
             let worst = result.changes.iter().map(|change| change.severity).min();
-            let is_worse =
-                worst == Some(Severity::Error) || strict && worst == Some(Severity::Warning);
+            let is_worse = worst == Some(Severity::Error)
+                || strict && (worst == Some(Severity::Warning) || result.gone().next().is_some());
             if is_incomplete {
                 ExitCode::from(2)
             } else if is_worse {

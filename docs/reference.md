@@ -244,12 +244,14 @@ Finds out what got worse since the last release. Nothing is executed.
 | Exit code | Meaning |
 |---|---|
 | 0 | No new errors |
-| 1 | At least one new error, or with `--strict` a new warning |
+| 1 | At least one new error, or with `--strict` a new warning or a package that is gone |
 | 2 | A file could not be read, one of the releases contains no binaries, or the command line is wrong |
 
 It reports a file that needs a newer Windows, macOS, glibc or C++ library than the same package did before. So it finds what `crossbin check` cannot know: a program that needs macOS 14 has no mistake, but the last version may have worked with macOS 12.
 
 It also reports the errors and warnings of `crossbin check` that the same package did not have before. Those that both releases have are left out, even if the file has another name now, or a missing library another version. So `crossbin compare` can be used in projects with known problems, and only fails for new ones. If a package already needed a DLL of the Visual C++ runtime, others of this runtime are no new problem. Warnings of `mac-min-version` are left out, because they only guess whether a version is intended.
+
+If a package has no program for a system or a processor any more, that is an error. It is only a warning if some users may not notice it: if the package still has files for other systems, if only some of its programs were for this processor, if another new package has such a program, or if computers with this processor can run the one that is left, such as Macs with Apple silicon those for Intel. In packages without programs, the libraries count.
 
 The newest version that anything in a package needs is what counts. If that stays the same, Crossbin also compares each program, along with the libraries of the package that it links. Otherwise a plugin that always needed macOS 15 would hide that the program itself now needs macOS 14 instead of 12. If a library is the reason, the message names it.
 
@@ -263,7 +265,7 @@ Crossbin compares packages, not single files, because files get split and merged
 - Of the others, those belong together that have the most words of their names in common, at least half of them, and contain files for the same systems. `x86_64`, `amd64`, `x64` and `win64` count as the same word, and so do other names of the same system or processor. If two packages fit equally well, Crossbin takes neither.
 - If both releases consist of one package, their names do not matter.
 
-What has no counterpart is listed as `new` or `gone`. Look there first if you miss something in the report, and use `crossbin check` for new packages.
+What has no counterpart is listed as `new` or `gone`. If a package appears in both lists under different names, Crossbin did not recognise it. Then compare the two files directly. For new packages, use `crossbin check`.
 
 ### JSON output of `crossbin compare`
 
@@ -326,9 +328,9 @@ What has no counterpart is listed as `new` or `gone`. Look there first if you mi
 | `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
 | `assumed` | Which versions files may need, because no option says it |
 | `changes` | What got worse, errors first |
-| `changes[].path` | The file in the new release that has the problem or needs the version. If several do, it is the first one. If only a program got worse, it is the program, even if one of its libraries is the reason |
+| `changes[].path` | The file in the new release that has the problem or needs the version, or the package that has nothing for a system any more. If several do, it is the first one. If only a program got worse, it is the program, even if one of its libraries is the reason |
 | `changes[].severity` | `error`, `warning`, or `info` for a newer version that the options or their defaults allow |
-| `changes[].rule` | The [rule](#rules) that tells what to do about it |
+| `changes[].rule` | The [rule](#rules) that tells what to do about it. It is missing if the package has nothing for a system any more |
 | `changes[].arch` | The architecture concerned |
 | `changes[].message` | One sentence for people |
 | `changes[].old`, `changes[].new` | The versions that were and are needed, if the change is about a version. `old` is also missing if there was none, for example because the program was linked statically |

@@ -92,7 +92,7 @@ fn notices_a_newer_glibc_in_packages_with_other_names() {
     let change = &result.changes[0];
     assert_eq!(
         (change.rule, &*change.arch),
-        ("linux-glibc-too-new", "x86_64")
+        (Some("linux-glibc-too-new"), "x86_64")
     );
     assert_eq!(change.new, Some(Version::new(2, 34, 0)));
 
@@ -379,7 +379,11 @@ fn reports_only_problems_that_the_old_release_did_not_have() {
             assert_eq!((change.old, change.new), (None, None));
             let name = change.path.file_name().unwrap().to_str().unwrap();
             let what = change.message.split(':').next().unwrap();
-            format!("{} {name} {what} ({})", change.severity, change.rule)
+            format!(
+                "{} {name} {what} ({})",
+                change.severity,
+                change.rule.unwrap()
+            )
         });
         changes.collect::<Vec<_>>()
     };
@@ -450,5 +454,121 @@ fn notices_broken_promises_although_the_version_is_allowed() {
     assert_eq!(
         much,
         [(Severity::Error, "needs glibc 2.34, up from 2.17".to_owned())]
+    );
+}
+
+#[test]
+fn notices_systems_that_are_gone() {
+    let mac = |cpus: &[u32]| {
+        let slices = cpus.iter().map(|cpu| {
+            let commands = [macho::min_version(11), macho::signature()];
+            (*cpu, macho::build(*cpu, &commands))
+        });
+        macho::universal(&slices.collect::<Vec<_>>())
+    };
+    let windows = || pe::build(&[], (6, 0));
+    let linux = |machine| {
+        let file = elf::File {
+            machine,
+            interpreter: "/lib/ld.so",
+            needed: &["libc.so.6"],
+            wanted: GLIBC_2_17,
+            ..elf::File::default()
+        };
+        file.build()
+    };
+    let found = |old: &[File<'_>], new: &[File<'_>]| {
+        let result = compare_with(old, new, &Options::default());
+        let changes = result.changes.iter().map(|change| {
+            assert_eq!(change.rule, None);
+            format!("{}: {}", change.severity, change.message)
+        });
+        changes.collect::<Vec<_>>()
+    };
+    let nothing: [&str; 0] = [];
+
+    let both = [("app/tool", mac(&[macho::X86_64, macho::ARM64]))];
+    let intel = [("app/tool", mac(&[macho::X86_64, macho::X86_64]))];
+    let arm = [("app/tool", mac(&[macho::ARM64, macho::ARM64]))];
+    let no_intel = "error: has no program for macOS on x86_64 any more";
+    assert_eq!(found(&both, &arm), [no_intel]);
+    // These computers can run the other one.
+    let no_arm = "warning: has no program for macOS on arm64 any more";
+    assert_eq!(found(&both, &intel), [no_arm]);
+    assert_eq!(found(&intel, &both), nothing);
+    let mut old_windows = windows();
+    old_windows[0x44..0x46].copy_from_slice(&0x14c_u16.to_le_bytes());
+    let old_windows = [("app/tool.exe", old_windows)];
+    let new_windows = [("app/tool.exe", windows())];
+    assert_eq!(
+        found(&old_windows, &new_windows),
+        ["error: has no program for Windows on i386 any more"]
+    );
+    assert_eq!(
+        found(&new_windows, &old_windows),
+        ["warning: has no program for Windows on x86_64 any more"]
+    );
+
+    let for_linux = |machine| [("app/tool", linux(machine))];
+    assert_eq!(
+        found(&for_linux(elf::X86_64), &for_linux(elf::ARM64)),
+        ["error: has no program for Linux on x86_64 any more"]
+    );
+    // Not everybody needs all of the programs.
+    let mixed = [
+        ("app/tool", linux(elf::X86_64)),
+        ("app/tool.exe", windows()),
+    ];
+    assert_eq!(
+        found(&mixed, &mixed[..1]),
+        ["warning: has no program for Windows on x86_64 any more"]
+    );
+    let helper = [
+        ("app/tool.exe", windows()),
+        ("app/helper.exe", pe::for_arm(windows())),
+    ];
+    assert_eq!(
+        found(&helper, &helper[..1]),
+        ["warning: has no program for Windows on arm64 any more"]
+    );
+    // Libraries only count if there are no programs.
+    let plugin = [
+        ("app/tool.exe", windows()),
+        ("app/plugin.dll", pe::for_arm(pe::library(&[]))),
+    ];
+    assert_eq!(found(&plugin, &plugin[..1]), nothing);
+    assert_eq!(
+        found(&plugin[1..], &[("app/plugin.dll", pe::library(&[]))]),
+        ["error: has no library for Windows on arm64 any more"]
+    );
+}
+
+#[test]
+fn finds_a_system_in_another_new_package() {
+    let mac = |cpus: &[u32]| {
+        let slices = cpus.iter().map(|cpu| {
+            let commands = [macho::min_version(11), macho::signature()];
+            (*cpu, macho::build(*cpu, &commands))
+        });
+        zip("tool", &macho::universal(&slices.collect::<Vec<_>>()))
+    };
+    let old = [("tool-1.0-macos.zip", mac(&[macho::X86_64, macho::ARM64]))];
+    let new = [
+        ("tool-1.1-macos.zip", mac(&[macho::ARM64, macho::ARM64])),
+        (
+            "tool-1.1-old-macs.zip",
+            mac(&[macho::X86_64, macho::X86_64]),
+        ),
+    ];
+    let options = Options::default();
+    let lost = "has no program for macOS on x86_64 any more";
+    let expected = |severity| [expect("tool-1.1-macos.zip", severity, lost)];
+    assert_eq!(
+        changes(&compare_with(&old, &new, &options)),
+        expected(Severity::Warning)
+    );
+    assert_eq!(
+        changes(&compare_with(&old, &new[..1], &options)),
+        expected(Severity::Error)
     );
 }

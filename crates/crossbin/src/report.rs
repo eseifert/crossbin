@@ -148,14 +148,21 @@ pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String
     let mut lines = Vec::new();
     let worse = result.changes.iter();
     let worse = worse.filter(|change| change.severity != Severity::Info);
-    let verdict = match worse
-        .map(|change| &change.path)
-        .collect::<BTreeSet<_>>()
-        .len()
-    {
-        0 => "nothing got worse".to_owned(),
-        1 => "1 file got worse".to_owned(),
-        count => format!("{count} files got worse"),
+    let worse: BTreeSet<_> = worse.map(|change| &change.path).collect();
+    let gone: Vec<&Path> = result.gone().collect();
+    let count = |count, one, many| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        count => Some(format!("{count} {many}")),
+    };
+    let verdict = [
+        count(worse.len(), "file got worse", "files got worse"),
+        count(gone.len(), "package is gone", "packages are gone"),
+    ];
+    let verdict: Vec<String> = verdict.into_iter().flatten().collect();
+    let verdict = match verdict.as_slice() {
+        [] => "nothing got worse".to_owned(),
+        parts => parts.join(" and "),
     };
     let sides = [&result.old, &result.new].into_iter();
     let more = not_checked(
@@ -169,12 +176,11 @@ pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String
         old.display()
     ));
     let mut groups: Vec<(&Change, Vec<&Path>)> = Vec::new();
+    let mut known = BTreeMap::new();
     for change in &result.changes {
-        let same = groups.iter_mut().find(|(first, _)| {
-            (first.rule, first.severity, &first.message)
-                == (change.rule, change.severity, &change.message)
-        });
-        match same {
+        let key = (change.rule, change.severity, &change.message);
+        let index = *known.entry(key).or_insert(groups.len());
+        match groups.get_mut(index) {
             // Universal files can have the same change for each architecture.
             Some((_, files)) if files.last() == Some(&&*change.path) => {}
             Some((_, files)) => files.push(&change.path),
@@ -183,25 +189,23 @@ pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String
     }
     for (change, files) in groups {
         let (severity, message) = (change.severity, &change.message);
-        lines.push(format!("  {severity}: {message} ({})", change.rule));
+        let rule = change.rule.map(|rule| format!(" ({rule})"));
+        let rule = rule.unwrap_or_default();
+        lines.push(format!("  {severity}: {message}{rule}"));
         lines.push(format!(
             "    in {}",
             names(files.into_iter(), new, str::to_owned)
         ));
     }
-    let only = |side: fn(&Pair) -> (&Option<PathBuf>, &Option<PathBuf>)| {
-        let pairs = result.pairs.iter().map(side);
-        let own = pairs.filter_map(|(own, other)| own.as_deref().filter(|_| other.is_none()));
-        own.collect::<Vec<_>>()
-    };
-    for (own, root, word) in [
-        (only(|pair| (&pair.old, &pair.new)), old, "gone"),
-        (only(|pair| (&pair.new, &pair.old)), new, "new"),
-    ] {
-        if !own.is_empty() {
-            let names = names(own.into_iter(), root, str::to_owned);
-            lines.push(format!("  {word}, so not compared: {names}"));
-        }
+    if !gone.is_empty() {
+        let names = names(gone.into_iter(), old, str::to_owned);
+        lines.push(format!("  warning: gone, or not recognised: {names}"));
+    }
+    let added = result.pairs.iter().filter(|pair| pair.old.is_none());
+    let added: Vec<&Path> = added.filter_map(|pair| pair.new.as_deref()).collect();
+    if !added.is_empty() {
+        let names = names(added.into_iter(), new, str::to_owned);
+        lines.push(format!("  new, so not compared: {names}"));
     }
     lines.extend(assumed.iter().map(|text| format!("  assumed: {text}")));
     lines.extend(gaps(&result.new.reports));

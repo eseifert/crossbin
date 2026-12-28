@@ -33,6 +33,15 @@ pub struct Comparison {
     pub changes: Vec<Change>,
 }
 
+impl Comparison {
+    /// The packages of the old release that the new one does not have. If their names
+    /// changed a lot, they may only not be recognised.
+    pub fn gone(&self) -> impl Iterator<Item = &Path> {
+        let gone = self.pairs.iter().filter(|pair| pair.new.is_none());
+        gone.filter_map(|pair| pair.old.as_deref())
+    }
+}
+
 /// A package in both releases, or in one of them. Loose files count as packages, too:
 /// each program, and each directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -47,11 +56,14 @@ pub struct Pair {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
     /// The file in the new release that needs more than before, or has the problem.
+    /// If something is missing, it is the package.
     pub path: PathBuf,
     /// [`Severity::Info`] if it needs a newer version that the options allow.
     pub severity: Severity,
     /// The rule that tells what to do about it, see [`explain`](crate::explain).
-    pub rule: &'static str,
+    /// `None` if the package has nothing for a system any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<&'static str>,
     /// The architecture concerned.
     pub arch: String,
     /// One sentence for people.
@@ -75,6 +87,9 @@ pub fn compare(old: &Path, new: &Path, options: &Options) -> Comparison {
     let old = Release::read(old, options);
     let new = Release::read(new, options);
     let (pairs, gone, added) = similar::pairs(&old.names(), &new.names());
+    let new_offers: Vec<Offer> = (added.iter())
+        .flat_map(|index| new.offers(&new.parts[*index]))
+        .collect();
     let mut changes = Vec::new();
     for (before, after) in &pairs {
         let (before, after) = (&old.parts[*before], &new.parts[*after]);
@@ -112,6 +127,12 @@ pub fn compare(old: &Path, new: &Path, options: &Options) -> Comparison {
             _ => true,
         });
         changes.extend(problems.map(|(_, change)| change));
+        changes.extend(lost_systems(
+            &old.offers(before),
+            &new.offers(after),
+            &new_offers,
+            &after.path,
+        ));
     }
     changes.sort_by_key(|change| change.severity);
     let path = |release: &Release, index: usize| Some(release.parts[index].path.clone());
@@ -224,6 +245,38 @@ impl Release {
         part.files.iter().map(|file| &self.checked.reports[*file])
     }
 
+    /// What a package has for each system. Only programs count, if there are some.
+    fn offers(&self, part: &Part) -> Vec<Offer> {
+        let mut all = Highest::default();
+        for report in self.reports(part) {
+            all.add(0, report);
+        }
+        let formats: BTreeSet<Format> = all.systems.iter().map(|system| system.0).collect();
+        let offer = |format| {
+            let arches = |systems: &BTreeSet<(Format, String)>| -> BTreeSet<String> {
+                let own = systems.iter().filter(|system| system.0 == format);
+                own.map(|system| system.1.clone()).collect()
+            };
+            let programs = part.programs.iter().map(|program| &program.needs.systems);
+            let mut files: Vec<_> = programs.map(arches).filter(|a| !a.is_empty()).collect();
+            let programs = !files.is_empty();
+            if !programs {
+                let libraries = self.reports(part).map(|report| {
+                    let mut own = Highest::default();
+                    own.add(0, report);
+                    arches(&own.systems)
+                });
+                files = libraries.filter(|arches| !arches.is_empty()).collect();
+            }
+            Offer {
+                format,
+                programs,
+                files,
+            }
+        };
+        formats.into_iter().map(offer).collect()
+    }
+
     fn needs(&self, part: &Part) -> Highest {
         let mut highest = Highest::default();
         for file in &part.files {
@@ -250,6 +303,71 @@ fn part_of(path: &Path, program: bool, package: &Package, roots: &BTreeSet<&Path
         _ if program => path.to_owned(),
         _ => root.clone(),
     }
+}
+
+/// What a package has for one system.
+struct Offer {
+    format: Format,
+    /// Whether these are programs, and not only libraries.
+    programs: bool,
+    /// The architectures of each file.
+    files: Vec<BTreeSet<String>>,
+}
+
+impl Offer {
+    fn has(&self, format: Format, arch: &str) -> bool {
+        self.format == format && self.files.iter().any(|file| file.contains(arch))
+    }
+
+    /// Whether computers with this processor can run programs for another one.
+    fn runs_on(&self, format: Format, arch: &str) -> bool {
+        let others: &[&str] = match (format, arch) {
+            (Format::Pe, "arm64") => &["x86_64", "i386"],
+            (Format::Pe, "x86_64") => &["i386"],
+            (Format::MachO, "arm64") => &["x86_64"],
+            _ => &[],
+        };
+        self.programs && others.iter().any(|other| self.has(format, other))
+    }
+}
+
+/// Systems and processors for which a package has nothing any more. `added` is what
+/// the new packages have, `path` the package.
+fn lost_systems(old: &[Offer], new: &[Offer], added: &[Offer], path: &Path) -> Vec<Change> {
+    let mut lost = Vec::new();
+    for offer in old {
+        let format = offer.format;
+        for arch in offer.files.iter().flatten().collect::<BTreeSet<_>>() {
+            if new.iter().any(|offer| offer.has(format, arch)) {
+                continue;
+            }
+            // It may have been a helper, or something that only some users need.
+            let is_certain = old.len() == 1
+                && offer.files.iter().all(|file| file.contains(arch))
+                && !new.iter().any(|offer| offer.runs_on(format, arch))
+                && !added.iter().any(|offer| offer.has(format, arch));
+            let what = if offer.programs { "program" } else { "library" };
+            let system = match format {
+                Format::Pe => "Windows",
+                Format::MachO => "macOS",
+                Format::Elf => "Linux",
+            };
+            lost.push(Change {
+                path: path.to_owned(),
+                severity: if is_certain {
+                    Severity::Error
+                } else {
+                    Severity::Warning
+                },
+                rule: None,
+                arch: arch.clone(),
+                message: format!("has no {what} for {system} on {arch} any more"),
+                old: None,
+                new: None,
+            });
+        }
+    }
+    lost
 }
 
 /// What makes a finding the same as one of the old release.
@@ -350,7 +468,7 @@ fn new_problems<'a>(
                 let change = Change {
                     path: report.path.clone(),
                     severity: finding.severity,
-                    rule: finding.rule,
+                    rule: Some(finding.rule),
                     arch: arch.clone(),
                     message: finding.message.clone(),
                     old: None,
@@ -623,7 +741,7 @@ impl Rise<'_> {
                 Some(_) => Severity::Info,
                 None => Severity::Error,
             },
-            rule,
+            rule: Some(rule),
             arch: self.arch.to_owned(),
             message,
             old: self.old,

@@ -68,12 +68,12 @@ fn says_what_got_worse_and_where() {
     let (code, out, err) = compare(dir.path(), &["--min-windows", "10", "old", "new"]);
     assert_eq!((code, &*err), (Some(1), ""));
     let expected = "\
-new: 2 files got worse since old
+new: 2 files got worse and 1 package is gone since old
   error: needs glibc 2.34, up from 2.17 (linux-glibc-too-new)
     in tool-1.1-linux
   error: needs macOS 13.0, up from 12.0 (mac-min-version)
     in tool-1.1-mac
-  gone, so not compared: tool-1.0.exe
+  warning: gone, or not recognised: tool-1.0.exe
   new, so not compared: other-arm.exe
   assumed: may need up to glibc 2.28 (--min-glibc)
   not checked: whether the oldest macOS version has every system function it uses, apart from C++
@@ -83,7 +83,9 @@ new: 2 files got worse since old
     let allowed = ["--min-glibc", "2.34", "--min-macos", "13", "old", "new"];
     let (code, out, _) = compare(dir.path(), &allowed);
     assert_eq!(code, Some(0));
-    assert!(out.starts_with("new: nothing got worse since old\n"));
+    assert!(out.starts_with("new: 1 package is gone since old\n"));
+    let strict = [&allowed[..], &["--strict"]].concat();
+    assert_eq!(compare(dir.path(), &strict).0, Some(1));
     assert!(out.contains("  info: needs glibc 2.34, up from 2.17; up to 2.34 is allowed"));
 }
 

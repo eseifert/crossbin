@@ -4,32 +4,32 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 ## Unreleased
 
-- `crossbin check` no longer takes Windows files for damaged if a tool such as delvewheel has moved the names of DLLs to another place in the file.
-- `crossbin check` finds the DLLs of side-by-side assemblies, which are directories with a manifest that a program names in its own manifest. Blender, for example, got more than a hundred false errors.
-- New rule `win-missing-assembly`: the manifest of a program names a side-by-side assembly that is not there.
-- New rule `win-old-common-controls`: a program uses a function such as `TaskDialogIndirect`, but its manifest does not ask for the version of `comctl32.dll` that has it.
-- New rule `mac-api-too-new`: a file uses a part of the C++ library, such as `std::pmr`, that the oldest macOS it is meant for does not have.
-- `crossbin check` has fewer false alarms: Node modules may use `node.exe`, Windows files inside a macOS app are left out, and a missing macOS library is only a warning if the package alone cannot settle it.
-- `crossbin check` leaves out the Windows launchers of setuptools if a package brings Python along, and says so after `not checked`. They were the only errors in the Linux packages of Blender and FreeCAD.
-- `crossbin check` opens packages inside packages, such as the `.jar` files in a `.zip` or the wheels in the download of a CI job. It stops if a package unpacks to much more than real ones do.
-- `crossbin check` also opens `.tar`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.nupkg`, `.vsix`, `.deb` and `.AppImage` files. The version of glibc that a `.deb` file asks for has to be enough for its programs.
-- `crossbin check` recognises macOS libraries whose file has another name than the one that they give themselves, as in the packages of LWJGL. They got false errors of the rule `mac-missing-dylib`.
-- The message for files over 1 GB in packages says that the package has to be unpacked first. It called them damaged.
-- Names from the files that were checked can no longer do harm: lines to copy have them in quotes if a shell could take them for something else, and characters that control a terminal are printed as `\u{1b}`, for example. Neither can they give commands to GitHub Actions.
-- **Changed:** `--format json` also lists files that could not be checked, such as damaged ones or packages that have to be unpacked first. They have no `format`, and the reason is in `not_checked`. The text says how many there are, and the summary for GitHub names them.
-- **Changed:** `--format json` prints an object instead of a list. The list is now in `files`, so a script needs `.files[]` instead of `.[]`. `assumed` says which oldest systems the check took for granted, as the text does, and `version` is the version of the format.
-- `crossbin check` says after `not checked` if it could not compare functions with those of the libraries, because a list in the file is damaged or too long.
-- `crossbin check` gives up on files that would need endless time or memory because they name thousands of libraries, or because all their entries point to the same long name.
-- `crossbin check` is much faster for packages with thousands of programs and libraries, because the time no longer grows with the square of their number.
-- `crossbin check` needs up to a quarter less memory for packages with large libraries.
 - **Changed:** `crossbin check` also checks programs and libraries for Linux, which it skipped before. New rules `linux-glibc-too-new` and `linux-libstdcxx-too-new`: a file needs a newer glibc or C++ library than the oldest systems have. `--min-glibc`, or `min-glibc` in the GitHub action, sets the version, and the default is 2.28. If few functions need that version, the report names them. `linux-wrong-library`: a library in the package does not have a version that is needed.
 - New rules `linux-missing-library` and `linux-foreign-library`: a file for Linux needs a library that is not in the package and has other names on other distributions, or that is only on the computer that built it.
 - New rules `linux-foreign-interpreter` and `linux-needs-musl`: a program for Linux only starts on systems with Nix, Guix or Conda, or only on those with musl, such as Alpine Linux.
 - New rule `linux-needs-fuse2`: an AppImage was made with an old runtime, which does not start on new distributions such as Ubuntu 24.04.
 - New rules `linux-executable-stack` and `linux-page-size`: new versions of glibc refuse to load a library, or ARM systems with large memory pages do.
 - New rule `linux-missing-qt-plugin`: a program for Linux lacks the plugin that Qt needs for windows.
-- **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, `Finding` has `functions`, `Error` has `TooLarge`, and `Gap` can no longer be copied without `clone`.
+- **Changed:** `--format json` prints an object instead of a list. The list is now in `files`, so a script needs `.files[]` instead of `.[]`. `assumed` says which oldest systems the check took for granted, as the text does, and `version` is the version of the format.
+- **Changed:** `--format json` also lists files that could not be checked, such as damaged ones or packages that have to be unpacked first. They have no `format`, and the reason is in `not_checked`. The text says how many there are, and the summary for GitHub names them.
 - **Changed:** The skill for AI coding agents is now called `check-release-binaries`, because it also covers Linux. If you have installed it, remove `check-windows-and-macos-binaries` and install it again with `npx skills add eseifert/crossbin`.
+- **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, `Finding` has `functions`, `Error` has `TooLarge`, and `Gap` can no longer be copied without `clone`.
+- New rule `win-missing-assembly`: the manifest of a program names a side-by-side assembly that is not there.
+- New rule `win-old-common-controls`: a program uses a function such as `TaskDialogIndirect`, but its manifest does not ask for the version of `comctl32.dll` that has it.
+- New rule `mac-api-too-new`: a file uses a part of the C++ library, such as `std::pmr`, that the oldest macOS it is meant for does not have.
+- `crossbin check` opens packages inside packages, such as the `.jar` files in a `.zip` or the wheels in the download of a CI job. It stops if a package unpacks to much more than real ones do.
+- `crossbin check` also opens `.tar`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.nupkg`, `.vsix`, `.deb` and `.AppImage` files. The version of glibc that a `.deb` file asks for has to be enough for its programs.
+- `crossbin check` finds the DLLs of side-by-side assemblies, which are directories with a manifest that a program names in its own manifest. Blender, for example, got more than a hundred false errors.
+- `crossbin check` no longer takes Windows files for damaged if a tool such as delvewheel has moved the names of DLLs to another place in the file.
+- `crossbin check` has fewer false alarms: Node modules may use `node.exe`, Windows files inside a macOS app are left out, and a missing macOS library is only a warning if the package alone cannot settle it.
+- `crossbin check` leaves out the Windows launchers of setuptools if a package brings Python along, and says so after `not checked`. They were the only errors in the Linux packages of Blender and FreeCAD.
+- `crossbin check` recognises macOS libraries whose file has another name than the one that they give themselves, as in the packages of LWJGL. They got false errors of the rule `mac-missing-dylib`.
+- Names from the files that were checked can no longer do harm: lines to copy have them in quotes if a shell could take them for something else, and characters that control a terminal are printed as `\u{1b}`, for example. Neither can they give commands to GitHub Actions.
+- `crossbin check` gives up on files that would need endless time or memory because they name thousands of libraries, or because all their entries point to the same long name.
+- The message for files over 1 GB in packages says that the package has to be unpacked first. It called them damaged.
+- `crossbin check` says after `not checked` if it could not compare functions with those of the libraries, because a list in the file is damaged or too long.
+- `crossbin check` is much faster for packages with thousands of programs and libraries, because the time no longer grows with the square of their number.
+- `crossbin check` needs up to a quarter less memory for packages with large libraries.
 - The downloads contain the licences of the data that Crossbin is built with.
 
 ## 0.3.1 (2026-12-27)

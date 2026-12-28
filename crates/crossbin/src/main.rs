@@ -81,7 +81,7 @@ enum Command {
         #[arg(long, value_name = "VERSION")]
         min_macos: Option<Version>,
         /// Oldest version of the GNU C library that has to work on Linux, such as
-        /// 2.35 [default: 2.28, or what the name of a Python wheel promises]
+        /// 2.35 [default: 2.28, or what a Python wheel or .deb file promises]
         #[arg(long, value_name = "VERSION")]
         min_glibc: Option<Version>,
         /// Leave out what this rule finds. Can be used several times.
@@ -187,7 +187,7 @@ fn main() -> ExitCode {
                 let linux = has(System::Elf) && !given("min_glibc");
                 if linux {
                     checked.assumed.push(format!(
-                        "has to work with glibc {} and later, unless the name of a wheel promises something else (--min-glibc)",
+                        "has to work with glibc {} and later, unless the package promises something else (--min-glibc)",
                         Options::OLDEST_GLIBC
                     ));
                 }

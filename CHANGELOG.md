@@ -11,7 +11,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rule `mac-api-too-new`: a file uses a part of the C++ library, such as `std::pmr`, that the oldest macOS it is meant for does not have.
 - `crossbin check` has fewer false alarms: Node modules may use `node.exe`, Windows files inside a macOS app are left out, and a missing macOS library is only a warning if the package alone cannot settle it.
 - `crossbin check` opens packages inside packages, such as the `.jar` files in a `.zip` or the wheels in the download of a CI job. It stops if a package unpacks to much more than real ones do.
-- `crossbin check` also opens `.tar`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.nupkg` and `.vsix` files.
+- `crossbin check` also opens `.tar`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.nupkg`, `.vsix` and `.deb` files. The version of glibc that a `.deb` file asks for has to be enough for its programs.
 - `crossbin check` recognises macOS libraries whose file has another name than the one that they give themselves, as in the packages of LWJGL. They got false errors of the rule `mac-missing-dylib`.
 - `crossbin check` gives up on files that would need endless time or memory because all their entries point to the same long name.
 - `crossbin check` needs up to a quarter less memory for packages with large libraries.

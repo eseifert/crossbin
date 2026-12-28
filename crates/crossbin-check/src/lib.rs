@@ -45,7 +45,8 @@ pub struct Options {
     /// Oldest macOS version that has to work. `None` accepts whatever the binary declares.
     pub min_macos: Option<Version>,
     /// Oldest version of the GNU C library that has to work on Linux. `None` means
-    /// what the name of a Python wheel promises, or else 2.28, which RHEL 8 has.
+    /// what a Python wheel or a package for Debian promises, or else 2.28, which
+    /// RHEL 8 has.
     pub min_glibc: Option<Version>,
 }
 
@@ -177,6 +178,9 @@ pub enum Gap {
     /// The file needs these libraries, which every Linux distribution offers, but
     /// which are not on every computer.
     SystemLibraries(BTreeSet<&'static str>),
+    /// The file needs these libraries, and the package for Debian that it is in asks
+    /// for others that probably have them.
+    DebianLibraries(BTreeSet<String>),
     /// The package has the libraries that a Linux file needs, but the file does not
     /// say where. Often, a script sets `LD_LIBRARY_PATH`.
     LibraryPath,
@@ -206,6 +210,14 @@ impl fmt::Display for Gap {
                 write!(
                     f,
                     "whether these libraries of the system are installed, which servers and containers often lack: {names}"
+                )
+            }
+            Self::DebianLibraries(names) => {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                let names = names.join(", ");
+                write!(
+                    f,
+                    "whether the packages that the .deb file depends on have these libraries: {names}"
                 )
             }
             Self::LibraryPath => f.write_str(

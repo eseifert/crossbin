@@ -328,8 +328,16 @@ impl<'a> Libraries<'a> {
         for (binary, facts) in known {
             let name = binary.path.file_name().and_then(|name| name.to_str());
             let names: BTreeSet<&str> = name.into_iter().chain(facts.soname.as_deref()).collect();
+            // The system finds what a package installs there.
+            let is_installed = package.depends.is_some()
+                && (package.root.as_ref())
+                    .and_then(|root| binary.dir().strip_prefix(root).ok())
+                    .is_some_and(is_library_dir);
             for name in names {
                 all.files.entry(name).or_default().push(binary);
+                if is_installed {
+                    all.found.insert(name);
+                }
             }
             for name in &facts.needed {
                 all.needed.insert(name);
@@ -497,7 +505,8 @@ impl File<'_> {
             }
             report.findings.push(finding);
         }
-        let usual = distributions::usual_gcc(oldest);
+        let asked = (self.package.depends.as_ref()).and_then(|depends| depends.gcc);
+        let usual = distributions::usual_gcc(oldest).max(asked.unwrap_or(0));
         let newest = gcc.iter().max_by_key(|(version, _)| *version);
         let newest = newest.filter(|(version, _)| *version > usual && !self.musl);
         if let Some((version, wanted)) = newest {
@@ -520,13 +529,20 @@ impl File<'_> {
 
     /// The glibc that the file has to work with, and why.
     fn oldest_glibc(&self, options: &Options) -> (Version, String) {
-        let promised = self.package.name.as_deref().and_then(promised);
+        let depends = self.package.depends.as_ref();
+        let promised = depends.map_or_else(
+            || self.package.name.as_deref().and_then(promised),
+            |depends| depends.glibc,
+        );
         let asked =
             (options.min_glibc).or_else(|| promised.is_none().then_some(Options::OLDEST_GLIBC));
-        // Installers for Python believe the name, whatever the options say.
+        // What installs the package believes it, whatever the options say.
         let oldest = [asked, promised].into_iter().flatten().min();
         let oldest = possible(oldest.unwrap_or(Options::OLDEST_GLIBC), self.arch);
         let why = match promised {
+            Some(version) if version <= oldest && depends.is_some() => {
+                format!("the package only asks for {version}")
+            }
             Some(version) if version <= oldest => {
                 format!("the name of the package promises {version}")
             }
@@ -538,6 +554,7 @@ impl File<'_> {
     /// Whether the libraries are there.
     fn check_libraries(&self, report: &mut Report) {
         let mut common = BTreeSet::new();
+        let mut depends = BTreeSet::new();
         let mut hidden = false;
         for name in &self.facts.needed {
             if name.starts_with('/') && !is_system_path(name) {
@@ -555,6 +572,13 @@ impl File<'_> {
                 || is_musl(name)
                 || (!self.facts.program && Host::brings_so(name))
             {
+            } else if self
+                .package
+                .depends
+                .as_ref()
+                .is_some_and(|depends| depends.some)
+            {
+                depends.insert(name.clone());
             } else if let Some(name) = distributions::common(name).or_else(|| gcc_library(name)) {
                 common.insert(name);
             } else {
@@ -571,6 +595,9 @@ impl File<'_> {
         }
         if hidden {
             report.not_checked.push(Gap::LibraryPath);
+        }
+        if !depends.is_empty() {
+            report.not_checked.push(Gap::DebianLibraries(depends));
         }
         if !common.is_empty() {
             report.not_checked.push(Gap::SystemLibraries(common));
@@ -660,6 +687,17 @@ fn finding(
         help: Some(help),
         fix,
     }
+}
+
+/// Whether the loader looks into a directory without being told so, such as
+/// `usr/lib/x86_64-linux-gnu`.
+fn is_library_dir(dir: &Path) -> bool {
+    let dir = dir.to_string_lossy().replace('\\', "/");
+    let dir = dir.strip_prefix("usr/").unwrap_or(&dir);
+    let dir = dir.strip_prefix("local/").unwrap_or(dir);
+    ["lib", "lib32", "lib64"].contains(&dir)
+        || (dir.strip_prefix("lib/"))
+            .is_some_and(|rest| rest.contains("-linux-") && !rest.contains('/'))
 }
 
 /// Where distributions put their libraries, such as `/lib64`.

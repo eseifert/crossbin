@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     Binary, Error, Version,
-    archive::{Archive, Budget, Source},
+    archive::{Archive, Budget, CONTROL, Source},
     host::Host,
     manifest::{self, Manifest},
 };
@@ -31,6 +31,8 @@ pub(crate) struct Package {
     pub binaries: Vec<Binary>,
     /// The oldest macOS that each app asks for, by its directory.
     pub apps: BTreeMap<PathBuf, Version>,
+    /// What a package for Debian asks for. `None` for all others.
+    pub depends: Option<Depends>,
     /// Manifests that are files of their own, for archives only.
     pub manifests: BTreeMap<PathBuf, Manifest>,
 }
@@ -38,6 +40,11 @@ pub(crate) struct Package {
 impl Package {
     /// Notes what the small files say that describe others.
     fn read_text(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
+        if self.name.as_ref().is_some_and(|name| is_deb(name)) && path.ends_with(CONTROL) {
+            let mut control = Vec::new();
+            data.take(1 << 20).read_to_end(&mut control)?;
+            self.depends = Some(Depends::parse(&String::from_utf8_lossy(&control)));
+        }
         self.read_app(path, data)?;
         self.read_manifest(path, data)
     }
@@ -128,6 +135,43 @@ impl Package {
             depth < 0
         })
     }
+}
+
+/// The packages that Debian and Ubuntu install together with this one.
+#[derive(Default)]
+pub(crate) struct Depends {
+    /// Whether there are any.
+    pub some: bool,
+    pub glibc: Option<Version>,
+    pub gcc: Option<u32>,
+}
+
+impl Depends {
+    fn parse(control: &str) -> Self {
+        let mut found = Self::default();
+        // Long lines go on in the next one, after a space.
+        let control = control.replace("\n ", " ");
+        let fields = control.lines().filter_map(|line| line.split_once(':'));
+        for (_, value) in fields.filter(|(name, _)| ["Depends", "Pre-Depends"].contains(name)) {
+            for package in value.split(',').map(str::trim) {
+                found.some |= !package.is_empty();
+                let version = |name: &str| -> Option<Version> {
+                    let rest = package.strip_prefix(name)?.trim_start();
+                    let version = rest.strip_prefix("(>=")?.strip_suffix(')')?.trim();
+                    let end = version.find(|c: char| !c.is_ascii_digit() && c != '.');
+                    version[..end.unwrap_or(version.len())].parse().ok()
+                };
+                found.glibc = found.glibc.max(version("libc6"));
+                let gcc = version("libstdc++6").max(version("libgcc-s1"));
+                found.gcc = found.gcc.max(gcc.map(|version| version.major));
+            }
+        }
+        found
+    }
+}
+
+fn is_deb(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".deb")
 }
 
 fn is_manifest(path: &Path) -> bool {
@@ -338,6 +382,18 @@ fn is_package(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_what_a_package_for_debian_asks_for() {
+        let control = "Package: a\nDepends: libc6 (>= 2.4), libfoo1 | libfoo2,\n \
+            libc6 (>= 2.31), libstdc++6 (>= 12.1.0-5~)\nPre-Depends: libc6 (>= 2.17)\n";
+        let found = Depends::parse(control);
+        assert_eq!(found.glibc, Some(Version::new(2, 31, 0)));
+        assert_eq!((found.gcc, found.some), (Some(12), true));
+        let found = Depends::parse("Depends: libc6, libc6-dev (>= 3)\n");
+        assert_eq!((found.glibc, found.gcc, found.some), (None, None, true));
+        assert!(!Depends::parse("Package: a\nDepends:\n").some);
+    }
 
     #[test]
     fn resolves_paths_in_archives() {

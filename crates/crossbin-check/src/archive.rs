@@ -30,6 +30,7 @@ const LARGEST_IN_MEMORY: u64 = 1 << 28;
 /// The kinds of packages that can be opened.
 #[derive(Clone, Copy)]
 pub(crate) enum Archive {
+    Deb,
     Gem,
     Tar(Compression),
     Zip,
@@ -155,6 +156,7 @@ impl Archive {
             return Some(Self::Tar(compression));
         }
         match name.rsplit_once('.')?.1 {
+            "deb" => Some(Self::Deb),
             "gem" => Some(Self::Gem),
             "jar" | "nupkg" | "vsix" | "whl" | "zip" => Some(Self::Zip),
             _ => None,
@@ -168,6 +170,7 @@ impl Archive {
         visit: Visit<'_>,
     ) -> Result<(), Error> {
         match self {
+            Self::Deb => each_in_deb(source.read(), budget, visit),
             Self::Gem => {
                 let mut tar = tar::Archive::new(source.read());
                 for entry in tar.entries()? {
@@ -195,6 +198,47 @@ impl Archive {
             }
         }
     }
+}
+
+/// What installs a package for Debian or Ubuntu needs to know about it. The path
+/// is that of Debian's own tools.
+pub(crate) const CONTROL: &str = "DEBIAN/control";
+
+/// Packages for Debian are archives of the program `ar` with two others inside.
+fn each_in_deb(mut data: impl BufRead, budget: &Budget, visit: Visit<'_>) -> Result<(), Error> {
+    let bad = || Error::Malformed("not a package for Debian".into());
+    let mut magic = [0; 8];
+    data.read_exact(&mut magic)?;
+    if magic != *b"!<arch>\n" {
+        return Err(bad());
+    }
+    let mut complete = false;
+    while !data.fill_buf()?.is_empty() {
+        let mut header = [0; 60];
+        data.read_exact(&mut header)?;
+        let header = str::from_utf8(&header).map_err(|_| bad())?;
+        let field = |range| header.get(range).map(str::trim_end).ok_or_else(bad);
+        let name = field(0..16)?.trim_end_matches('/');
+        let size: u64 = field(48..58)?.parse().map_err(|_| bad())?;
+        let mut part = (&mut data).take(size);
+        let is_control = name.starts_with("control.tar");
+        if is_control || name.starts_with("data.tar") {
+            let compression = Compression::of(name).ok_or_else(bad)?;
+            let content = compression.unpack(BufReader::new(&mut part));
+            each_in_tar(content, budget, &mut |path, data| {
+                if !is_control {
+                    visit(path, data);
+                } else if path.file_name() == Path::new(CONTROL).file_name() {
+                    visit(Path::new(CONTROL), data);
+                }
+            })?;
+            complete |= !is_control;
+        }
+        // Parts begin at even places.
+        let rest = part.limit() + size % 2;
+        io::copy(&mut (&mut data).take(rest), &mut io::sink())?;
+    }
+    complete.then_some(()).ok_or_else(bad)
 }
 
 fn each_in_tar(data: impl Read, budget: &Budget, visit: Visit<'_>) -> Result<(), Error> {

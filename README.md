@@ -27,7 +27,7 @@ dist: 6 binaries, 4 will not run everywhere
   info: needs vcruntime140.dll, which Python for Windows brings along (win-host-runtime)
     in mytool-1.0-py3-none-win_amd64.whl/mytool/mytool.dll
   assumed: has to work on Windows 10.0.17763 and later (--min-windows)
-  assumed: has to work with glibc 2.28 and later, unless the name of a wheel promises something else (--min-glibc)
+  assumed: has to work with glibc 2.28 and later, unless the package promises something else (--min-glibc)
   not checked: 109 imported functions without a documented minimum Windows version
   not checked: whether the oldest macOS version has every system function it uses, apart from C++
 ```
@@ -60,7 +60,7 @@ Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and print
 - macOS files without a signature, or changed after they were signed, which Macs with Apple silicon refuse to run
 - Linux libraries that new versions of glibc, or ARM systems with large memory pages, refuse to load
 
-It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg` and `.vsix` files and all common kinds of `.tar`, and knows what Python, Java and PHP bring along for their extensions.
+It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix` and `.deb` files and all common kinds of `.tar`, and knows what Python, Java and PHP bring along for their extensions.
 
 ## What it does not do
 

@@ -72,16 +72,21 @@ fn text_of(checked: &Checked) -> Vec<String> {
     );
     let mut functions = 0;
     let mut libraries = BTreeSet::new();
+    let mut debian = BTreeSet::new();
     let mut gaps = BTreeSet::new();
     for gap in checked.reports.iter().flat_map(|r| &r.not_checked) {
         match gap {
             Gap::WindowsFunctions(count) => functions += count,
             Gap::SystemLibraries(names) => libraries.extend(names),
+            Gap::DebianLibraries(names) => debian.extend(names.iter().cloned()),
             other => drop(gaps.insert(other.clone())),
         }
     }
     if !libraries.is_empty() {
         gaps.insert(Gap::SystemLibraries(libraries));
+    }
+    if !debian.is_empty() {
+        gaps.insert(Gap::DebianLibraries(debian));
     }
     if functions > 0 {
         gaps.insert(Gap::WindowsFunctions(functions));

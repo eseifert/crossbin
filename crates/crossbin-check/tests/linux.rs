@@ -118,6 +118,84 @@ fn believes_the_name_of_a_wheel() {
     assert_eq!(found("linux_x86_64"), 0);
 }
 
+/// A package for Debian with these files and this list of dependencies.
+fn deb(depends: &str, files: &[(&str, File<'_>)]) -> Vec<u8> {
+    let tar = |files: &[(&str, Vec<u8>)]| {
+        let mut tar = tar::Builder::new(Vec::new());
+        for (name, data) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            tar.append_data(&mut header, name, &data[..]).unwrap();
+        }
+        tar.into_inner().unwrap()
+    };
+    let control = format!("Package: a\n{depends}\n").into_bytes();
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, file)| (*name, file.build()))
+        .collect();
+    let mut package = b"!<arch>\n".to_vec();
+    for (name, data) in [
+        ("debian-binary", b"2.0\n5".to_vec()),
+        ("control.tar", tar(&[("./control", control)])),
+        ("data.tar", tar(&files)),
+    ] {
+        let size = data.len();
+        package
+            .extend(format!("{name:16}{:12}{:6}{:6}{:8}{size:<10}`\n", 0, 0, 0, 100_644).bytes());
+        package.extend(data);
+        package.resize(package.len().next_multiple_of(2), b'\n');
+    }
+    package
+}
+
+#[test]
+fn believes_the_dependencies_of_a_package_for_debian() {
+    let check = |depends: &str, runpath| {
+        let app = File {
+            interpreter: LOADER,
+            needed: &["liba.so.1", "libssl.so.3", "libX11.so.6", "libc.so.6"],
+            runpath,
+            wanted: &[
+                ("libc.so.6", "GLIBC_2.34"),
+                ("libstdc++.so.6", "GLIBCXX_3.4.30"),
+            ],
+            ..File::default()
+        };
+        let library = File {
+            soname: "liba.so.1",
+            ..File::default()
+        };
+        let files = [
+            ("./usr/bin/app", app),
+            ("./usr/lib/x86_64-linux-gnu/liba.so.1", library),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a_1.0_amd64.deb");
+        fs::write(&path, deb(depends, &files)).unwrap();
+        check_all(&path, &Options::default())
+    };
+    let good = check(
+        "Depends: libssl3, libx11-6, libc6 (>= 2.34), libstdc++6 (>= 12)",
+        "",
+    );
+    assert_eq!(findings(&good), []);
+    let others = ["libX11.so.6", "libssl.so.3"].map(str::to_owned);
+    let gap = Gap::DebianLibraries(others.into());
+    assert_eq!(good.reports[0].not_checked, [gap]);
+
+    let bad = check("Depends: libssl3, libc6 (>= 2.31)", "");
+    let error = |rule| expect("app", rule, Severity::Error);
+    let versions = ["linux-glibc-too-new", "linux-libstdcxx-too-new"].map(error);
+    assert_eq!(findings(&bad), versions);
+    let message = "needs glibc 2.34, but the package only asks for 2.31";
+    assert_eq!(bad.reports[0].findings[0].message, message);
+
+    // Without dependencies, nothing brings the libraries along.
+    let missing = expect("app", "linux-missing-library", Severity::Warning);
+    assert!(findings(&check("Section: misc", "")).contains(&missing));
+}
+
 #[test]
 fn compares_the_cpp_library() {
     let library = |version| File {

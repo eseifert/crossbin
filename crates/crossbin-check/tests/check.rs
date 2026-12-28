@@ -131,6 +131,21 @@ fn compares_the_declared_windows_version() {
 }
 
 #[test]
+fn a_windows_version_without_a_build_is_its_first_release() {
+    let imports: &[(&str, &[&str])] = &[("KERNEL32.dll", &["AcquireSRWLockExclusive"])];
+    let vista = pe::build(imports, (6, 0));
+    let rules = |oldest| rules(&check_with(&vista, &[], &options(oldest, None)));
+    assert_eq!(rules("6.0"), []);
+    assert_eq!(rules("6.0.6000"), []);
+    let errors = ["win-subsystem-version", "win-api-too-new"];
+    assert_eq!(rules("5.1"), errors.map(|rule| (rule, Severity::Error)));
+
+    let xp = pe::build(&[("KERNEL32.dll", &["ActivateActCtx"])], (5, 1));
+    let report = check_with(&xp, &[], &options("5.1", None));
+    assert_eq!(report.findings.len(), 0);
+}
+
+#[test]
 fn knows_when_macos_got_parts_of_the_cpp_library() {
     let build = |library, minimum, needs: &[(u8, &str)]| {
         let commands = [

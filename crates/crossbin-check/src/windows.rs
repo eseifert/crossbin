@@ -281,6 +281,8 @@ const NEW_CONTROLS: &[(u16, &str)] = &[
 /// into the numbers that Microsoft's documentation uses.
 fn comparable(version: Version) -> Version {
     match (version.major, version.minor, version.patch) {
+        (5, 1, 0) => Version::new(5, 1, 2600),
+        (6, 0, 0) => Version::new(6, 0, 6000),
         (6, 2, _) => Version::new(8, 0, 0),
         (6, 3, _) => Version::new(8, 1, 0),
         (7, 0, _) => Version::new(6, 1, 0),

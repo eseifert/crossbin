@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
+## Unreleased
+
+- `crossbin check --min-windows 6.0` no longer reports functions that Windows Vista has, and neither does `5.1` for those of Windows XP. The documentation of Microsoft gives these versions with a build number, such as 6.0.6000, and Crossbin took that for a newer one.
+
 ## 0.4.0 (2026-12-28)
 
 - **Changed:** `crossbin check` also checks programs and libraries for Linux, which it skipped before. New rules `linux-glibc-too-new` and `linux-libstdcxx-too-new`: a file needs a newer glibc or C++ library than the oldest systems have. `--min-glibc`, or `min-glibc` in the GitHub action, sets the version, and the default is 2.28. If few functions need that version, the report names them. `linux-wrong-library`: a library in the package does not have a version that is needed.

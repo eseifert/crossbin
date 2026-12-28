@@ -249,6 +249,8 @@ fn finds_libraries_that_other_macs_lack() {
         ),
         []
     );
+    let other = [load("@rpath/x.dylib"), rpath("/usr/lib/swift")];
+    assert_eq!(found(&other, &[]), [missing]);
 }
 
 #[test]

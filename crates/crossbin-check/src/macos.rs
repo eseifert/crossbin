@@ -184,7 +184,10 @@ impl<'a> Programs<'a> {
 /// Looks for a library that a binary in `dir` names, or one of its rpaths. Returns
 /// `None` if it is there, and otherwise whether Crossbin would have seen it.
 fn look(path: &str, dir: &Path, program: &Path, package: &Package) -> Option<bool> {
-    if is_system_path(path) {
+    // Only an rpath leads to such a path. Programs with parts in Swift have this
+    // one, where macOS has nothing else.
+    let swift = path.strip_prefix("/usr/lib/swift/");
+    if is_system_path(path) && swift.is_none_or(|file| file.starts_with("libswift")) {
         return None;
     }
     let place = if let Some(rest) = path.strip_prefix("@loader_path") {

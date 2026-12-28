@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `--format json` says in `needs` what each file needs from the computer, even if that is no problem: the oldest Windows, macOS or glibc, the oldest GCC that has its C++ library, and the libraries that are not in the package.
 - **Changed:** `Report` of the library `crossbin-check` has a new field `needs`.
 - `crossbin check --min-windows 6.0` no longer reports functions that Windows Vista has, and neither does `5.1` for those of Windows XP. The documentation of Microsoft gives these versions with a build number, such as 6.0.6000, and Crossbin took that for a newer one.
+- `mac-missing-dylib` also finds missing libraries if a program in the package has the rpath `/usr/lib/swift`. Crossbin took all of them for part of macOS, but only those of Swift are there. In FreeCAD, 60 errors were hidden.
 
 ## 0.4.0 (2026-12-28)
 

@@ -431,6 +431,11 @@ fn libraries_use_the_rpaths_of_the_program() {
         Severity::Error,
     );
     assert!(found(&files).contains(&missing));
+    // What a helper finds in macOS says nothing about other libraries.
+    let swift = macho::path(RPATH, "/usr/lib/swift");
+    let helper = macho::build(X86_64, &[system.clone(), swift]);
+    files.push(("App/Helpers/helper", helper));
+    assert!(found(&files).contains(&missing));
     files.push(("App/MacOS/app", macho::build(X86_64, &[system, rpath])));
     assert!(!found(&files).contains(&missing));
 }

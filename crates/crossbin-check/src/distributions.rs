@@ -83,7 +83,7 @@ pub(crate) fn gcc_of(version: &str) -> Option<u32> {
 
 /// Whether every distribution with glibc has the library, even a small container.
 pub(crate) fn is_everywhere(library: &str) -> bool {
-    const LIBRARIES: [&str; 12] = [
+    const LIBRARIES: [&str; 15] = [
         "libBrokenLocale.so.1",
         "libanl.so.1",
         "libc.so.6",
@@ -91,17 +91,20 @@ pub(crate) fn is_everywhere(library: &str) -> bool {
         "libgcc_s.so.1",
         "libm.so.6",
         "libmvec.so.1",
+        "libnss_dns.so.2",
+        "libnss_files.so.2",
         "libpthread.so.0",
         "libresolv.so.2",
         "librt.so.1",
         "libstdc++.so.6",
+        "libthread_db.so.1",
         "libutil.so.1",
     ];
     LIBRARIES.contains(&library) || library.starts_with("ld-linux") || library.starts_with("ld64")
 }
 
 /// What [`common`] knows, sorted for the search.
-const COMMON: [&str; 92] = [
+const COMMON: [&str; 98] = [
     "libEGL.so.1",
     "libGL.so.1",
     "libGLESv2.so.2",
@@ -143,13 +146,16 @@ const COMMON: [&str; 92] = [
     "libexpat.so.1",
     "libfontconfig.so.1",
     "libfreetype.so.6",
+    "libfribidi.so.0",
     "libgbm.so.1",
     "libgdk-3.so.0",
     "libgdk_pixbuf-2.0.so.0",
     "libgio-2.0.so.0",
     "libglib-2.0.so.0",
     "libgmodule-2.0.so.0",
+    "libgmp.so.10",
     "libgobject-2.0.so.0",
+    "libgpg-error.so.0",
     "libgssapi_krb5.so.2",
     "libgthread-2.0.so.0",
     "libgtk-3.so.0",
@@ -159,6 +165,7 @@ const COMMON: [&str; 92] = [
     "libnspr4.so",
     "libnss3.so",
     "libnssutil3.so",
+    "libp11-kit.so.0",
     "libpango-1.0.so.0",
     "libpangocairo-1.0.so.0",
     "libpangoft2-1.0.so.0",
@@ -171,6 +178,7 @@ const COMMON: [&str; 92] = [
     "libselinux.so.1",
     "libsmime3.so",
     "libsystemd.so.0",
+    "libthai.so.0",
     "libudev.so.1",
     "libusb-1.0.so.0",
     "libuuid.so.1",
@@ -178,6 +186,7 @@ const COMMON: [&str; 92] = [
     "libwayland-client.so.0",
     "libwayland-cursor.so.0",
     "libwayland-egl.so.1",
+    "libxcb-dri2.so.0",
     "libxcb-dri3.so.0",
     "libxcb-glx.so.0",
     "libxcb-present.so.0",

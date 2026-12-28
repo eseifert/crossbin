@@ -335,6 +335,19 @@ dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe: win-vc-runtime
 dist/mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll: win-vc-runtime
 ```
 
+The JSON output also says what each file needs, even if that is no problem. This lists the oldest glibc, macOS or Windows:
+
+```console
+$ crossbin check --format json dist |
+    jq -r '.files[] | .path as $path | .needs[] | "\($path): \(.glibc // .macos // .windows)"'
+dist/mytool-1.0-linux-x64.tar.gz/mytool-1.0/mytool: 2.34
+dist/mytool-1.0-py3-none-macosx_11_0_arm64.whl/mytool/libmytool.dylib: 11.0
+dist/mytool-1.0-py3-none-win_amd64.whl/mytool/mytool.dll: 8.0
+dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe: 8.0
+dist/mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll: 8.0
+dist/php_mytool-1.0-macos-arm64.tgz/mytool.so: 26.0
+```
+
 ## Find mistakes that Wine does not show
 
 ### Line endings

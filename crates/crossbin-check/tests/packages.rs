@@ -13,10 +13,11 @@ use std::{
 };
 
 use binaries::{
+    elf,
     macho::{self, ARM64, ID_DYLIB, LOAD_DYLIB, RPATH, X86_64},
     pe,
 };
-use crossbin_check::{Checked, Error, Gap, Options, Severity, check_all};
+use crossbin_check::{Checked, Error, Gap, Needs, Options, Severity, Version, check_all};
 use flate2::{Compression, write::GzEncoder};
 use tempfile::TempDir;
 
@@ -739,6 +740,100 @@ fn misses_the_plugin_that_qt_needs() {
 }
 
 #[test]
+fn tells_what_a_file_needs_without_a_problem() {
+    let needs = |files: &[File<'_>], path: &str| {
+        let dir = directory(files);
+        let checked = check_all(dir.path(), &Options::default());
+        let mut reports = checked.reports.into_iter();
+        let report = reports.find(|r| r.path == dir.path().join(path)).unwrap();
+        let errors = report
+            .findings
+            .iter()
+            .filter(|f| f.severity < Severity::Info);
+        assert_eq!(errors.count(), 0);
+        report.needs
+    };
+    let version = |major, minor| Some(Version::new(major, minor, 0));
+    let names = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+
+    // The function is newer than what the header says.
+    let program = pe::build(
+        &[
+            ("own.dll", &[]),
+            ("KERNEL32.dll", &["GetSystemTimePreciseAsFileTime"]),
+        ],
+        (6, 0),
+    );
+    let files = [("app.exe", program), ("own.dll", pe::library(&[]))];
+    let windows = Needs {
+        windows: version(8, 0),
+        libraries: names(&["kernel32.dll"]),
+        ..Needs::default()
+    };
+    assert_eq!(needs(&files, "app.exe"), [windows]);
+
+    let program = elf::File {
+        runpath: "$ORIGIN",
+        needed: &["libown.so", "libstdc++.so.6", "libc.so.6"],
+        wanted: &[
+            ("libc.so.6", "GLIBC_2.4"),
+            ("libc.so.6", "GLIBC_2.27"),
+            ("libstdc++.so.6", "GLIBCXX_3.4.22"),
+        ],
+        ..elf::File::default()
+    };
+    let library = elf::File {
+        soname: "libown.so",
+        ..elf::File::default()
+    };
+    let files = [("app", program.build()), ("libown.so", library.build())];
+    let linux = Needs {
+        glibc: version(2, 27),
+        gcc: Some(6),
+        libraries: names(&["libc.so.6", "libstdc++.so.6"]),
+        ..Needs::default()
+    };
+    assert_eq!(needs(&files, "app"), [linux]);
+
+    let part = |cpu, minimum| {
+        let commands = [
+            macho::min_version(minimum),
+            macho::signature(),
+            macho::path(LOAD_DYLIB, "/usr/lib/libSystem.B.dylib"),
+            macho::path(LOAD_DYLIB, "@loader_path/own.dylib"),
+            macho::path(LOAD_DYLIB, "@rpath/libswiftCore.dylib"),
+            macho::path(RPATH, "/usr/lib/swift"),
+            macho::path(LOAD_DYLIB, "@rpath/link.dylib"),
+            macho::path(RPATH, "@loader_path"),
+        ];
+        (cpu, macho::build(cpu, &commands))
+    };
+    let own = |cpu| {
+        let commands = [macho::min_version(11), macho::signature()];
+        (cpu, macho::library(cpu, &commands))
+    };
+    let files = [
+        (
+            "app",
+            macho::universal(&[part(X86_64, 12), part(ARM64, 13)]),
+        ),
+        ("own.dylib", macho::universal(&[own(X86_64), own(ARM64)])),
+        // Links have a name that the library does not know.
+        ("link.dylib", vec![]),
+    ];
+    let macos = |arch: &str, major| Needs {
+        arch: Some(arch.to_owned()),
+        macos: version(major, 0),
+        libraries: names(&["/usr/lib/libSystem.B.dylib", "@rpath/libswiftCore.dylib"]),
+        ..Needs::default()
+    };
+    assert_eq!(
+        needs(&files, "app"),
+        [macos("x86_64", 12), macos("arm64", 13)]
+    );
+}
+
+#[test]
 fn leaves_out_windows_files_in_macos_apps() {
     let program = pe::build(&[("VCRUNTIME140.dll", &[])], (6, 0));
     let dir = directory(&[
@@ -754,6 +849,7 @@ fn leaves_out_windows_files_in_macos_apps() {
         [expect("other/cli.exe", "win-vc-runtime", Severity::Error)]
     );
     assert_eq!(checked.reports[0].not_checked, [Gap::WindowsFilesInApp]);
+    assert_eq!(checked.reports[0].needs, []);
 }
 
 #[test]

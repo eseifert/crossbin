@@ -16,8 +16,8 @@ use object::{
 };
 
 use crate::{
-    Assemblies, Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version,
-    arch_name,
+    Assemblies, Binary, Error, Finding, Fix, Gap, Needs, Options, Report, Severity, Toolchain,
+    Version, arch_name,
     host::Host,
     manifest::{self, Manifest},
     names::{Limit, Names, check_number},
@@ -134,21 +134,29 @@ pub(crate) fn judge<'a>(
         // A program in such a package runs on its own.
         .filter(|_| !facts.program);
     let mut undocumented = 0;
+    let mut needs = Needs {
+        windows: Some(comparable(facts.declared)),
+        ..Needs::default()
+    };
     for import in &facts.imports {
         if let Some(files) = shipped(&import.dll) {
             check_shipped(facts, import, &files, report);
             check_age(facts, import, &files, report);
             continue;
         }
+        needs.libraries.insert(import.dll.clone());
         check_dll(import, host, report);
         let mut too_new: BTreeMap<Version, Vec<&str>> = BTreeMap::new();
         for function in &import.functions {
-            match minimum_version(&import.dll, function) {
-                Some(version) if version > oldest => {
-                    too_new.entry(version).or_default().push(function);
-                }
-                Some(_) => {}
-                None => undocumented += 1,
+            let Some(version) = minimum_version(&import.dll, function) else {
+                undocumented += 1;
+                continue;
+            };
+            if version > oldest {
+                too_new.entry(version).or_default().push(function);
+            }
+            if !import.delayed {
+                needs.windows = needs.windows.max(Some(version));
             }
         }
         for (version, functions) in too_new {
@@ -174,6 +182,7 @@ pub(crate) fn judge<'a>(
             });
         }
     }
+    report.needs.push(needs);
     if undocumented > 0 {
         report.not_checked.push(Gap::WindowsFunctions(undocumented));
     }

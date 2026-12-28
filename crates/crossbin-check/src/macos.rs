@@ -16,8 +16,8 @@ use object::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Binary, Error, Finding, Fix, Format, Options, Report, Severity, Toolchain, Version, arch_name,
-    libcxx,
+    Binary, Error, Finding, Fix, Format, Needs, Options, Report, Severity, Toolchain, Version,
+    arch_name, libcxx,
     names::{Limit, Names, check_number},
     package::Package,
     qt, shell_word, shorten,
@@ -229,6 +229,12 @@ pub(crate) fn judge(
 ) {
     let toolchain = report.toolchain;
     let own_qt = qt::is_own(&report.path);
+    let newest = (facts.recent.iter()).map(|(since, _)| *since).max();
+    let mut needs = Needs {
+        arch: label.clone(),
+        macos: (facts.minimum.max(newest)).map(|version| possible(version, arch)),
+        ..Needs::default()
+    };
     let twice = (facts.rpaths.iter().enumerate())
         .find(|(index, rpath)| facts.rpaths[..*index].contains(rpath));
     let mut add = |rule, severity, message, help, fix| {
@@ -384,6 +390,9 @@ pub(crate) fn judge(
             certain,
         }) = judge_dylib(path, facts, around)
         else {
+            if is_from_system(path, facts, around) {
+                needs.libraries.insert(path.clone());
+            }
             let missing: Vec<&str> = (dylib.symbols.iter())
                 .filter(|symbol| !around.libraries.may_have(path, symbol, arch, 0))
                 .map(String::as_str)
@@ -402,6 +411,9 @@ pub(crate) fn judge(
             }
             continue;
         };
+        if around.libraries.find(path, arch).next().is_none() {
+            needs.libraries.insert(path.clone());
+        }
         // Once it is loaded, macOS finds a library by this name alone. Python, for
         // example, often loads them one after the other.
         let known = !facts.program && around.libraries.has_install_name(path, arch);
@@ -431,6 +443,7 @@ pub(crate) fn judge(
             fix,
         );
     }
+    report.needs.push(needs);
 }
 
 /// What a binary needs from the C++ library that the oldest macOS does not have,
@@ -553,6 +566,25 @@ fn judge_dylib(path: &str, facts: &Facts, around: &Surroundings<'_>) -> Option<M
         help: "link it statically, or ship it and rewrite the path with install_name_tool",
         certain: true,
     })
+}
+
+/// Whether a library that a binary finds comes from macOS. Those of Swift, for
+/// example, are looked up through the rpath `/usr/lib/swift`. Asks for the place
+/// and not for the name, because the package can have a link with that name.
+fn is_from_system(path: &str, facts: &Facts, around: &Surroundings<'_>) -> bool {
+    let Some(file) = path.strip_prefix("@rpath/") else {
+        return is_system_path(path);
+    };
+    let place = |rpath: &str| {
+        let path = format!("{}/{file}", rpath.trim_end_matches('/'));
+        (!is_system_path(&path)).then_some(path)
+    };
+    let mut own = facts.rpaths.iter().filter_map(|rpath| place(rpath));
+    let mut others = (around.programs.iter())
+        .flat_map(|programs| &programs.rpaths)
+        .filter_map(|(rpath, dir)| Some((place(rpath)?, dir)));
+    !own.any(|path| search(&path, around).is_none())
+        && !others.any(|(path, dir)| look(&path, dir, dir, around.package).is_none())
 }
 
 /// Where the package has a library that is not where the binary looks for it.

@@ -148,6 +148,12 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
       "format": "pe",
       "arches": ["x86_64"],
       "toolchain": "rust",
+      "needs": [
+        {
+          "windows": "8.0",
+          "libraries": ["api-ms-win-core-synch-l1-2-0.dll", "api-ms-win-crt-heap-l1-1-0.dll", "api-ms-win-crt-locale-l1-1-0.dll", "api-ms-win-crt-math-l1-1-0.dll", "api-ms-win-crt-runtime-l1-1-0.dll", "api-ms-win-crt-stdio-l1-1-0.dll", "api-ms-win-crt-string-l1-1-0.dll", "bcryptprimitives.dll", "kernel32.dll", "ntdll.dll", "vcruntime140.dll"]
+        }
+      ],
       "findings": [
         {
           "rule": "win-vc-runtime",
@@ -175,6 +181,13 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
 | `files[].arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
 | `files[].toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
+| `files[].needs` | What the file needs from the computer, even if that is no problem. Universal binaries have one entry for each architecture that something in the package uses. Empty if the file was not checked, and `not_checked` has the reason |
+| `files[].needs[].arch` | The architecture concerned, only for universal binaries |
+| `files[].needs[].windows` | The oldest Windows, going by the header of the file and the documentation of the functions that it needs to start. Functions without a documented version can need a newer one, and `not_checked` has their number |
+| `files[].needs[].macos` | The oldest macOS, going by the header of the file and what it uses of the C++ library |
+| `files[].needs[].glibc` | The oldest glibc. Missing if the file does not ask for a version, for example because it is linked statically or made for musl |
+| `files[].needs[].gcc` | The oldest version of GCC whose `libstdc++` and `libgcc` are new enough. Missing if the file does not ask for a version, or if they are in the package |
+| `files[].needs[].libraries` | The libraries that are not in the package, by the names that the file has for them. This includes those of the system, and those without which the file still starts |
 | `files[].findings` | Problems, errors first |
 | `files[].findings[].rule` | One of the [rules](#rules). Use this in scripts, not the message |
 | `files[].findings[].severity` | `error`, `warning` or `info` |

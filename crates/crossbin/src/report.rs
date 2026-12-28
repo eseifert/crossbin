@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crossbin_check::{Error, Finding, Fix, Gap, Report, Severity};
+use crossbin_check::{Error, Finding, Fix, Gap, Needs, Report, Severity};
 use serde::Serialize;
 use serde_json::json;
 
@@ -145,6 +145,7 @@ pub fn json(checked: &[Checked]) -> serde_json::Result<String> {
         files.extend(checked.not_checked().map(|(path, reason)| Entry::File {
             path,
             arches: [],
+            needs: [],
             findings: [],
             not_checked: [reason],
         }));
@@ -175,6 +176,7 @@ enum Entry<'a> {
     File {
         path: &'a Path,
         arches: [String; 0],
+        needs: [Needs; 0],
         findings: [Finding; 0],
         not_checked: [String; 1],
     },

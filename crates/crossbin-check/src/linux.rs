@@ -16,7 +16,7 @@ use object::{
 };
 
 use crate::{
-    Binary, Error, Finding, Fix, Format, Gap, Options, Report, Severity, Toolchain, Version,
+    Binary, Error, Finding, Fix, Format, Gap, Needs, Options, Report, Severity, Toolchain, Version,
     distributions,
     host::Host,
     names::{Limit, check_number},
@@ -404,8 +404,10 @@ pub(crate) fn judge(
     };
     file.check_loader(report);
     let (oldest, why) = file.oldest_glibc(options);
-    file.check_versions(oldest, &why, report);
-    file.check_libraries(report);
+    let mut needs = Needs::default();
+    file.check_versions(oldest, &why, &mut needs, report);
+    file.check_libraries(&mut needs, report);
+    report.needs.push(needs);
     file.check_memory(oldest, report);
     file.check_qt(report);
     file.check_app_image(report);
@@ -470,7 +472,7 @@ impl File<'_> {
     }
 
     /// Whether the libraries are new enough.
-    fn check_versions(&self, oldest: Version, why: &str, report: &mut Report) {
+    fn check_versions(&self, oldest: Version, why: &str, needs: &mut Needs, report: &mut Report) {
         let mut glibc: Vec<(Version, &Wanted)> = Vec::new();
         let mut gcc: Vec<(u32, &Wanted)> = Vec::new();
         for wanted in &self.facts.wanted {
@@ -510,6 +512,7 @@ impl File<'_> {
         }
 
         let newest = glibc.iter().max_by_key(|(version, _)| *version);
+        needs.glibc = newest.map(|(version, _)| *version);
         if let Some((version, wanted)) = newest.filter(|(version, _)| *version > oldest) {
             let mut finding = finding(
                 "linux-glibc-too-new",
@@ -526,6 +529,7 @@ impl File<'_> {
         let asked = (self.package.depends.as_ref()).and_then(|depends| depends.gcc);
         let usual = distributions::usual_gcc(oldest).max(asked.unwrap_or(0));
         let newest = gcc.iter().max_by_key(|(version, _)| *version);
+        needs.gcc = newest.map(|(version, _)| *version);
         let newest = newest.filter(|(version, _)| *version > usual && !self.musl);
         if let Some((version, wanted)) = newest {
             report.findings.push(finding(
@@ -570,11 +574,16 @@ impl File<'_> {
     }
 
     /// Whether the libraries are there.
-    fn check_libraries(&self, report: &mut Report) {
+    fn check_libraries(&self, needs: &mut Needs, report: &mut Report) {
         let mut common = BTreeSet::new();
         let mut depends = BTreeSet::new();
         let mut hidden = false;
         for name in &self.facts.needed {
+            let is_shipped = self.libraries.has(name, self.binary)
+                || self.libraries.found.contains(name.as_str());
+            if !is_shipped {
+                needs.libraries.insert(name.clone());
+            }
             if name.starts_with('/') && !is_system_path(name) {
                 report.findings.push(finding(
                     "linux-foreign-library",
@@ -585,7 +594,7 @@ impl File<'_> {
                 ));
             } else if self.libraries.has(name, self.binary) {
                 hidden |= !self.libraries.found.contains(name.as_str());
-            } else if self.libraries.found.contains(name.as_str())
+            } else if is_shipped
                 || (distributions::is_everywhere(name) && !self.musl)
                 || is_musl(name)
                 || (!self.facts.program && Host::brings_so(name))

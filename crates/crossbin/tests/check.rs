@@ -131,6 +131,8 @@ fn no_format_hides_what_was_not_checked() {
     ];
     let expected = expected.map(|(path, format)| (path.to_owned(), format.map(str::to_owned)));
     assert_eq!(formats, expected);
+    assert_eq!(entries[0]["needs"][0]["windows"], "6.0.6000");
+    assert_eq!(entries[2]["needs"], serde_json::json!([]));
     let reason = entries[2]["not_checked"][0].as_str().unwrap();
     assert!(reason.starts_with("unpack it first"), "{reason}");
 

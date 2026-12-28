@@ -146,6 +146,31 @@ pub struct Identity {
     pub arches: Vec<String>,
 }
 
+/// What a binary needs from the computer, even if that is no problem. What the
+/// package brings along is left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Needs {
+    /// The architecture concerned, in a universal macOS binary.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+    /// The oldest Windows, going by the header and the documentation of the
+    /// functions. Those without a documented version can need a newer one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub windows: Option<Version>,
+    /// The oldest macOS, going by the header and the C++ library.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub macos: Option<Version>,
+    /// The oldest glibc. `None` if the binary asks for no version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glibc: Option<Version>,
+    /// The oldest GCC whose `libstdc++` and `libgcc` are new enough.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gcc: Option<u32>,
+    /// Libraries that are not in the package, by the names that the binary has for
+    /// them. Those of the system and those that it can start without belong to them.
+    pub libraries: BTreeSet<String>,
+}
+
 /// The result for one binary.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
@@ -157,6 +182,9 @@ pub struct Report {
     /// What it was made with, if it is known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<Toolchain>,
+    /// What it needs from the computer, for each architecture that something in
+    /// the package uses. Empty if the file was left out, see `not_checked`.
+    pub needs: Vec<Needs>,
     /// Problems, the worst first.
     pub findings: Vec<Finding>,
     /// Questions this report does not answer.
@@ -456,6 +484,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                 path: binary.path.clone(),
                 identity: binary.identity.clone(),
                 toolchain: binary.toolchain,
+                needs: Vec::new(),
                 findings: Vec::new(),
                 not_checked: Vec::new(),
             };

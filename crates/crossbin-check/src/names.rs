@@ -59,6 +59,18 @@ impl Limit {
     }
 }
 
+/// Stops at more libraries, or places to look for them, than real files name. Those
+/// have less than two hundred, and the time that a check takes grows with the
+/// product of both.
+pub(crate) fn check_number<T>(list: &[T], what: &str) -> Result<(), Error> {
+    const MOST: usize = 2000;
+    if list.len() > MOST {
+        let message = format!("it names more than {MOST} {what}, as no real file does");
+        return Err(Error::Malformed(message));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use object::read::elf::FileHeader as _;

@@ -17,7 +17,11 @@ use object::{
 
 use crate::{
     Binary, Error, Finding, Fix, Format, Gap, Options, Report, Severity, Toolchain, Version,
-    distributions, host::Host, names::Limit, package::Package, qt,
+    distributions,
+    host::Host,
+    names::{Limit, check_number},
+    package::Package,
+    qt,
 };
 
 /// The parts of the file that decide whether it starts.
@@ -60,10 +64,6 @@ struct Wanted {
 }
 
 const NAMED: usize = 3;
-
-/// Real files have a few. With thousands, the search for libraries would take
-/// too long.
-const MOST_RPATHS: usize = 100;
 
 pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
     match FileKind::parse(data)? {
@@ -168,11 +168,13 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
             elf::DT_RPATH | elf::DT_RUNPATH => {
                 let paths = string(value)?;
                 let paths = paths.split(':').map(str::to_owned);
-                found.rpaths.extend(paths.take(MOST_RPATHS));
+                found.rpaths.extend(paths);
             }
             _ => {}
         }
     }
+    check_number(&found.needed, "libraries")?;
+    check_number(&found.rpaths, "rpaths")?;
     if let Some(flags) = values.get(&elf::DT_FLAGS_1) {
         found.program |= flags & elf::DF_1_PIE.0 != 0;
     }

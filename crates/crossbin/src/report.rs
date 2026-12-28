@@ -6,7 +6,7 @@
 
 use std::{
     cmp::Reverse,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -338,21 +338,23 @@ impl Problem<'_> {
 /// Lists each problem once, however many files have it. The worst come first.
 fn problems(checked: &Checked) -> Vec<Problem<'_>> {
     let mut problems: Vec<Problem<'_>> = Vec::new();
+    let mut places = BTreeMap::new();
     for report in &checked.reports {
         for finding in &report.findings {
             // The advice may differ, because it depends on the compiler.
-            let same = |other: &Finding| {
-                (other.rule, other.severity) == (finding.rule, finding.severity)
-                    && (&other.arch, &other.message) == (&finding.arch, &finding.message)
-            };
-            let found = (report.path.as_path(), finding);
-            match problems.iter_mut().find(|problem| same(problem.finding)) {
-                Some(problem) => problem.found.push(found),
-                None => problems.push(Problem {
+            let same = (finding.rule, &finding.arch, &finding.message);
+            let place = *places
+                .entry((finding.severity, same))
+                .or_insert(problems.len());
+            if place == problems.len() {
+                problems.push(Problem {
                     root: &checked.path,
                     finding,
-                    found: vec![found],
-                }),
+                    found: Vec::new(),
+                });
+            }
+            if let Some(problem) = problems.get_mut(place) {
+                problem.found.push((&report.path, finding));
             }
         }
     }

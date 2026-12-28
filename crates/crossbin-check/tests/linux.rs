@@ -266,6 +266,25 @@ fn opens_app_images() {
 }
 
 #[test]
+fn stops_at_endless_lists() {
+    let names: Vec<_> = (0..2001).map(|number| format!("lib{number}.so")).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let paths = names.join(":");
+    let is_too_much = |needed, runpath| {
+        let file = File {
+            needed,
+            runpath,
+            ..File::default()
+        };
+        let checked = check_dir("a", &[("a.so", file)], None);
+        matches!(checked.failures[..], [(_, Error::Malformed(_))])
+    };
+    assert!(!is_too_much(&names[..2000], ""));
+    assert!(is_too_much(&names, ""));
+    assert!(is_too_much(&[], &paths));
+}
+
+#[test]
 fn survives_damaged_app_images() {
     let is_told = |checked: &Checked| {
         let mut gaps = checked

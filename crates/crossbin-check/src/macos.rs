@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     Binary, Error, Finding, Fix, Format, Options, Report, Severity, Toolchain, Version, arch_name,
     libcxx,
-    names::{Limit, Names},
+    names::{Limit, Names, check_number},
     package::Package,
     qt, shell_word, shorten,
 };
@@ -635,6 +635,8 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
             _ => {}
         }
     }
+    check_number(&found.dylibs, "libraries")?;
+    check_number(&found.rpaths, "rpaths")?;
     // The number of the library has no space for more.
     if found.dylibs.len() > macho::MAX_LIBRARY_ORDINAL.into() {
         found.unread_names = true;

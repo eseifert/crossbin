@@ -20,7 +20,7 @@ use crate::{
     arch_name,
     host::Host,
     manifest::{self, Manifest},
-    names::{Limit, Names},
+    names::{Limit, Names, check_number},
     qt, shorten,
 };
 
@@ -553,6 +553,7 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
             found.push(add(descriptor.dll_name_rva.get(LE), list, true)?);
         }
     }
+    check_number(&found, "libraries")?;
     Ok(found)
 }
 

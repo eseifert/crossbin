@@ -176,6 +176,9 @@ pub enum Gap {
     /// A Windows file is part of a macOS app. Tools for Python, for example,
     /// bring such files along, and nobody can start them there.
     WindowsFilesInApp,
+    /// setuptools brings programs for Windows along that it copies when it installs
+    /// scripts.
+    SetuptoolsLaunchers,
     /// The file needs these libraries, which every Linux distribution offers, but
     /// which are not on every computer.
     SystemLibraries(BTreeSet<&'static str>),
@@ -210,6 +213,9 @@ impl fmt::Display for Gap {
             Self::WindowsFilesInApp => {
                 f.write_str("Windows files in macOS apps, because nobody can start them there")
             }
+            Self::SetuptoolsLaunchers => f.write_str(
+                "the launchers of setuptools for Windows, because nobody starts them where they are",
+            ),
             Self::SystemLibraries(names) => {
                 let names: Vec<&str> = names.iter().copied().collect();
                 let names = names.join(", ");
@@ -457,6 +463,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                 Facts::Windows(_) if app_of(&binary.path).is_some() => {
                     report.not_checked.push(Gap::WindowsFilesInApp);
                 }
+                Facts::Windows(_) if is_setuptools_launcher(&binary.path) => {
+                    report.not_checked.push(Gap::SetuptoolsLaunchers);
+                }
                 Facts::Windows(facts) => {
                     if facts.unread_names {
                         report.not_checked.push(Gap::Names);
@@ -700,6 +709,19 @@ impl Assemblies {
 fn app_of(file: &Path) -> Option<&Path> {
     let mut dirs = file.ancestors().skip(1);
     dirs.find(|dir| dir.extension().is_some_and(|extension| extension == "app"))
+}
+
+/// Whether setuptools copies this program when it installs scripts, and came along
+/// with Python. In a release of setuptools itself, the launchers have to work.
+fn is_setuptools_launcher(file: &Path) -> bool {
+    let Some(dir) = file.parent().filter(|dir| dir.ends_with("setuptools")) else {
+        return false;
+    };
+    let name = file.file_name().and_then(|name| name.to_str());
+    let kind = name.and_then(|name| name.strip_suffix(".exe")?.split('-').next());
+    let python = ["site-packages", "dist-packages", "ensurepip"];
+    matches!(kind, Some("cli" | "gui"))
+        && (dir.iter()).any(|part| python.iter().any(|name| part == *name))
 }
 
 /// The architectures of the programs that load a library, if they are known and

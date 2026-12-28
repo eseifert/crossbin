@@ -757,6 +757,32 @@ fn leaves_out_windows_files_in_macos_apps() {
 }
 
 #[test]
+fn leaves_out_launchers_that_python_brings_along() {
+    let program = pe::build(&[("VCRUNTIME140.dll", &[])], (6, 0));
+    let error = |path| expect(path, "win-vc-runtime", Severity::Error);
+    let bundled = "ensurepip/_bundled/setuptools-79.0.1-py3-none-any.whl/setuptools/gui.exe";
+    let dir = directory(&[
+        (bundled, program.clone()),
+        ("site-packages/setuptools/cli-64.exe", program.clone()),
+        ("site-packages/setuptools/other.exe", program.clone()),
+        ("site-packages/tool/cli.exe", program.clone()),
+        // Whoever makes setuptools wants to know.
+        ("setuptools/cli-64.exe", program),
+    ]);
+    let checked = check_all(dir.path(), &Options::default());
+    let expected = [
+        error("setuptools/cli-64.exe"),
+        error("site-packages/setuptools/other.exe"),
+        error("site-packages/tool/cli.exe"),
+    ];
+    assert_eq!(findings(dir.path(), &checked), expected);
+    let left_out = (checked.reports.iter())
+        .filter(|report| report.not_checked == [Gap::SetuptoolsLaunchers])
+        .count();
+    assert_eq!(left_out, 2);
+}
+
+#[test]
 fn admits_what_only_the_whole_installation_can_tell() {
     let library = |name, rpath| {
         let commands = [

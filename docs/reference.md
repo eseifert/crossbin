@@ -64,6 +64,7 @@ All loose files of a directory count as one package, and so do the contents of e
 - Libraries such as `libX11.so.6`, which every Linux distribution offers but not every computer has, are listed after `not checked`.
 - The dependencies of a `.deb` file count, but Crossbin does not know which libraries those packages have. It lists the ones that are needed after `not checked`.
 - Windows files inside a macOS app are not judged, because nobody can start them there. The report says so with a line `not checked`.
+- The same is true for the launchers `cli.exe` and `gui.exe` of setuptools, if they belong to a Python that the package brings along. setuptools copies them when it installs scripts, and nobody starts them where they are.
 - Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Node and Ruby for Windows have none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`, `.vsix`) or by the host's DLL that they use, so check packages as they are, not unpacked.
 - The macOS versions of libraries are compared with those of other files, see [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version).
 

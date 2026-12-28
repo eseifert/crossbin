@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rule `win-old-common-controls`: a program uses a function such as `TaskDialogIndirect`, but its manifest does not ask for the version of `comctl32.dll` that has it.
 - New rule `mac-api-too-new`: a file uses a part of the C++ library, such as `std::pmr`, that the oldest macOS it is meant for does not have.
 - `crossbin check` has fewer false alarms: Node modules may use `node.exe`, Windows files inside a macOS app are left out, and a missing macOS library is only a warning if the package alone cannot settle it.
+- `crossbin check` leaves out the Windows launchers of setuptools if a package brings Python along, and says so after `not checked`. They were the only errors in the Linux packages of Blender and FreeCAD.
 - `crossbin check` opens packages inside packages, such as the `.jar` files in a `.zip` or the wheels in the download of a CI job. It stops if a package unpacks to much more than real ones do.
 - `crossbin check` also opens `.tar`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.nupkg`, `.vsix`, `.deb` and `.AppImage` files. The version of glibc that a `.deb` file asks for has to be enough for its programs.
 - `crossbin check` recognises macOS libraries whose file has another name than the one that they give themselves, as in the packages of LWJGL. They got false errors of the rule `mac-missing-dylib`.

@@ -14,6 +14,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` needs up to a quarter less memory for packages with large libraries.
 - **Changed:** `crossbin check` also checks programs and libraries for Linux, which it skipped before. New rules `linux-glibc-too-new` and `linux-libstdcxx-too-new`: a file needs a newer glibc or C++ library than the oldest systems have. `--min-glibc` sets the version, and the default is 2.28. `linux-wrong-library`: a library in the package does not have a version that is needed.
 - New rules `linux-missing-library` and `linux-foreign-library`: a file for Linux needs a library that is not in the package and has other names on other distributions, or that is only on the computer that built it.
+- New rules `linux-foreign-interpreter` and `linux-needs-musl`: a program for Linux only starts on systems with Nix, Guix or Conda, or only on those with musl, such as Alpine Linux.
 - **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, and `Gap` can no longer be copied without `clone`.
 - The downloads contain the licences of the data that Crossbin is built with.
 

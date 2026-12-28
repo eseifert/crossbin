@@ -275,3 +275,19 @@ Libraries such as `libX11.so.6` and `libGL.so.1` have the same name everywhere, 
 ## `linux-foreign-library`
 
 *error.* The file needs a library with its whole path, such as `/home/me/build/libfoo.so`. This path only exists on the computer that built it. It happens if a library without a soname is given to the linker with its path. Build that library with `-Wl,-soname,libfoo.so`, or link it with `-L` and `-l`.
+
+## `linux-foreign-interpreter`
+
+*error.* The program names a loader that other computers do not have. Linux starts each program through such a file. Compilers from Nix, Guix or Conda write a path that only exists on such systems. All others say "No such file or directory", although the program is there. Build it with the compiler of a usual distribution, or change the path:
+
+```sh
+patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 FILE
+```
+
+It is only a *warning* if the path is relative, because the program starts as long as the current directory is the right one.
+
+## `linux-needs-musl`
+
+*warning.* The file was built for musl, the C library of Alpine Linux. Most other distributions have glibc instead, and there the program does not start. If this is what you want, write `musl` or `alpine` into the name of the package or directory, so that people take the right one. Crossbin then says nothing.
+
+A program that is linked statically with musl runs everywhere. Rust does this for `x86_64-unknown-linux-musl`, and GCC with `-static`.

@@ -115,6 +115,8 @@ All loose files of a directory count as one package, and so do the contents of e
 | [`linux-missing-library`](../crates/crossbin-check/RULES.md#linux-missing-library) | warning | A library is neither in the package nor the same on every distribution |
 | [`linux-foreign-library`](../crates/crossbin-check/RULES.md#linux-foreign-library) | error | A library is needed by a path that only exists on the computer that built the file |
 | [`linux-wrong-library`](../crates/crossbin-check/RULES.md#linux-wrong-library) | error | A library of the package lacks a version that is needed |
+| [`linux-foreign-interpreter`](../crates/crossbin-check/RULES.md#linux-foreign-interpreter) | error, warning | The program is started through a file that other computers do not have |
+| [`linux-needs-musl`](../crates/crossbin-check/RULES.md#linux-needs-musl) | warning | The file only runs on Alpine Linux and similar systems |
 
 ## JSON output
 

@@ -193,12 +193,24 @@ fn looks_for_libraries() {
 }
 
 #[test]
-fn leaves_other_systems_out() {
-    let android = File {
-        interpreter: "/system/bin/linker64",
-        needed: &["libc.so", "liblog.so"],
+fn notices_programs_that_only_start_on_similar_systems() {
+    let program = |interpreter, needed| File {
+        interpreter,
+        needed,
         ..File::default()
     };
+    let foreign = |severity| [("linux-foreign-interpreter", severity)];
+    let nix = "/nix/store/abc-glibc-2.40/lib/ld-linux-x86-64.so.2";
+    assert_eq!(rules(program(nix, C_LIBRARY)), foreign(Severity::Error));
+    let relative = rules(program("ld-linux-x86-64.so.2", C_LIBRARY));
+    assert_eq!(relative, foreign(Severity::Warning));
+
+    let musl = || program("/lib/ld-musl-x86_64.so.1", &["libc.musl-x86_64.so.1"]);
+    assert_eq!(rules(musl()), [("linux-needs-musl", Severity::Warning)]);
+    let named = check_dir("package", &[("app-musl/app", musl())], None);
+    assert_eq!(findings(&named), []);
+
+    let android = program("/system/bin/linker64", &["libc.so", "liblog.so"]);
     let checked = check_dir("a", &[("app", android)], None);
     assert_eq!(findings(&checked), []);
     let gap = Gap::OtherSystem("Android");

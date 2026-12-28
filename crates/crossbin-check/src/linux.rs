@@ -347,6 +347,7 @@ pub(crate) fn judge(
         arch: binary.identity.arches.first().map_or("", String::as_str),
         musl: is_for_musl(facts),
     };
+    file.check_loader(report);
     file.check_versions(options, report);
     file.check_libraries(report);
 }
@@ -363,6 +364,47 @@ struct File<'a> {
 }
 
 impl File<'_> {
+    /// Whether the system has what loads the file.
+    fn check_loader(&self, report: &mut Report) {
+        if self.musl && !names_musl(self.package, &self.binary.path) {
+            report.findings.push(finding(
+                "linux-needs-musl",
+                Severity::Warning,
+                "is built for musl, so it only runs on Alpine Linux and similar systems".into(),
+                "for all others, build it with glibc, or link it statically",
+                None,
+            ));
+        }
+        let interpreter = self.facts.interpreter.as_ref();
+        let Some(interpreter) = interpreter.filter(|_| self.facts.program) else {
+            return;
+        };
+        let (severity, message, help) = if !interpreter.starts_with('/') {
+            (
+                Severity::Warning,
+                format!("is started through {interpreter} in the current directory"),
+                "start it from its own directory, or through a script that calls the loader",
+            )
+        } else if !is_system_path(interpreter) {
+            (
+                Severity::Error,
+                format!(
+                    "is started through {interpreter}, which other computers do not have; they say \"No such file or directory\""
+                ),
+                "build it outside of Nix, Guix or Conda",
+            )
+        } else {
+            return;
+        };
+        let fix = usual_interpreter(self.arch).map(|usual| Fix {
+            toolchain: None,
+            how: "or run this for the file",
+            line: format!("patchelf --set-interpreter {usual} FILE"),
+        });
+        let rule = "linux-foreign-interpreter";
+        (report.findings).push(finding(rule, severity, message, help, fix));
+    }
+
     /// Whether the libraries are new enough.
     fn check_versions(&self, options: &Options, report: &mut Report) {
         let mut glibc: Vec<(Version, &Wanted)> = Vec::new();
@@ -580,6 +622,25 @@ fn is_for_musl(facts: &Facts) -> bool {
 fn gcc_library(name: &str) -> Option<&'static str> {
     let mut libraries = ["libgcc_s.so.1", "libstdc++.so.6"].into_iter();
     libraries.find(|library| *library == name)
+}
+
+/// Whoever writes it into the name does not surprise anybody.
+fn names_musl(package: &Package, path: &Path) -> bool {
+    let inside = match &package.root {
+        Some(root) if package.name.is_none() => path.strip_prefix(root).unwrap_or(path),
+        _ => path,
+    };
+    let name = inside.to_string_lossy().to_ascii_lowercase();
+    name.contains("musl") || name.contains("alpine")
+}
+
+fn usual_interpreter(arch: &str) -> Option<&'static str> {
+    Some(match arch {
+        "arm64" => "/lib/ld-linux-aarch64.so.1",
+        "i386" => "/lib/ld-linux.so.2",
+        "x86_64" => "/lib64/ld-linux-x86-64.so.2",
+        _ => return None,
+    })
 }
 
 /// How to build for an old glibc.

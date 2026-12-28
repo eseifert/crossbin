@@ -58,3 +58,27 @@ impl Limit {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use object::read::elf::FileHeader as _;
+
+    use super::*;
+
+    #[test]
+    fn tells_which_names_it_has() {
+        let names = Names::collect(["b", "a", ""].into_iter().map(Ok)).ok();
+        let has = |name| names.as_ref().is_some_and(|names| names.contains(name));
+        assert!(has("a") && has("b") && has("") && !has("c"));
+        let damaged = object::elf::FileHeader64::<object::Endianness>::parse(&[][..]);
+        assert!(Names::collect([Ok("a"), Err(damaged.unwrap_err())].into_iter()).is_err());
+    }
+
+    #[test]
+    fn gives_up_on_endless_names() {
+        let name = vec![b'x'; 1 << 20];
+        let mut limit = Limit::default();
+        let read = (0..100).take_while(|_| limit.count(&name).is_ok());
+        assert_eq!(read.count(), 63);
+    }
+}

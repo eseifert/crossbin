@@ -55,6 +55,7 @@ Object files and static libraries are skipped without a message.
 All loose files of a directory count as one package, and so do the contents of each archive.
 
 - Windows programs find the DLLs in their own directory. Libraries also find those next to the programs of the package, as plugins do.
+- If the manifest of a Windows program names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) of the package, the program and its libraries also find the DLLs that the assembly lists.
 - Python extensions also find the DLLs in a directory `*.libs`, where [delvewheel](https://github.com/adang1345/delvewheel) puts them.
 - macOS libraries can use the rpaths of the programs of the package.
 - Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Ruby for Windows has none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`) or by the host's DLL that they use, so check packages as they are, not unpacked.

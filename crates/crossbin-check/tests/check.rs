@@ -103,18 +103,6 @@ fn reads_names_that_another_tool_has_moved() {
 }
 
 #[test]
-fn gives_up_on_endless_names() {
-    // Every entry points to the same long name.
-    let name = "x".repeat(1 << 20);
-    let binary = pe::build(&vec![(&*name, &[][..]); 100], (6, 0));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("program");
-    fs::write(&path, binary).unwrap();
-    let result = check(&path, &Options::default());
-    assert!(matches!(result, Err(Error::Malformed(_))));
-}
-
-#[test]
 fn finds_functions_newer_than_the_oldest_windows() {
     let functions = [
         "SetThreadDescription",

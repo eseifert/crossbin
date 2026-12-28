@@ -11,13 +11,14 @@ use object::{
     FileKind, LittleEndian as LE, pe,
     read::pe::{
         ImageNtHeaders, ImageOptionalHeader, ImageThunkData, ImportTable, PeFile, PeFile32,
-        PeFile64,
+        PeFile64, ResourceDirectoryTable,
     },
 };
 
 use crate::{
     Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name,
     host::Host,
+    manifest::{self, Manifest},
     names::{Limit, Names},
     qt, shorten,
 };
@@ -46,6 +47,8 @@ pub(crate) struct Facts {
     pub packed: bool,
     /// The names of the functions that others can use, if they are readable.
     exports: Option<Names>,
+    /// Side-by-side assemblies that the manifest asks for.
+    pub assemblies: Vec<String>,
     /// A program rather than a library.
     pub program: bool,
 }
@@ -71,6 +74,9 @@ pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
 fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> {
     let header = file.nt_headers().optional_header();
     let characteristics = file.nt_headers().file_header().characteristics.get(LE);
+    let program = characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0;
+    let manifest = manifest(file, if program { 1 } else { 2 });
+    let manifest = manifest.map(Manifest::parse).unwrap_or_default();
     Ok(Facts {
         declared: Version::new(
             header.major_subsystem_version().into(),
@@ -87,7 +93,8 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
         hybrid: is_hybrid(file).unwrap_or_default(),
         packed: is_packed(file),
         exports: exports(file).ok(),
-        program: characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0,
+        assemblies: manifest.needs,
+        program,
     })
 }
 
@@ -422,7 +429,10 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
     let mut limit = Limit::default();
     let mut name = |address: u32, start: usize| {
         let data = sections.pe_data_at(file.data(), address);
-        let name = data.and_then(|data| data.get(start..)?.split(|byte| *byte == 0).next());
+        let name = data.and_then(|data| {
+            let name = data.get(start..)?;
+            name.get(..memchr::memchr(0, name)?)
+        });
         let name = name.ok_or_else(|| Error::Malformed("no name for an import".into()))?;
         limit.count(name)?;
         Ok::<_, Error>(String::from_utf8_lossy(name).into_owned())
@@ -505,6 +515,29 @@ fn is_hybrid<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Option<bool> {
         .get(200..208)
         .filter(|_| file.nt_headers().is_type_64())?;
     Some(pointer.iter().any(|byte| *byte != 0))
+}
+
+/// Reads the manifest with this number from the resources. Windows takes the first
+/// one for programs, and the second one for libraries.
+fn manifest<'data, Pe: ImageNtHeaders>(
+    file: &PeFile<'data, Pe>,
+    number: u16,
+) -> Option<&'data [u8]> {
+    let sections = file.section_table();
+    let resources = file
+        .data_directories()
+        .resource_directory(file.data(), &sections)
+        .ok()??;
+    let find = |table: ResourceDirectoryTable<'data>, number: Option<u16>| {
+        let mut entries = table.entries.iter();
+        let entry = entries.find(|entry| number.is_none() || entry.name_or_id().id() == number);
+        entry?.data(resources).ok()
+    };
+    let kind = find(resources.root().ok()?, Some(pe::RT_MANIFEST))?.table()?;
+    let entry = find(find(kind, Some(number))?.table()?, None)?.data()?;
+    let data = sections.pe_data_at(file.data(), entry.offset_to_data.get(LE))?;
+    let size = u64::from(entry.size.get(LE)).min(manifest::LARGEST);
+    data.get(..size as usize)
 }
 
 fn exports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Names, Error> {

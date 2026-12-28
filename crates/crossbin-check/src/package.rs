@@ -13,7 +13,11 @@ use std::{
 
 use flate2::read::MultiGzDecoder;
 
-use crate::{Binary, Error, Version, host::Host};
+use crate::{
+    Binary, Error, Version,
+    host::Host,
+    manifest::{self, Manifest},
+};
 
 /// Binaries that are installed together.
 #[derive(Default)]
@@ -26,6 +30,8 @@ pub(crate) struct Package {
     pub binaries: Vec<Binary>,
     /// The oldest macOS that each app asks for, by its directory.
     pub apps: BTreeMap<PathBuf, Version>,
+    /// Manifests that are files of their own, for archives only.
+    pub manifests: BTreeMap<PathBuf, Manifest>,
 }
 
 impl Package {
@@ -42,6 +48,38 @@ impl Package {
             self.apps.insert(app.to_owned(), version);
         }
         Ok(())
+    }
+
+    /// Notes what a manifest of Windows says, if `path` is one.
+    fn read_manifest(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
+        if is_manifest(path) {
+            let mut xml = Vec::new();
+            data.take(manifest::LARGEST).read_to_end(&mut xml)?;
+            self.manifests
+                .insert(path.to_owned(), Manifest::parse(&xml));
+        }
+        Ok(())
+    }
+
+    /// Reads the manifest `name` in `dir`, whatever the case of its letters.
+    pub fn manifest(&self, dir: &Path, name: &str) -> Option<Manifest> {
+        let is_it = |path: &Path| {
+            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            path.parent() == Some(dir) && file.eq_ignore_ascii_case(name)
+        };
+        if self.files.is_some() {
+            let mut manifests = self.manifests.iter();
+            let (_, manifest) = manifests.find(|(path, _)| is_it(path))?;
+            return Some(manifest.clone());
+        }
+        // Opening something else than a file, such as a pipe, could wait forever.
+        let mut files = (fs::read_dir(dir).ok()?.flatten())
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .map(|entry| entry.path());
+        let file = File::open(files.find(|path| is_it(path))?).ok()?;
+        let mut xml = Vec::new();
+        file.take(manifest::LARGEST).read_to_end(&mut xml).ok()?;
+        Some(Manifest::parse(&xml))
     }
 
     pub fn exists(&self, path: &Path) -> bool {
@@ -65,6 +103,11 @@ impl Package {
                 .unwrap_or_default(),
         }
     }
+}
+
+fn is_manifest(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("manifest"))
 }
 
 /// Reads `LSMinimumSystemVersion`. Apps have it as XML; the binary format is
@@ -170,8 +213,10 @@ impl Found {
             if is_package(&path) {
                 self.unopened.push(path.clone());
             }
-            let app = package.read_app(&path, data).map_err(Error::from);
-            match app.and_then(|()| read(&path, data, LARGEST_IN_ARCHIVE)) {
+            let text = (package.read_app(&path, data))
+                .and_then(|()| package.read_manifest(&path, data))
+                .map_err(Error::from);
+            match text.and_then(|()| read(&path, data, LARGEST_IN_ARCHIVE)) {
                 Ok(binary) => package.binaries.extend(binary),
                 Err(e) => self.failures.push((path.clone(), e)),
             }

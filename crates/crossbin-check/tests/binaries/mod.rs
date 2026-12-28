@@ -103,6 +103,38 @@ pub mod pe {
         file
     }
 
+    /// Adds a manifest that asks for these assemblies. Windows takes number 1 for
+    /// programs, and 2 for libraries.
+    pub fn with_manifest(mut file: Vec<u8>, number: u32, assemblies: &[&str]) -> Vec<u8> {
+        let dependency = |name| {
+            format!(
+                "<dependency><dependentAssembly><assemblyIdentity name=\"{name}\"/>\
+                 </dependentAssembly></dependency>"
+            )
+        };
+        let xml: String = assemblies.iter().map(dependency).collect();
+        let start = 0x1000 + (file.len() - 0x400) as u32;
+        // Three directories with one entry each: the kind, the number, the language.
+        for (id, next) in [(24, 0x8000_0018), (number, 0x8000_0030), (0, 72)] {
+            file.extend([0; 14]);
+            file.extend([1, 0]);
+            file.extend([id, next].map(u32::to_le_bytes).as_flattened());
+        }
+        let entry = [start + 88, xml.len() as u32, 0, 0];
+        file.extend(entry.map(u32::to_le_bytes).as_flattened());
+        file.extend(xml.bytes());
+        let size = (file.len() - 0x400) as u32;
+        for (at, value) in [
+            (0x58 + 112 + 16, start),
+            (0x58 + 112 + 20, 88),
+            (0x58 + 240 + 8, size),
+            (0x58 + 240 + 16, size),
+        ] {
+            file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        file
+    }
+
     /// Adds the note that the file is for ARM processors as well. It lies in the
     /// section, after everything else.
     pub fn hybrid(mut file: Vec<u8>) -> Vec<u8> {

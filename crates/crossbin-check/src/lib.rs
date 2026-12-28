@@ -7,6 +7,7 @@
 
 mod host;
 mod macos;
+mod manifest;
 mod names;
 mod package;
 mod qt;
@@ -395,18 +396,42 @@ fn shorten(names: &[&str]) -> String {
 /// The DLLs of a package, or whatever has the name of one.
 struct Dlls<'a> {
     /// The files of each directory by name. Not all of them are binaries.
-    dirs: BTreeMap<&'a Path, BTreeMap<String, Option<&'a Binary>>>,
-    /// Directories of programs, and those of delvewheel.
-    shared: BTreeSet<&'a Path>,
+    dirs: BTreeMap<PathBuf, BTreeMap<String, Option<&'a Binary>>>,
+    /// Directories of programs with their assemblies, and those of delvewheel.
+    shared: Vec<Place>,
+    /// The assemblies of each binary.
+    assemblies: BTreeMap<&'a Path, Vec<Place>>,
     /// The package has a plugin that Qt needs for windows.
     qt_platform: bool,
+}
+
+/// Where Windows looks for DLLs.
+#[derive(Clone, PartialEq, Eq)]
+struct Place {
+    dir: PathBuf,
+    /// For an assembly, the only DLLs that others can use.
+    only: Option<Vec<String>>,
+}
+
+impl Place {
+    fn of(dir: &Path) -> Self {
+        Self {
+            dir: dir.to_owned(),
+            only: None,
+        }
+    }
+
+    fn may_have(&self, name: &str) -> bool {
+        (self.only.as_ref()).is_none_or(|names| names.iter().any(|other| other == name))
+    }
 }
 
 impl<'a> Dlls<'a> {
     fn of(package: &'a Package) -> Self {
         let mut dlls = Self {
             dirs: BTreeMap::new(),
-            shared: BTreeSet::new(),
+            shared: Vec::new(),
+            assemblies: BTreeMap::new(),
             qt_platform: qt::has_platform(&package.binaries, Format::Pe),
         };
         for binary in &package.binaries {
@@ -414,35 +439,54 @@ impl<'a> Dlls<'a> {
                 continue;
             };
             let dir = binary.dir();
+            let assemblies: Vec<_> = (facts.assemblies.iter())
+                .filter_map(|name| assembly(package, dir, name))
+                .collect();
             if facts.program || dir.extension().is_some_and(|e| e == "libs") {
-                dlls.shared.insert(dir);
+                for place in [Place::of(dir)].iter().chain(&assemblies) {
+                    if !dlls.shared.contains(place) {
+                        dlls.shared.push(place.clone());
+                    }
+                }
             }
-            let files = dlls.dirs.entry(dir).or_insert_with(|| {
-                let names = package.names_in(dir).into_iter();
-                names.map(|name| (name, None)).collect()
-            });
+            for place in &assemblies {
+                dlls.list(package, &place.dir);
+            }
+            dlls.assemblies.insert(&binary.path, assemblies);
             if let Some(name) = binary.path.file_name() {
-                files.insert(name.to_string_lossy().to_ascii_lowercase(), Some(binary));
+                let name = name.to_string_lossy().to_ascii_lowercase();
+                dlls.list(package, dir).insert(name, Some(binary));
             }
         }
         dlls
     }
 
-    /// Finds a DLL as Windows does: it looks into the directory of the running
-    /// program, also for libraries which that program loads from elsewhere. For
-    /// Python wheels, delvewheel adds a directory `NAME.libs` and makes Python
-    /// look there.
+    fn list(&mut self, package: &Package, dir: &Path) -> &mut BTreeMap<String, Option<&'a Binary>> {
+        self.dirs.entry(dir.to_owned()).or_insert_with(|| {
+            let names = package.names_in(dir).into_iter();
+            names.map(|name| (name, None)).collect()
+        })
+    }
+
+    /// Finds a DLL as Windows does: it looks into the assemblies that a manifest
+    /// names, and into the directory of the running program, also for libraries
+    /// which that program loads from elsewhere. For Python wheels, delvewheel
+    /// adds a directory `NAME.libs` and makes Python look there.
     ///
     /// Returns `None` if there is no such file. The list is empty if there is
     /// one, but nothing is known about whether it fits.
     fn find(&self, name: &str, user: &Binary, program: bool) -> Option<Vec<&'a Binary>> {
-        let own = user.dir();
-        let shared = self.shared.iter().copied();
-        let dirs = [own]
-            .into_iter()
-            .chain(shared.filter(|dir| !program && *dir != own));
-        let files: Vec<_> = dirs
-            .filter_map(|dir| Some((dir, *self.dirs.get(dir)?.get(name)?)))
+        let own = Place::of(user.dir());
+        let assemblies = self.assemblies.get(&*user.path).into_iter().flatten();
+        let shared = self.shared.iter().filter(|_| !program);
+        let mut places = vec![&own];
+        for place in assemblies.chain(shared) {
+            if place.may_have(name) && !places.iter().any(|other| other.dir == place.dir) {
+                places.push(place);
+            }
+        }
+        let files: Vec<_> = (places.iter())
+            .filter_map(|place| Some((&place.dir, *self.dirs.get(&place.dir)?.get(name)?)))
             .collect();
         if files.is_empty() {
             return None;
@@ -454,12 +498,31 @@ impl<'a> Dlls<'a> {
         let fits = |file: &Binary| file.identity.arches == user.identity.arches;
         // Programs for another architecture say nothing about this library.
         let mut known = known.unwrap_or_default();
-        known.retain(|(dir, file)| *dir == own || fits(file));
+        known.retain(|(dir, file)| **dir == own.dir || fits(file));
         if known.iter().any(|(_, file)| fits(file)) {
             known.retain(|(_, file)| fits(file));
         }
         Some(known.into_iter().map(|(_, file)| file).collect())
     }
+}
+
+/// Looks for an assembly as Windows does for a program in `dir`: next to it,
+/// and in a directory with the name of the assembly.
+fn assembly(package: &Package, dir: &Path, name: &str) -> Option<Place> {
+    // Nobody but a hostile file leads to another place.
+    if name.contains(['/', '\\']) {
+        return None;
+    }
+    let file = format!("{name}.manifest");
+    [dir.to_owned(), dir.join(name)]
+        .into_iter()
+        .find_map(|dir| {
+            let manifest = package.manifest(&dir, &file)?;
+            Some(Place {
+                dir,
+                only: Some(manifest.files),
+            })
+        })
 }
 
 /// The architectures of the programs that load a library, if they are known and

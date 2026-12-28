@@ -238,6 +238,32 @@ fn knows_what_the_host_of_a_library_brings_along() {
 }
 
 #[test]
+fn finds_the_dlls_of_assemblies() {
+    let program = pe::build(&[("Core.dll", &[]), ("other.dll", &[])], (6, 0));
+    let program = pe::with_manifest(program, 1, &["Tool.Shared"]);
+    let manifest = r#"<assembly><assemblyIdentity name="tool.shared"/><file name="core.dll"/>"#;
+    let files = [
+        // Programs without the manifest do not know about the directory.
+        ("app/helper.exe", pe::build(&[("core.dll", &[])], (6, 0))),
+        ("app/tool.exe", program),
+        ("app/tool.shared/Tool.Shared.manifest", manifest.into()),
+        ("app/tool.shared/core.dll", pe::library(&[])),
+        // The manifest does not name it, so Windows does not find it.
+        ("app/tool.shared/other.dll", pe::library(&[])),
+        ("app/plugins/plugin.dll", pe::library(&["core.dll"])),
+    ];
+    let expected = [
+        expect("app/helper.exe", "win-unknown-dll", Severity::Warning),
+        expect("app/tool.exe", "win-unknown-dll", Severity::Warning),
+    ];
+    assert_eq!(found(&files), expected);
+    let archive = [("tool.zip", zip(&files))];
+    let expected =
+        expected.map(|(path, rule, severity)| ("tool.zip/".to_owned() + &path, rule, severity));
+    assert_eq!(found(&archive), expected);
+}
+
+#[test]
 fn finds_what_delvewheel_has_added() {
     let needs = |dll| pe::library(&[dll, "VCRUNTIME140.dll"]);
     let wheel = |dll| {

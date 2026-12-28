@@ -80,6 +80,31 @@ fn a_single_binary_gets_its_own_report() {
 }
 
 #[test]
+fn names_cannot_control_the_terminal_or_github() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "\u{1b}[2J\n::error::a ##[stop-commands]b\u{202e}c\u{e0041}";
+    let library = pe::library(&["driver\n::error::d.dll", "driver\u{1b}c.dll"]);
+    fs::write(dir.path().join(format!("{name}.dll")), library).unwrap();
+    fs::write(dir.path().join(format!("{name}.dylib")), "MZ").unwrap();
+    fs::write(dir.path().join(format!("{name}.7z")), "").unwrap();
+    fs::write(dir.path().join("b.dll"), pe::library(&[])).unwrap();
+    for format in ["text", "github"] {
+        let (_, out, err) = check(dir.path(), &["--format", format, "."]);
+        let both = out + &err;
+        assert!(both.contains(r"\u{1b}[2J\n::error::a"), "{both}");
+        assert!(both.contains(r"b\u{202e}c\u{e0041}.dll"), "{both}");
+        let bad = |c: char| c.is_control() && c != '\n' || "\u{202e}\u{e0041}".contains(c);
+        assert!(!both.contains(bad) && !both.contains("##["), "{both}");
+        for note in both.lines().filter(|line| line.starts_with("::")) {
+            assert!(
+                note.starts_with("::warning title=Crossbin%3A win-"),
+                "{note}"
+            );
+        }
+    }
+}
+
+#[test]
 fn directories_without_binaries_are_a_mistake() {
     let dir = tempfile::tempdir().unwrap();
     let (code, out, err) = check(dir.path(), &["."]);

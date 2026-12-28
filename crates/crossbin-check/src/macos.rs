@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Binary, Error, Finding, Fix, Format, Options, Report, Severity, Toolchain, Version, arch_name,
-    libcxx, names::Names, package::Package, qt, shorten,
+    libcxx, names::Names, package::Package, qt, shell_word, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
@@ -274,7 +274,7 @@ pub(crate) fn judge(
             Some(Fix {
                 toolchain: None,
                 how: "or run this for the file before you sign it, which removes one of them",
-                line: format!("install_name_tool -delete_rpath {rpath} FILE"),
+                line: format!("install_name_tool -delete_rpath {} FILE", shell_word(rpath)),
             }),
         );
     }
@@ -343,7 +343,11 @@ pub(crate) fn judge(
             Fix {
                 toolchain: None,
                 how: "run this for the file, or llvm-install-name-tool on Linux, before you sign it",
-                line: format!("install_name_tool -change {path} {place} FILE"),
+                line: format!(
+                    "install_name_tool -change {} {} FILE",
+                    shell_word(path),
+                    shell_word(&place)
+                ),
             }
         });
         add(

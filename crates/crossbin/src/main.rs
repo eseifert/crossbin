@@ -286,7 +286,8 @@ fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<C
     let check = |path: &PathBuf| {
         let mut checked = check_all(path, options);
         for (file, e) in &checked.failures {
-            eprintln!("crossbin: {}: {e}", file.display());
+            let text = format!("{}: {e}", file.display());
+            eprintln!("crossbin: {}", report::visible(&text));
         }
         if !checked.unopened.is_empty() {
             let files = checked
@@ -299,7 +300,7 @@ fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<C
             }
             eprintln!(
                 "crossbin: skipped, unpack these first, for example with 7-Zip: {}",
-                names.join(", ")
+                report::visible(&names.join(", "))
             );
         }
         let empty = checked.reports.is_empty() && checked.failures.is_empty();

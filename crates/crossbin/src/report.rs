@@ -24,8 +24,26 @@ pub struct Checked {
 }
 
 pub fn text(checked: &[Checked]) -> String {
-    let lines: Vec<String> = checked.iter().flat_map(text_of).collect();
-    lines.iter().map(|line| format!("{line}\n")).collect()
+    let lines = checked.iter().flat_map(text_of);
+    lines.map(|line| visible(&line) + "\n").collect()
+}
+
+/// Shows characters that control a terminal, end a line or hide text. The name of
+/// a file or library in a hostile package can contain them.
+pub fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        // Zero width, line ends, changes of direction, and invisible copies of ASCII.
+        let hidden = matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' |
+            '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}');
+        if c.is_control() || hidden {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    // The log of GitHub Actions takes this for a command, wherever it is in a line.
+    out.replace("##[", "#\\#[")
 }
 
 fn text_of(checked: &Checked) -> Vec<String> {
@@ -116,13 +134,14 @@ pub fn github_notes(checked: &[Checked]) -> String {
         };
         let mut message = format!(
             "{}\nin {}",
-            problem.finding.message,
-            problem.places(str::to_owned)
+            visible(&problem.finding.message),
+            problem.places(visible)
         );
         for (help, fix) in Advice::default().unsaid(&problem) {
             message.extend(help.map(|help| format!("\nhelp: {help}")));
             if let Some(fix) = fix {
-                message += &format!("\nfix{}: {}\n{}", audience(fix), fix.how, fix.line);
+                let line = visible(&fix.line);
+                message += &format!("\nfix{}: {}\n{line}", audience(fix), fix.how);
             }
         }
         // As in https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
@@ -160,7 +179,7 @@ pub fn github_summary(checked: &[Checked]) -> String {
                         "\n  Fix{}: {}\n\n  ```sh\n  {}\n  ```\n",
                         audience(fix),
                         markdown(fix.how),
-                        fix.line
+                        visible(&fix.line)
                     );
                 }
             }
@@ -209,7 +228,7 @@ fn fingerprint(parts: &[&str]) -> String {
 /// Keeps names of files and libraries from being read as Markdown or HTML.
 fn markdown(text: &str) -> String {
     let mut out = String::new();
-    for c in text.chars() {
+    for c in visible(text).chars() {
         if "\\`*_[]<>|#&~".contains(c) {
             out.push('\\');
         }

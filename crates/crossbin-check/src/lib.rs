@@ -483,6 +483,16 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     reports
 }
 
+/// Keeps a shell from doing anything else with a name than passing it on, as people
+/// copy the line, and a hostile file can contain any name.
+fn shell_word(name: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "@%_+=:,./-".contains(c);
+    if !name.is_empty() && name.chars().all(is_plain) {
+        return name.to_owned();
+    }
+    format!("'{}'", name.replace('\'', r"'\''"))
+}
+
 /// Lists names in a message, but not hundreds of them.
 fn shorten(names: &[&str]) -> String {
     match names {
@@ -775,5 +785,17 @@ fn elf_arch(data: &[u8]) -> String {
         243 => "riscv64".into(),
         258 => "loongarch64".into(),
         other => format!("elf-machine-{other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn names_stay_one_word_in_a_shell() {
+        let word = super::shell_word;
+        assert_eq!(word("@loader_path/a-1.dylib"), "@loader_path/a-1.dylib");
+        assert_eq!(word("a b"), "'a b'");
+        assert_eq!(word("$(reboot);'`x`"), r"'$(reboot);'\''`x`'");
+        assert_eq!(word(""), "''");
     }
 }

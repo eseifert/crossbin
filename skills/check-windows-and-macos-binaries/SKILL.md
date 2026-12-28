@@ -18,7 +18,7 @@ mkdir -p ~/.local/bin && curl -sSfL "https://github.com/eseifert/crossbin/releas
 ## Check
 
 1. Build the files that users get, in release mode.
-2. Check the whole directory or package, not single files, so that Crossbin sees which DLLs and libraries come along. It opens `.zip`, `.whl`, `.gem`, `.jar` and `.tar.gz` itself. Look up which systems the project promises to support, for example in its README, and name them. Without the options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.28, and accepts any macOS version:
+2. Check the whole directory or package, not single files, so that Crossbin sees which DLLs and libraries come along. It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix` and all common kinds of `.tar` itself. Look up which systems the project promises to support, for example in its README, and name them. Without the options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.28, and accepts any macOS version:
 
    ```sh
    crossbin check --min-windows 10.0.17763 --min-macos 11.0 --min-glibc 2.28 dist

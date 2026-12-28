@@ -69,7 +69,7 @@ enum Command {
     /// file could not be checked.
     #[command(after_long_help = CHECK_EXAMPLES)]
     Check {
-        /// Binaries, packages (.whl, .gem, .jar, .zip, .tar.gz, .tgz), or
+        /// Binaries, packages (.zip, .whl, .gem, .jar, .tar.gz, .tar.xz, ...), or
         /// directories to search for both.
         #[arg(required = true)]
         paths: Vec<PathBuf>,

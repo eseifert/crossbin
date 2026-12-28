@@ -328,8 +328,7 @@ fn is_package(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let name = name.to_ascii_lowercase();
     [
-        ".dmg", ".pkg", ".msi", ".msix", ".appx", ".7z", ".rar", ".tar.xz", ".txz", ".tar.bz2",
-        ".tbz2", ".tar.zst", ".tar",
+        ".7z", ".appx", ".dmg", ".flatpak", ".msi", ".msix", ".pkg", ".rar", ".rpm", ".snap",
     ]
     .iter()
     .any(|suffix| name.ends_with(suffix))

@@ -28,6 +28,8 @@ impl Host {
     pub fn of_package(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()? {
             "gem" => Some(Self::Ruby),
+            // Extensions of Visual Studio Code.
+            "vsix" => Some(Self::Node),
             "jar" => Some(Self::Java),
             "whl" => Some(Self::Python),
             _ => None,

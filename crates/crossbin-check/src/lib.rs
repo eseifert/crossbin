@@ -391,7 +391,7 @@ pub struct Checked {
     pub unopened: Vec<PathBuf>,
 }
 
-/// Checks a binary, a package (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz`), or
+/// Checks a binary, a package (`.whl`, `.gem`, `.jar`, `.zip`, `.tar.xz`), or
 /// everything in a directory, including the packages there. Knowing all files,
 /// it finds what programs bring along for their plugins, and binaries that need
 /// a newer macOS than the rest.

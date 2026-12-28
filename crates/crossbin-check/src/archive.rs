@@ -7,11 +7,17 @@
 use std::{
     cell::Cell,
     fs::File,
-    io::{self, BufReader, Cursor, Read, Seek},
+    io::{self, BufRead, BufReader, Cursor, Read, Seek},
     path::{Path, PathBuf},
 };
 
-use flate2::read::MultiGzDecoder;
+use bzip2::bufread::MultiBzDecoder;
+use flate2::bufread::MultiGzDecoder;
+use lzma_rust2::XzReader;
+use ruzstd::decoding::{
+    BlockDecodingStrategy, FrameDecoder,
+    errors::{FrameDecoderError, ReadFrameHeaderError},
+};
 
 use crate::Error;
 
@@ -25,8 +31,82 @@ const LARGEST_IN_MEMORY: u64 = 1 << 28;
 #[derive(Clone, Copy)]
 pub(crate) enum Archive {
     Gem,
-    TarGz,
+    Tar(Compression),
     Zip,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Compression {
+    Bzip2,
+    Gzip,
+    None,
+    Xz,
+    Zstd,
+}
+
+impl Compression {
+    fn of(name: &str) -> Option<Self> {
+        let endings = [
+            (".tar", Self::None),
+            (".tar.bz2", Self::Bzip2),
+            (".tbz2", Self::Bzip2),
+            (".tar.gz", Self::Gzip),
+            (".tgz", Self::Gzip),
+            (".tar.xz", Self::Xz),
+            (".txz", Self::Xz),
+            (".tar.zst", Self::Zstd),
+            (".tzst", Self::Zstd),
+        ];
+        let known = endings.iter().find(|(ending, _)| name.ends_with(ending));
+        known.map(|(_, compression)| *compression)
+    }
+
+    fn unpack<'a>(self, data: impl BufRead + 'a) -> Box<dyn Read + 'a> {
+        /// In kilobytes. `xz -9` needs a quarter of it. A damaged file could ask for more
+        /// than there is.
+        const MOST_MEMORY: u32 = 1 << 18;
+        match self {
+            Self::Bzip2 => Box::new(MultiBzDecoder::new(data)),
+            Self::Gzip => Box::new(MultiGzDecoder::new(data)),
+            Self::None => Box::new(data),
+            Self::Xz => Box::new(XzReader::new_mem_limit(data, true, MOST_MEMORY)),
+            Self::Zstd => Box::new(Zstd {
+                data,
+                decoder: FrameDecoder::new(),
+            }),
+        }
+    }
+}
+
+/// A file for Zstandard can have several parts, but the decoder stops after one.
+struct Zstd<R> {
+    data: R,
+    decoder: FrameDecoder,
+}
+
+impl<R: BufRead> Read for Zstd<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            while self.decoder.can_collect() == 0 && !self.decoder.is_finished() {
+                let some = BlockDecodingStrategy::UptoBlocks(1);
+                (self.decoder.decode_blocks(&mut self.data, some)).map_err(io::Error::other)?;
+            }
+            let count = self.decoder.read(buffer)?;
+            if count > 0 || buffer.is_empty() || self.data.fill_buf()?.is_empty() {
+                return Ok(count);
+            }
+            match self.decoder.reset(&mut self.data) {
+                Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame {
+                    length,
+                    ..
+                })) => {
+                    let mut notes = (&mut self.data).take(length.into());
+                    io::copy(&mut notes, &mut io::sink())?;
+                }
+                result => result.map_err(io::Error::other)?,
+            }
+        }
+    }
 }
 
 /// Where the bytes of a package come from.
@@ -40,7 +120,7 @@ trait Seekable: Read + Seek {}
 impl<T: Read + Seek> Seekable for T {}
 
 impl<'a> Source<'a> {
-    fn read(self) -> Box<dyn Read + 'a> {
+    fn read(self) -> Box<dyn BufRead + 'a> {
         match self {
             Self::File(file) => Box::new(BufReader::new(file)),
             Self::Stream(data) => Box::new(BufReader::new(data)),
@@ -70,13 +150,14 @@ impl Archive {
         if name.starts_with("._") {
             return None;
         }
-        let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| name.ends_with(suffix));
-        if ends(&[".zip", ".whl", ".jar"]) {
-            Some(Self::Zip)
-        } else if ends(&[".tar.gz", ".tgz"]) {
-            Some(Self::TarGz)
-        } else {
-            ends(&[".gem"]).then_some(Self::Gem)
+        let name = name.to_ascii_lowercase();
+        if let Some(compression) = Compression::of(&name) {
+            return Some(Self::Tar(compression));
+        }
+        match name.rsplit_once('.')?.1 {
+            "gem" => Some(Self::Gem),
+            "jar" | "nupkg" | "vsix" | "whl" | "zip" => Some(Self::Zip),
+            _ => None,
         }
     }
 
@@ -92,12 +173,13 @@ impl Archive {
                 for entry in tar.entries()? {
                     let entry = entry?;
                     if *entry.path()? == *Path::new("data.tar.gz") {
-                        return each_in_tar(MultiGzDecoder::new(entry), budget, visit);
+                        let data = Compression::Gzip.unpack(BufReader::new(entry));
+                        return each_in_tar(data, budget, visit);
                     }
                 }
                 Err(Error::Malformed("no data.tar.gz inside".into()))
             }
-            Self::TarGz => each_in_tar(MultiGzDecoder::new(source.read()), budget, visit),
+            Self::Tar(compression) => each_in_tar(compression.unpack(source.read()), budget, visit),
             Self::Zip => {
                 let mut zip = zip::ZipArchive::new(source.seek()?)?;
                 for index in 0..zip.len() {
@@ -208,18 +290,65 @@ impl<R: Read> Read for Metered<'_, R> {
 mod tests {
     use std::io::Write;
 
-    use flate2::{Compression, write::GzEncoder};
+    use bzip2::write::BzEncoder;
+    use flate2::write::GzEncoder;
+    use lzma_rust2::{XzOptions, XzWriter};
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
     use super::*;
 
     fn tar_gz(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), flate2::Compression::fast()));
         for (name, data) in files {
             let mut header = tar::Header::new_gnu();
             header.set_size(data.len() as u64);
             tar.append_data(&mut header, name, *data).unwrap();
         }
         tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn reads_all_parts_of_compressed_files() {
+        let pack = |compression, text: &[u8]| -> Vec<u8> {
+            let written = match compression {
+                Compression::Bzip2 => {
+                    let mut out = BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+                    out.write_all(text).and_then(|()| out.finish())
+                }
+                Compression::Gzip => {
+                    let mut out = GzEncoder::new(Vec::new(), flate2::Compression::fast());
+                    out.write_all(text).and_then(|()| out.finish())
+                }
+                Compression::None => Ok(text.to_vec()),
+                Compression::Xz => {
+                    let mut out = XzWriter::new(Vec::new(), XzOptions::with_preset(1)).unwrap();
+                    out.write_all(text).and_then(|()| out.finish())
+                }
+                Compression::Zstd => Ok(compress_to_vec(text, CompressionLevel::Fastest)),
+            };
+            written.unwrap()
+        };
+        let all = ["a.tar", "a.tar.bz2", "a.TGZ", "a.txz", "a.tar.zst"];
+        for name in all {
+            let compression = Compression::of(&name.to_ascii_lowercase()).unwrap();
+            // Programs that use several processors write files in parts.
+            let long = b"b".repeat(100_000);
+            let mut data = pack(compression, b"a");
+            if let Compression::Zstd = compression {
+                data.extend(b"\x50\x2a\x4d\x18\x03\0\0\0abc");
+            }
+            data.extend(pack(compression, &long));
+            let mut text = Vec::new();
+            compression
+                .unpack(&data[..])
+                .read_to_end(&mut text)
+                .unwrap();
+            assert_eq!(text, [&b"a"[..], &long].concat(), "{name}");
+
+            let half = &data[..data.len() - 5];
+            let result = compression.unpack(half).read_to_end(&mut text);
+            assert_eq!(result.is_ok(), name == "a.tar", "{name}");
+        }
     }
 
     /// The names of the files, and whether all of them could be read.
@@ -239,13 +368,20 @@ mod tests {
         let data = tar_gz(&[("a", &zeros), ("b", b"b")]);
         assert!(data.len() < 1 << 16);
         let all = ["a", "b"].map(str::to_owned);
-        assert_eq!(unpack(Archive::TarGz, &data, 1 << 23), (all.into(), true));
-        let (names, complete) = unpack(Archive::TarGz, &data, 1 << 21);
+        assert_eq!(
+            unpack(Archive::Tar(Compression::Gzip), &data, 1 << 23),
+            (all.into(), true)
+        );
+        let (names, complete) = unpack(Archive::Tar(Compression::Gzip), &data, 1 << 21);
         assert_eq!((names.len(), complete), (1, false));
 
         // The name of a file can be just as large.
         let long = "a".repeat(1 << 21);
-        let (names, complete) = unpack(Archive::TarGz, &tar_gz(&[(&long, b"")]), 1 << 23);
+        let (names, complete) = unpack(
+            Archive::Tar(Compression::Gzip),
+            &tar_gz(&[(&long, b"")]),
+            1 << 23,
+        );
         assert_eq!((names.len(), complete), (0, false));
     }
 

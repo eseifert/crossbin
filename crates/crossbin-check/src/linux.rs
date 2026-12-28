@@ -41,6 +41,8 @@ pub(crate) struct Facts {
     /// What the file says about them.
     alignment: u64,
     starts_qt: bool,
+    /// It is the beginning of an AppImage, with the files behind it.
+    app_image: bool,
     /// Another system than Linux.
     system: Option<&'static str>,
 }
@@ -104,6 +106,7 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     // Without the entry, the old rules of the processor count.
     let code_by_default = [elf::EM_386, elf::EM_X86_64].contains(&header.e_machine(endian));
     found.executable_stack = stack.unwrap_or(code_by_default);
+    found.app_image = matches!(data.get(8..11), Some([b'A', b'I', 1 | 2]));
     found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
     found.largest_page = largest_page;
     found.alignment = alignment;
@@ -396,6 +399,7 @@ pub(crate) fn judge(
     file.check_libraries(report);
     file.check_memory(oldest, report);
     file.check_qt(report);
+    file.check_app_image(report);
 }
 
 /// A file with everything that decides whether it starts.
@@ -426,6 +430,11 @@ impl File<'_> {
             return;
         };
         let (severity, message, help) = if !interpreter.starts_with('/') {
+            // This is the program that an AppImage starts first. It knows the place.
+            let root = self.package.root.as_ref();
+            if root.is_some_and(|root| self.package.exists(&root.join("AppRun"))) {
+                return;
+            }
             (
                 Severity::Warning,
                 format!("is started through {interpreter} in the current directory"),
@@ -648,6 +657,16 @@ impl File<'_> {
                     line: "-Wl,-z,max-page-size=65536".into(),
                 }),
             ));
+        }
+    }
+
+    /// Whether the files in an AppImage can be reached.
+    fn check_app_image(&self, report: &mut Report) {
+        // Otherwise, the files belong to the same package.
+        let files = self.package.files.as_ref().map_or(0, BTreeSet::len);
+        let is_open = self.package.root.as_ref() == Some(&self.binary.path) && files > 1;
+        if self.facts.app_image && !is_open {
+            report.not_checked.push(Gap::AppImageFiles);
         }
     }
 

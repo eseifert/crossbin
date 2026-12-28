@@ -7,19 +7,20 @@
 use std::{
     cell::Cell,
     fs::File,
-    io::{self, BufRead, BufReader, Cursor, Read, Seek},
+    io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
 use bzip2::bufread::MultiBzDecoder;
-use flate2::bufread::MultiGzDecoder;
+use flate2::bufread::{MultiGzDecoder, ZlibDecoder};
 use lzma_rust2::XzReader;
+use object::{Endianness, FileKind, elf, read::elf::FileHeader};
 use ruzstd::decoding::{
     BlockDecodingStrategy, FrameDecoder,
     errors::{FrameDecoderError, ReadFrameHeaderError},
 };
 
-use crate::Error;
+use crate::{Error, squashfs::Squashfs};
 
 /// Gets the name of each file and its content. Links have none.
 pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Option<&mut dyn Read>);
@@ -30,6 +31,7 @@ const LARGEST_IN_MEMORY: u64 = 1 << 28;
 /// The kinds of packages that can be opened.
 #[derive(Clone, Copy)]
 pub(crate) enum Archive {
+    AppImage,
     Deb,
     Gem,
     Tar(Compression),
@@ -42,6 +44,8 @@ pub(crate) enum Compression {
     Gzip,
     None,
     Xz,
+    /// Gzip without a header.
+    Zlib,
     Zstd,
 }
 
@@ -62,7 +66,7 @@ impl Compression {
         known.map(|(_, compression)| *compression)
     }
 
-    fn unpack<'a>(self, data: impl BufRead + 'a) -> Box<dyn Read + 'a> {
+    pub fn unpack<'a>(self, data: impl BufRead + 'a) -> Box<dyn Read + 'a> {
         /// In kilobytes. `xz -9` needs a quarter of it. A damaged file could ask for more
         /// than there is.
         const MOST_MEMORY: u32 = 1 << 18;
@@ -71,6 +75,7 @@ impl Compression {
             Self::Gzip => Box::new(MultiGzDecoder::new(data)),
             Self::None => Box::new(data),
             Self::Xz => Box::new(XzReader::new_mem_limit(data, true, MOST_MEMORY)),
+            Self::Zlib => Box::new(ZlibDecoder::new(data)),
             Self::Zstd => Box::new(Zstd {
                 data,
                 decoder: FrameDecoder::new(),
@@ -156,6 +161,7 @@ impl Archive {
             return Some(Self::Tar(compression));
         }
         match name.rsplit_once('.')?.1 {
+            "appimage" => Some(Self::AppImage),
             "deb" => Some(Self::Deb),
             "gem" => Some(Self::Gem),
             "jar" | "nupkg" | "vsix" | "whl" | "zip" => Some(Self::Zip),
@@ -170,6 +176,7 @@ impl Archive {
         visit: Visit<'_>,
     ) -> Result<(), Error> {
         match self {
+            Self::AppImage => each_in_app_image(source.seek()?, budget, visit),
             Self::Deb => each_in_deb(source.read(), budget, visit),
             Self::Gem => {
                 let mut tar = tar::Archive::new(source.read());
@@ -198,6 +205,41 @@ impl Archive {
             }
         }
     }
+}
+
+/// An AppImage is a program for Linux, followed by an image with the files.
+fn each_in_app_image(
+    mut data: Box<dyn Seekable>,
+    budget: &Budget,
+    visit: Visit<'_>,
+) -> Result<(), Error> {
+    let mut head = [0; 64];
+    data.read_exact(&mut head)?;
+    // The program ends with the list of its sections.
+    let end = match FileKind::parse(&head[..]) {
+        Ok(FileKind::Elf32) => end_of_sections::<elf::FileHeader32<Endianness>>(&head),
+        Ok(FileKind::Elf64) => end_of_sections::<elf::FileHeader64<Endianness>>(&head),
+        _ => None,
+    };
+    let end = end.ok_or(Error::Unopened)?;
+    data.seek(SeekFrom::Start(0))?;
+    visit(
+        Path::new(""),
+        Some(&mut budget.meter((&mut data).take(end))),
+    );
+    budget.check()?;
+    // The report about the program says if there is another kind of image.
+    match Squashfs::open(data, end, budget)? {
+        Some((mut image, root)) => image.each_file(root, visit),
+        None => Ok(()),
+    }
+}
+
+fn end_of_sections<Elf: FileHeader<Endian = Endianness>>(head: &[u8]) -> Option<u64> {
+    let head = Elf::parse(head).ok()?;
+    let endian = head.endian().ok()?;
+    let size = u64::from(head.e_shentsize(endian)) * u64::from(head.e_shnum(endian));
+    head.e_shoff(endian).into().checked_add(size)
 }
 
 /// What installs a package for Debian or Ubuntu needs to know about it. The path
@@ -293,17 +335,25 @@ impl Budget {
         result
     }
 
-    fn file(&self) -> Result<(), Error> {
+    pub fn file(&self) -> Result<(), Error> {
         let left = self.files.get().checked_sub(1);
         self.files.set(left.ok_or_else(too_much)?);
         Ok(())
     }
 
-    fn check(&self) -> Result<(), Error> {
-        match self.bytes.get() {
-            0 => Err(too_much()),
-            _ => Ok(()),
+    pub fn check(&self) -> Result<(), Error> {
+        self.spend(0)
+    }
+
+    /// Counts what was unpacked, whether somebody reads it or not.
+    pub fn spend(&self, count: usize) -> Result<(), Error> {
+        let after = |left: u64| left.saturating_sub(count as u64);
+        self.bytes.set(after(self.bytes.get()));
+        self.name.set(self.name.get().map(after));
+        if self.bytes.get() == 0 || self.name.get() == Some(0) {
+            return Err(too_much());
         }
+        Ok(())
     }
 }
 
@@ -319,13 +369,7 @@ struct Metered<'a, R> {
 impl<R: Read> Read for Metered<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.data.read(buffer)?;
-        let after = |left: u64| left.saturating_sub(count as u64);
-        let budget = self.budget;
-        budget.bytes.set(after(budget.bytes.get()));
-        budget.name.set(budget.name.get().map(after));
-        if budget.bytes.get() == 0 || budget.name.get() == Some(0) {
-            return Err(io::Error::other(too_much()));
-        }
+        self.budget.spend(count).map_err(io::Error::other)?;
         Ok(count)
     }
 }
@@ -368,6 +412,7 @@ mod tests {
                     let mut out = XzWriter::new(Vec::new(), XzOptions::with_preset(1)).unwrap();
                     out.write_all(text).and_then(|()| out.finish())
                 }
+                Compression::Zlib => unreachable!(),
                 Compression::Zstd => Ok(compress_to_vec(text, CompressionLevel::Fastest)),
             };
             written.unwrap()

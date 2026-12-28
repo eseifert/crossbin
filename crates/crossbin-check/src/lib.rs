@@ -16,6 +16,7 @@ mod names;
 mod package;
 mod qt;
 mod rules;
+mod squashfs;
 mod toolchain;
 mod version;
 mod windows;
@@ -184,6 +185,9 @@ pub enum Gap {
     /// The package has the libraries that a Linux file needs, but the file does not
     /// say where. Often, a script sets `LD_LIBRARY_PATH`.
     LibraryPath,
+    /// The files inside of an AppImage. Crossbin opens it if its name ends with
+    /// `.AppImage` and it contains a SquashFS image.
+    AppImageFiles,
     /// The file is for this system, for which there are no checks.
     OtherSystem(&'static str),
 }
@@ -222,6 +226,9 @@ impl fmt::Display for Gap {
             }
             Self::LibraryPath => f.write_str(
                 "whether something tells Linux programs where the libraries of the package are, such as a script with LD_LIBRARY_PATH",
+            ),
+            Self::AppImageFiles => f.write_str(
+                "the files inside of the AppImage; its name has to end with .AppImage, and only SquashFS images can be opened",
             ),
             Self::OtherSystem(system) => write!(f, "files for {system}, for which there are no checks"),
         }

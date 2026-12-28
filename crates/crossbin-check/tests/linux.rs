@@ -4,6 +4,8 @@
 
 //! Checks files for Linux, alone and next to others.
 
+#[path = "binaries/app_image.rs"]
+mod app_image;
 mod binaries;
 
 use std::{collections::BTreeSet, fs, io::Write, slice::from_ref};
@@ -194,6 +196,96 @@ fn believes_the_dependencies_of_a_package_for_debian() {
     // Without dependencies, nothing brings the libraries along.
     let missing = expect("app", "linux-missing-library", Severity::Warning);
     assert!(findings(&check("Section: misc", "")).contains(&missing));
+}
+
+/// An AppImage with a program that is too new, and a large library.
+fn sample_app_image() -> Vec<u8> {
+    let app = File {
+        interpreter: LOADER,
+        needed: &["liba.so.1"],
+        runpath: "$ORIGIN/../lib",
+        wanted: &[("libc.so.6", "GLIBC_2.34")],
+        ..File::default()
+    };
+    let library = File {
+        soname: "liba.so.1",
+        ..File::default()
+    };
+    let mut library = library.build();
+    library.resize(10_000, 1);
+    let files = [
+        ("AppRun", vec![]),
+        ("usr/bin/app", app.build()),
+        ("usr/lib/liba.so.1", library),
+        ("usr/notes.txt", b"notes".to_vec()),
+    ];
+    app_image::build(&File::default().build(), &files)
+}
+
+#[test]
+fn opens_app_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a-x86_64.AppImage");
+    fs::write(&path, sample_app_image()).unwrap();
+    let checked = check_all(&path, &Options::default());
+    assert!(checked.failures.is_empty(), "{:?}", checked.failures);
+    let too_new = expect("app", "linux-glibc-too-new", Severity::Error);
+    assert_eq!(findings(&checked), [too_new]);
+    let paths: Vec<_> = checked.reports.iter().map(|report| &report.path).collect();
+    let usr = path.join("usr");
+    let app = usr.join("bin").join("app");
+    let library = usr.join("lib").join("liba.so.1");
+    assert_eq!(paths, [&path, &app, &library]);
+    assert_eq!(checked.reports[0].not_checked, []);
+
+    // Without its name, it is a program like any other.
+    let renamed = dir.path().join("a");
+    fs::rename(&path, &renamed).unwrap();
+    let checked = check_all(&renamed, &Options::default());
+    assert_eq!(checked.reports[0].not_checked, [Gap::AppImageFiles]);
+    assert_eq!(checked.reports.len(), 1);
+
+    // Another kind of image is not opened, but the program still is checked.
+    let mut other = sample_app_image();
+    let start = File::default().build().len();
+    other[start] = b'D';
+    fs::write(&path, other).unwrap();
+    let checked = check_all(&path, &Options::default());
+    assert_eq!(checked.reports[0].not_checked, [Gap::AppImageFiles]);
+    assert_eq!(checked.reports.len(), 1);
+}
+
+#[test]
+fn survives_damaged_app_images() {
+    let is_told = |checked: &Checked| {
+        let mut gaps = checked
+            .reports
+            .iter()
+            .flat_map(|report| &report.not_checked);
+        !checked.failures.is_empty() || gaps.any(|gap| *gap == Gap::AppImageFiles)
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.AppImage");
+    let good = sample_app_image();
+    let start = File::default().build().len();
+    let mut complete = 0;
+    for place in start..good.len() {
+        let mut bad = good.clone();
+        bad[place] ^= 0xff;
+        fs::write(&path, bad).unwrap();
+        let checked = check_all(&path, &Options::default());
+        complete += usize::from(!is_told(&checked));
+    }
+    // Times and permissions do not matter, for example.
+    assert!(
+        complete > 0 && complete < (good.len() - start) / 2,
+        "{complete}"
+    );
+    for size in (start..good.len()).step_by(7) {
+        fs::write(&path, &good[..size]).unwrap();
+        let checked = check_all(&path, &Options::default());
+        assert!(is_told(&checked), "{size}");
+    }
 }
 
 #[test]

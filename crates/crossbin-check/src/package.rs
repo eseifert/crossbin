@@ -294,17 +294,23 @@ impl Found {
             root: Some(path.to_owned()),
             ..Package::default()
         };
+        let package_path = path;
         let result = archive.each_file(source, budget, &mut |name, data| {
             let inside = name
                 .components()
                 .filter(|c| matches!(c, Component::Normal(_)));
-            let path = path.join(inside.collect::<PathBuf>());
+            let path: PathBuf = path.components().chain(inside).collect();
+            // The program at the beginning of an AppImage has no name of its own.
+            let is_itself = path == package_path;
             if let Some(data) = data {
-                match Archive::of(&path).filter(|_| depth < DEEPEST) {
+                let inner = Archive::of(&path).filter(|_| depth < DEEPEST);
+                match inner.filter(|_| !is_itself) {
                     Some(archive) => {
                         self.open_source(&path, archive, Source::Stream(data), budget, depth + 1);
                     }
-                    None if is_package(&path) => self.unopened.push(path.clone()),
+                    None if is_package(&path) && !is_itself => {
+                        self.unopened.push(path.clone());
+                    }
                     None => match package.read_text(&path, data) {
                         Ok(()) => match read(&path, data, LARGEST_IN_ARCHIVE) {
                             Ok(binary) => package.binaries.extend(binary),

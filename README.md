@@ -60,7 +60,7 @@ Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and print
 - macOS files without a signature, or changed after they were signed, which Macs with Apple silicon refuse to run
 - Linux libraries that new versions of glibc, or ARM systems with large memory pages, refuse to load
 
-It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix` and `.deb` files and all common kinds of `.tar`, and knows what Python, Java and PHP bring along for their extensions.
+It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb` and `.AppImage` files and all common kinds of `.tar`, and knows what Python, Java and PHP bring along for their extensions.
 
 ## What it does not do
 

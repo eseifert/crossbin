@@ -16,6 +16,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rules `linux-missing-library` and `linux-foreign-library`: a file for Linux needs a library that is not in the package and has other names on other distributions, or that is only on the computer that built it.
 - New rules `linux-foreign-interpreter` and `linux-needs-musl`: a program for Linux only starts on systems with Nix, Guix or Conda, or only on those with musl, such as Alpine Linux.
 - New rules `linux-executable-stack` and `linux-page-size`: new versions of glibc refuse to load a library, or ARM systems with large memory pages do.
+- New rule `linux-missing-qt-plugin`: a program for Linux lacks the plugin that Qt needs for windows.
 - **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, and `Gap` can no longer be copied without `clone`.
 - The downloads contain the licences of the data that Crossbin is built with.
 

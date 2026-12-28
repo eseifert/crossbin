@@ -313,3 +313,7 @@ export LDFLAGS="-Wl,-z,max-page-size=65536"
 ```
 
 GCC and Clang do this by themselves for arm64, unless the build says something else.
+
+## `linux-missing-qt-plugin`
+
+*error.* The program uses Qt, and the package has Qt's libraries, but not one of the plugins `libqxcb.so` and `libqwayland.so`. Qt loads them by itself when the program starts, so no file mentions them. Without them, it stops with "no Qt platform plugin could be initialized". Copy the directory `plugins/platforms` of Qt, or use a tool that does it, such as [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) with its plugin for Qt.

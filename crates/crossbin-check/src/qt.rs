@@ -18,7 +18,17 @@ fn platforms(format: Format) -> &'static [&'static str] {
             "qminimal.dll",
             "qoffscreen.dll",
         ],
-        _ => &[
+        Format::Elf => &[
+            "libqeglfs.so",
+            "libqlinuxfb.so",
+            "libqminimal.so",
+            "libqoffscreen.so",
+            "libqwayland.so",
+            "libqwayland-egl.so",
+            "libqwayland-generic.so",
+            "libqxcb.so",
+        ],
+        Format::MachO => &[
             "libqcocoa.dylib",
             "libqminimal.dylib",
             "libqoffscreen.dylib",

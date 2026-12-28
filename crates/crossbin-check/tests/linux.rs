@@ -248,6 +248,26 @@ fn notices_what_the_loader_refuses() {
 }
 
 #[test]
+fn misses_the_plugin_that_qt_needs_on_linux() {
+    let app = || File {
+        interpreter: LOADER,
+        needed: &["libQt6Widgets.so.6"],
+        runpath: "$ORIGIN",
+        functions: &[("_ZN12QApplicationC1ERiPPci", 0)],
+        ..File::default()
+    };
+    let qt = || File {
+        soname: "libQt6Widgets.so.6",
+        ..File::default()
+    };
+    let error = expect("app", "linux-missing-qt-plugin", Severity::Error);
+    let library = "libQt6Widgets.so.6";
+    assert_eq!(found(&[("app", app()), (library, qt())]), [error]);
+    let plugin = ("platforms/libqxcb.so", File::default());
+    assert_eq!(found(&[("app", app()), (library, qt()), plugin]), []);
+}
+
+#[test]
 fn survives_damaged_files() {
     let file = File {
         interpreter: LOADER,

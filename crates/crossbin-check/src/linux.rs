@@ -15,8 +15,8 @@ use object::{
 };
 
 use crate::{
-    Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, distributions,
-    host::Host, names::Limit, package::Package,
+    Binary, Error, Finding, Fix, Format, Gap, Options, Report, Severity, Toolchain, Version,
+    distributions, host::Host, names::Limit, package::Package, qt,
 };
 
 /// The parts of the file that decide whether it starts.
@@ -40,6 +40,7 @@ pub(crate) struct Facts {
     largest_page: u64,
     /// What the file says about them.
     alignment: u64,
+    starts_qt: bool,
     /// Another system than Linux.
     system: Option<&'static str>,
 }
@@ -258,6 +259,9 @@ fn read_functions<Elf: FileHeader<Endian = Endianness>>(
             return;
         }
         let name = || String::from_utf8_lossy(name);
+        if !found.starts_qt {
+            found.starts_qt = qt::starts(&name());
+        }
         let number = (versions.as_ref()).map(|table| table.version_index(endian, index).index().0);
         let Some(place) = number.and_then(|number| numbers.get(&number)) else {
             continue;
@@ -308,6 +312,8 @@ pub(crate) struct Libraries<'a> {
     found: BTreeSet<&'a str>,
     /// Those that some file names.
     needed: BTreeSet<&'a str>,
+    /// The package has a plugin that Qt needs for windows.
+    qt_platform: bool,
 }
 
 impl<'a> Libraries<'a> {
@@ -316,6 +322,7 @@ impl<'a> Libraries<'a> {
             files: HashMap::new(),
             found: BTreeSet::new(),
             needed: BTreeSet::new(),
+            qt_platform: qt::has_platform(&package.binaries, Format::Elf),
         };
         let known = (package.binaries.iter()).filter_map(|binary| Some((binary, binary.linux()?)));
         for (binary, facts) in known {
@@ -380,6 +387,7 @@ pub(crate) fn judge(
     file.check_versions(oldest, &why, report);
     file.check_libraries(report);
     file.check_memory(oldest, report);
+    file.check_qt(report);
 }
 
 /// A file with everything that decides whether it starts.
@@ -608,6 +616,25 @@ impl File<'_> {
                     how: "pass this to the compiler when linking",
                     line: "-Wl,-z,max-page-size=65536".into(),
                 }),
+            ));
+        }
+    }
+
+    fn check_qt(&self, report: &mut Report) {
+        let has_qt = |name: &String| {
+            qt::is_own(Path::new(name)) && !self.libraries.find(name, self.binary).is_empty()
+        };
+        if self.facts.starts_qt
+            && !self.libraries.qt_platform
+            && !qt::is_own(&self.binary.path)
+            && self.facts.needed.iter().any(has_qt)
+        {
+            report.findings.push(finding(
+                "linux-missing-qt-plugin",
+                Severity::Error,
+                "uses Qt, but the package has no libqxcb.so or libqwayland.so, which Qt loads by itself".into(),
+                "copy the plugins of Qt into the directory plugins/platforms",
+                None,
             ));
         }
     }

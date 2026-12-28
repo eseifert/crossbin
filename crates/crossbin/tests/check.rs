@@ -105,6 +105,47 @@ fn names_cannot_control_the_terminal_or_github() {
 }
 
 #[test]
+fn no_format_hides_what_was_not_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("good.dll"), pe::library(&[])).unwrap();
+    fs::write(dir.path().join("bad.zip"), "PK").unwrap();
+    fs::write(dir.path().join("setup.msi"), "").unwrap();
+    let (code, out, err) = check(dir.path(), &["."]);
+    assert_eq!(code, Some(2));
+    let line = ".: 1 binary, no problems found, 2 files not checked";
+    assert_eq!(out.lines().next(), Some(line));
+    assert!(err.contains("bad.zip: damaged file") && err.contains("setup.msi"));
+
+    let (code, out, _) = check(dir.path(), &["--format", "json", "."]);
+    assert_eq!(code, Some(2));
+    let entries: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let text = |entry: &serde_json::Value, field| entry[field].as_str().map(str::to_owned);
+    let formats: Vec<_> = (entries.as_array().unwrap().iter())
+        .map(|entry| (text(entry, "path").unwrap(), text(entry, "format")))
+        .collect();
+    let expected = [
+        ("./good.dll", Some("pe")),
+        ("./bad.zip", None),
+        ("./setup.msi", None),
+    ];
+    let expected = expected.map(|(path, format)| (path.to_owned(), format.map(str::to_owned)));
+    assert_eq!(formats, expected);
+    let reason = entries[2]["not_checked"][0].as_str().unwrap();
+    assert!(reason.starts_with("unpack it first"), "{reason}");
+
+    let summary = dir.path().join("summary.md");
+    let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
+        .args(["check", "--format", "github", "."])
+        .current_dir(dir.path())
+        .env("GITHUB_STEP_SUMMARY", &summary)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let summary = fs::read_to_string(summary).unwrap();
+    assert_eq!(summary.matches("- **not checked**: ./").count(), 2);
+}
+
+#[test]
 fn directories_without_binaries_are_a_mistake() {
     let dir = tempfile::tempdir().unwrap();
     let (code, out, err) = check(dir.path(), &["."]);

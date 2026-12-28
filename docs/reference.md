@@ -125,7 +125,7 @@ All loose files of a directory count as one package, and so do the contents of e
 
 ## JSON output
 
-`--format json` prints a list with one entry for each binary:
+`--format json` prints a list with one entry for each binary, and one for each file that Crossbin could not check:
 
 ```json
 [
@@ -155,7 +155,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | Field | Content |
 |---|---|
 | `path` | The file. For packages, the path of the package and the one inside it |
-| `format` | `pe` for Windows, `macho` for macOS, `elf` for Linux |
+| `format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
 | `arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
 | `toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
 | `findings` | Problems, errors first |
@@ -168,7 +168,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | `findings[].fix` | A line to copy, if one solves the problem in most projects: `line` is the text, `how` says where it belongs, and `toolchain` is there if the line only fits one compiler |
 | `not_checked` | Questions that the check could not answer |
 
-Files that could not be read are not in the list. They are reported on the standard error output, and the exit code is 2.
+So an empty list of `findings` alone is not a good result. If a file is damaged or cannot be read, the exit code is 2. If it only has to be unpacked first, the exit code does not change.
 
 ## Reports for GitHub and GitLab
 

@@ -186,6 +186,7 @@ dependencies = [
  "clap",
  "crossbin-check",
  "crossbin-run",
+ "serde",
  "serde_json",
  "tempfile",
 ]

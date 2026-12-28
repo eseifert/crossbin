@@ -10,7 +10,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crossbin_check::{Finding, Fix, Gap, Report, Severity};
+use crossbin_check::{Error, Finding, Fix, Gap, Report, Severity};
+use serde::Serialize;
 use serde_json::json;
 
 /// What was found in one of the paths on the command line.
@@ -19,8 +20,25 @@ pub struct Checked {
     pub reports: Vec<Report>,
     /// What the check took for granted, because the user did not say.
     pub assumed: Vec<String>,
-    /// Something could not be checked.
-    pub incomplete: bool,
+    /// What could not be checked, and why.
+    pub failures: Vec<(PathBuf, Error)>,
+    /// Packages of other kinds.
+    pub unopened: Vec<PathBuf>,
+}
+
+impl Checked {
+    /// Whether the user has to look into it, because something is damaged or missing.
+    pub fn is_incomplete(&self) -> bool {
+        self.reports.is_empty() || !self.failures.is_empty()
+    }
+
+    /// The files that were not checked, and why.
+    fn not_checked(&self) -> impl Iterator<Item = (&Path, String)> {
+        let failures = self.failures.iter().map(|(path, e)| (&**path, e));
+        let unopened = self.unopened.iter().map(|path| (&**path, &Error::Unopened));
+        let all = failures.chain(unopened);
+        all.map(|(path, reason)| (path, reason.to_string()))
+    }
 }
 
 pub fn text(checked: &[Checked]) -> String {
@@ -47,16 +65,22 @@ pub fn visible(text: &str) -> String {
 }
 
 fn text_of(checked: &Checked) -> Vec<String> {
+    // Shorter, if there is nothing else that it could be confused with.
+    let is_alone =
+        |report: &Report| report.path == checked.path || checked.not_checked().next().is_none();
+    let mut is_short = false;
     let mut lines = vec![match checked.reports.as_slice() {
         [] => return Vec::new(),
-        [report] => {
+        [report] if is_alone(report) => {
+            is_short = true;
             let arches = report.identity.arches.join(", ");
             let verdict = match worst(report) {
                 Some(Severity::Error) => "will not run everywhere",
                 Some(Severity::Warning) => "may not run everywhere",
                 _ => "no problems found",
             };
-            format!("{} ({arches}): {verdict}", report.path.display())
+            let more = not_checked(checked);
+            format!("{} ({arches}): {verdict}{more}", report.path.display())
         }
         _ => headline(checked),
     }];
@@ -68,7 +92,7 @@ fn text_of(checked: &Checked) -> Vec<String> {
             problem.finding.message,
             problem.finding.rule
         ));
-        if checked.reports.len() > 1 {
+        if !is_short {
             lines.push(format!("    in {}", problem.places(str::to_owned)));
         }
         if let Some(functions) = problem.functions() {
@@ -115,8 +139,31 @@ fn text_of(checked: &Checked) -> Vec<String> {
 
 /// Fails for names of files that are not Unicode.
 pub fn json(checked: &[Checked]) -> serde_json::Result<String> {
-    let reports: Vec<&Report> = checked.iter().flat_map(|c| &c.reports).collect();
-    Ok(serde_json::to_string_pretty(&reports)? + "\n")
+    let mut all = Vec::new();
+    for checked in checked {
+        all.extend(checked.reports.iter().map(Entry::Report));
+        all.extend(checked.not_checked().map(|(path, reason)| Entry::File {
+            path,
+            arches: [],
+            findings: [],
+            not_checked: [reason],
+        }));
+    }
+    Ok(serde_json::to_string_pretty(&all)? + "\n")
+}
+
+/// Files that were not checked are in the list, too. Otherwise, scripts would take
+/// a list without problems for a good result.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Entry<'a> {
+    Report(&'a Report),
+    File {
+        path: &'a Path,
+        arches: [String; 0],
+        findings: [Finding; 0],
+        not_checked: [String; 1],
+    },
 }
 
 /// Commands for the log of GitHub Actions, which turn into notes on the page of
@@ -183,6 +230,10 @@ pub fn github_summary(checked: &[Checked]) -> String {
                     );
                 }
             }
+        }
+        for (path, reason) in checked.not_checked().take(10) {
+            let path = markdown(&path.display().to_string());
+            out += &format!("\n- **not checked**: {path}: {}\n", markdown(&reason));
         }
     }
     out
@@ -323,7 +374,17 @@ fn headline(checked: &Checked) -> String {
         1 => "1 binary".to_owned(),
         count => format!("{count} binaries"),
     };
-    format!("{}: {binaries}, {verdict}", checked.path.display())
+    let more = not_checked(checked);
+    format!("{}: {binaries}, {verdict}{more}", checked.path.display())
+}
+
+/// The reasons are on the standard error output.
+fn not_checked(checked: &Checked) -> String {
+    match checked.not_checked().count() {
+        0 => String::new(),
+        1 => ", 1 file not checked".to_owned(),
+        count => format!(", {count} files not checked"),
+    }
 }
 
 fn worst(report: &Report) -> Option<Severity> {

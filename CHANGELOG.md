@@ -14,6 +14,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` also opens `.tar`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.nupkg`, `.vsix`, `.deb` and `.AppImage` files. The version of glibc that a `.deb` file asks for has to be enough for its programs.
 - `crossbin check` recognises macOS libraries whose file has another name than the one that they give themselves, as in the packages of LWJGL. They got false errors of the rule `mac-missing-dylib`.
 - Names from the files that were checked can no longer do harm: lines to copy have them in quotes if a shell could take them for something else, and characters that control a terminal are printed as `\u{1b}`, for example. Neither can they give commands to GitHub Actions.
+- **Changed:** `--format json` also lists files that could not be checked, such as damaged ones or packages that have to be unpacked first. They have no `format`, and the reason is in `not_checked`. The text says how many there are, and the summary for GitHub names them.
 - `crossbin check` says after `not checked` if it could not compare functions with those of the libraries, because a list in the file is damaged or too long.
 - `crossbin check` gives up on files that would need endless time or memory because all their entries point to the same long name.
 - `crossbin check` needs up to a quarter less memory for packages with large libraries.

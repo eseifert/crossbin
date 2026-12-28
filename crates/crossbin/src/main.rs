@@ -203,7 +203,7 @@ fn main() -> ExitCode {
             let reports = checked.iter().flat_map(|checked| &checked.reports);
             let findings = reports.flat_map(|report| &report.findings);
             let worst = findings.map(|finding| finding.severity).min();
-            if checked.iter().any(|checked| checked.incomplete) {
+            if checked.iter().any(Checked::is_incomplete) {
                 ExitCode::from(2)
             } else if worst == Some(Severity::Error) || strict && worst == Some(Severity::Warning) {
                 ExitCode::from(1)
@@ -314,8 +314,9 @@ fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<C
         }
         Checked {
             path: path.clone(),
-            incomplete: empty || !checked.failures.is_empty(),
             reports: checked.reports,
+            failures: checked.failures,
+            unopened: checked.unopened,
             assumed: Vec::new(),
         }
     };

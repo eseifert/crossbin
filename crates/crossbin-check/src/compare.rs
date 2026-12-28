@@ -5,14 +5,16 @@
 //! Finds what got worse from one release to the next.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
 use serde::Serialize;
 
 use crate::{
-    Checked, Format, Options, Report, Severity, Version, distributions, judge, linux, macos,
+    Binary, Checked, Dlls, Facts, Format, Needs, Options, Report, Severity, Version, distributions,
+    judge, linux, macos,
     package::{self, Found, Package},
     similar, windows,
 };
@@ -43,7 +45,7 @@ pub struct Pair {
 /// Something that got worse.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
-    /// The file that causes it, in the new release.
+    /// The file in the new release that needs more than before.
     pub path: PathBuf,
     /// [`Severity::Info`] if the options allow it.
     pub severity: Severity,
@@ -73,14 +75,22 @@ pub fn compare(old: &Path, new: &Path, options: &Options) -> Comparison {
     let mut changes = Vec::new();
     for (before, after) in &pairs {
         let (before, after) = (&old.parts[*before], &new.parts[*after]);
-        find_rises(
-            &old.needs(before),
-            &new.needs(after),
-            options,
-            |file, rise| {
-                changes.push(rise.into_change(&new.checked.reports[file]));
-            },
-        );
+        let mut known = HashSet::new();
+        let (needed, needs) = (old.needs(before), new.needs(after));
+        for rise in rises(&needed, &needs, options) {
+            known.insert((rise.arch, rise.kind));
+            changes.push(rise.into_change(&new.checked.reports, None));
+        }
+        // Something else in the package can already have needed a newer system, such
+        // as a plugin that not everybody uses. So each program counts, too.
+        for (a, b) in same_programs(&before.programs, &after.programs) {
+            let (a, b) = (&before.programs[a], &after.programs[b]);
+            for rise in rises(&a.needs, &b.needs, options) {
+                if !known.contains(&(rise.arch, rise.kind)) {
+                    changes.push(rise.into_change(&new.checked.reports, Some(b.file)));
+                }
+            }
+        }
     }
     changes.sort_by_key(|change| change.severity);
     let path = |release: &Release, index: usize| Some(release.parts[index].path.clone());
@@ -117,6 +127,16 @@ struct Part {
     name: String,
     /// Which of the reports belong to it.
     files: Vec<usize>,
+    programs: Vec<Program>,
+}
+
+struct Program {
+    /// Its report.
+    file: usize,
+    /// The path inside the package.
+    name: String,
+    /// What it needs, along with the libraries of the package that it links.
+    needs: Highest,
 }
 
 impl Release {
@@ -138,18 +158,30 @@ impl Release {
             let part = part_of(&binary.path, program, package, &roots);
             parts.entry(part).or_default().push(index);
         }
-        let parts = parts.into_iter().map(|(part, files)| {
-            let name = part.strip_prefix(path).unwrap_or(&part);
-            Part {
-                name: name.to_string_lossy().replace('\\', "/"),
-                path: part,
-                files,
-            }
+        let reports = judge(&packages, options);
+        let mut programs = needs_of_programs(&packages, &reports);
+        let inside = |path: &Path, root: &Path| {
+            let inside = path.strip_prefix(root).unwrap_or(path);
+            inside.to_string_lossy().replace('\\', "/")
+        };
+        let parts = parts.into_iter().map(|(part, files)| Part {
+            name: inside(&part, path),
+            programs: (files.iter())
+                .filter_map(|file| {
+                    Some(Program {
+                        file: *file,
+                        name: inside(&reports[*file].path, &part),
+                        needs: programs.remove(file)?,
+                    })
+                })
+                .collect(),
+            path: part,
+            files,
         });
         Self {
             parts: parts.collect(),
             checked: Checked {
-                reports: judge(&packages, options),
+                reports,
                 failures,
                 unopened,
             },
@@ -195,12 +227,144 @@ fn part_of(path: &Path, program: bool, package: &Package, roots: &BTreeSet<&Path
     }
 }
 
+/// Programs with the same place in the package, or else with the same name.
+fn same_programs(old: &[Program], new: &[Program]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut gone = (0..old.len()).collect();
+    let mut added = (0..new.len()).collect();
+    let name = |of_old: bool, index: usize| {
+        let all = if of_old { old } else { new };
+        similar::without_versions(&all[index].name)
+    };
+    similar::take(&mut found, &mut gone, &mut added, name);
+    similar::take(&mut found, &mut gone, &mut added, |of_old, index| {
+        let name = name(of_old, index);
+        name.rsplit('/').next().map(str::to_owned)
+    });
+    found.sort_unstable();
+    found
+}
+
+/// The report of a file, and one of its architectures.
+type Node<'a> = (usize, &'a str);
+
+/// What each program needs, along with the libraries of the package that it links,
+/// those that these link, and so on.
+fn needs_of_programs(packages: &[Package], reports: &[Report]) -> HashMap<usize, Highest> {
+    let mut programs: HashMap<usize, Highest> = HashMap::new();
+    let mut users: HashMap<Node<'_>, Vec<Node<'_>>> = HashMap::new();
+    let mut first = 0;
+    for package in packages {
+        for (index, binary) in package.binaries.iter().enumerate() {
+            if binary.is_program() {
+                programs.insert(first + index, Highest::default());
+            }
+        }
+        add_users(package, first, &mut users);
+        first += package.binaries.len();
+    }
+    for kind in Kind::ALL {
+        let mut own: Vec<(Version, Node<'_>)> = Vec::new();
+        for (index, report) in reports.iter().enumerate() {
+            for (arch, needs) in needs_by_arch(report) {
+                own.extend(kind.of(needs).map(|version| (version, (index, arch))));
+                if let Some(program) = programs.get_mut(&index) {
+                    let system = (report.identity.format, arch.to_owned());
+                    program.systems.insert(system);
+                }
+            }
+        }
+        // From the newest version on, whoever is reached first needs that one. So
+        // each file is only visited once, even if libraries need each other.
+        own.sort_by_key(|(version, (index, _))| (Reverse(*version), *index));
+        let mut known: HashSet<Node<'_>> = HashSet::new();
+        for (version, node) in own {
+            let mut open = vec![node];
+            while let Some(user) = open.pop() {
+                if !known.insert(user) {
+                    continue;
+                }
+                if let Some(program) = programs.get_mut(&user.0) {
+                    let key = (user.1.to_owned(), kind);
+                    program.versions.insert(key, (version, node.0));
+                }
+                open.extend(users.get(&user).into_iter().flatten());
+            }
+        }
+    }
+    programs
+}
+
+/// Notes who links the libraries of a package. `first` is the report of its first
+/// file.
+fn add_users<'a>(package: &'a Package, first: usize, users: &mut HashMap<Node<'a>, Vec<Node<'a>>>) {
+    /// More files with the same name only make hostile packages slow.
+    const MOST: usize = 16;
+    let paths = package.binaries.iter().zip(first..);
+    let paths: HashMap<&Path, usize> = paths.map(|(file, index)| (&*file.path, index)).collect();
+    let dlls = Dlls::of(package);
+    let dylibs = macos::Dylibs::of(package);
+    let libraries = linux::Libraries::of(package);
+    for (binary, user) in package.binaries.iter().zip(first..) {
+        let mut add = |arch: &'a str, library: &Binary| {
+            if let Some(library) = paths.get(&*library.path) {
+                let users = users.entry((*library, arch)).or_default();
+                users.push((user, arch));
+            }
+        };
+        let arch = binary.identity.arches.first().map_or("", String::as_str);
+        match &binary.facts {
+            Facts::Windows(facts) => {
+                for dll in facts.linked() {
+                    let files = dlls.find(dll, binary, facts.program);
+                    let files = files.into_iter().flatten().take(MOST);
+                    files.for_each(|file| add(arch, file));
+                }
+            }
+            Facts::MacOs(slices) => {
+                for (arch, facts) in slices {
+                    for path in facts.linked() {
+                        let files = dylibs.find(path, arch).take(MOST);
+                        files.for_each(|file| add(arch, file));
+                    }
+                }
+            }
+            Facts::Linux(facts) => {
+                for name in &facts.needed {
+                    let files = libraries.files(name, binary).take(MOST);
+                    files.for_each(|file| add(arch, file));
+                }
+            }
+        }
+    }
+}
+
+fn needs_by_arch(report: &Report) -> impl Iterator<Item = (&str, &Needs)> {
+    report.needs.iter().filter_map(|needs| {
+        let arch = needs.arch.as_ref().or(report.identity.arches.first())?;
+        Some((arch.as_str(), needs))
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Kind {
     Windows,
     MacOs,
     Glibc,
     Gcc,
+}
+
+impl Kind {
+    const ALL: [Self; 4] = [Self::Windows, Self::MacOs, Self::Glibc, Self::Gcc];
+
+    fn of(self, needs: &Needs) -> Option<Version> {
+        match self {
+            Self::Windows => needs.windows,
+            Self::MacOs => needs.macos,
+            Self::Glibc => needs.glibc,
+            Self::Gcc => needs.gcc.map(|gcc| Version::new(gcc, 0, 0)),
+        }
+    }
 }
 
 /// The newest version of everything that some files need, with the first file that
@@ -213,22 +377,14 @@ struct Highest {
 
 impl Highest {
     fn add(&mut self, file: usize, report: &Report) {
-        for needs in &report.needs {
-            let arch = needs.arch.as_ref().or(report.identity.arches.first());
-            let Some(arch) = arch else {
-                continue;
-            };
-            self.systems.insert((report.identity.format, arch.clone()));
-            for (kind, version) in [
-                (Kind::Windows, needs.windows),
-                (Kind::MacOs, needs.macos),
-                (Kind::Glibc, needs.glibc),
-                (Kind::Gcc, needs.gcc.map(|gcc| Version::new(gcc, 0, 0))),
-            ] {
-                let Some(version) = version else {
+        for (arch, needs) in needs_by_arch(report) {
+            let system = (report.identity.format, arch.to_owned());
+            self.systems.insert(system);
+            for kind in Kind::ALL {
+                let Some(version) = kind.of(needs) else {
                     continue;
                 };
-                let known = self.versions.entry((arch.clone(), kind));
+                let known = self.versions.entry((arch.to_owned(), kind));
                 let known = known.or_insert((version, file));
                 if version > known.0 {
                     *known = (version, file);
@@ -247,16 +403,14 @@ struct Rise<'a> {
     kind: Kind,
     old: Option<Version>,
     new: Version,
+    /// The report of the file that needs it.
+    file: usize,
     /// The version that may be needed, if there is one.
     limit: Option<Version>,
 }
 
-fn find_rises(
-    old: &Highest,
-    new: &Highest,
-    options: &Options,
-    mut found: impl FnMut(usize, Rise<'_>),
-) {
+fn rises<'a>(old: &Highest, new: &'a Highest, options: &Options) -> Vec<Rise<'a>> {
+    let mut found = Vec::new();
     for ((arch, kind), (version, file)) in &new.versions {
         let before = old.get(arch, *kind);
         if before.is_some_and(|before| before >= *version) {
@@ -286,19 +440,22 @@ fn find_rises(
                 Some(gcc(glibc))
             }
         };
-        let rise = Rise {
+        found.push(Rise {
             arch,
             kind: *kind,
             old: before,
             new: *version,
+            file: *file,
             limit,
-        };
-        found(*file, rise);
+        });
     }
+    found
 }
 
 impl Rise<'_> {
-    fn into_change(self, report: &Report) -> Change {
+    /// `program` is the report of the program that is concerned. Without it, this is
+    /// about the file that needs the version.
+    fn into_change(self, reports: &[Report], program: Option<usize>) -> Change {
         let (rule, name) = match self.kind {
             Kind::Windows => ("win-api-too-new", "Windows "),
             Kind::MacOs => ("mac-min-version", "macOS "),
@@ -314,12 +471,18 @@ impl Rise<'_> {
             Some(old) => format!(", up from {}", show(old)),
             None => ", which it did not need before".to_owned(),
         };
+        let cause = &reports[self.file].path;
+        if program.is_some_and(|program| program != self.file)
+            && let Some(name) = cause.file_name()
+        {
+            message += &format!(", because of {}", name.to_string_lossy());
+        }
         let allowed = self.limit.filter(|limit| self.new <= *limit);
         if let Some(limit) = allowed {
             message += &format!("; up to {} is allowed", show(limit));
         }
         Change {
-            path: report.path.clone(),
+            path: program.map_or(cause, |file| &reports[file].path).clone(),
             severity: match allowed {
                 Some(_) => Severity::Info,
                 None => Severity::Error,

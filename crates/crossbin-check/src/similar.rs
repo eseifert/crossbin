@@ -42,8 +42,9 @@ pub(crate) fn pairs(old: &[Named], new: &[Named]) -> Pairs {
     (found, gone, added)
 }
 
-/// Takes out what has the same key as exactly one of the others.
-fn take<K: Hash + Eq>(
+/// Takes out what has the same key as exactly one of the others. `key` gets whether
+/// the index is one of the old release.
+pub(crate) fn take<K: Hash + Eq>(
     found: &mut Vec<(usize, usize)>,
     gone: &mut Vec<usize>,
     added: &mut Vec<usize>,

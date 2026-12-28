@@ -68,6 +68,7 @@ fn for_glibc(wanted: &[(&str, &str)]) -> Vec<u8> {
 const GLIBC_2_17: &[(&str, &str)] = &[("libc.so.6", "GLIBC_2.17")];
 const GLIBC_2_28: &[(&str, &str)] = &[("libc.so.6", "GLIBC_2.28")];
 const GLIBC_2_34: &[(&str, &str)] = &[("libc.so.6", "GLIBC_2.34")];
+const GLIBC_2_39: &[(&str, &str)] = &[("libc.so.6", "GLIBC_2.39")];
 
 #[test]
 fn notices_a_newer_glibc_in_packages_with_other_names() {
@@ -230,4 +231,135 @@ fn compares_each_system_and_architecture() {
         macho::universal(&[part(macho::X86_64, 11), part(macho::ARM64, 14)]),
     )];
     assert_eq!(changes(&compare_with(&old, &new, &Options::default())), []);
+}
+
+/// In these packages, a plugin always needed a newer system than anything else.
+#[test]
+fn looks_at_programs_that_something_newer_hides() {
+    let shared = |soname, needed: &[&str], wanted| {
+        let file = elf::File {
+            soname,
+            needed,
+            wanted,
+            ..elf::File::default()
+        };
+        file.build()
+    };
+    let release = |program, library| {
+        let program = elf::File {
+            interpreter: "/lib64/ld-linux-x86-64.so.2",
+            needed: &["liba.so", "libc.so.6"],
+            runpath: "$ORIGIN",
+            wanted: program,
+            ..elf::File::default()
+        };
+        [
+            ("app/tool", program.build()),
+            // These two need each other.
+            (
+                "app/liba.so",
+                shared("liba.so", &["libb.so", "libc.so.6"], &[]),
+            ),
+            (
+                "app/libb.so",
+                shared("libb.so", &["liba.so", "libc.so.6"], library),
+            ),
+            (
+                "app/plugin.so",
+                shared("plugin.so", &["libc.so.6"], GLIBC_2_39),
+            ),
+        ]
+    };
+    let found = |old: [&'static [_]; 2], new: [&'static [_]; 2]| {
+        let (old, new) = (release(old[0], old[1]), release(new[0], new[1]));
+        let result = compare_with(&old, &new, &Options::default());
+        let changes = result.changes.iter().map(|change| {
+            let name = change.path.file_name().unwrap().to_str().unwrap();
+            format!("{name} {}", change.message)
+        });
+        changes.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        found([GLIBC_2_17, GLIBC_2_17], [GLIBC_2_34, GLIBC_2_17]),
+        ["tool needs glibc 2.34, up from 2.17"]
+    );
+    assert_eq!(
+        found([GLIBC_2_17, GLIBC_2_17], [GLIBC_2_17, GLIBC_2_34]),
+        ["tool needs glibc 2.34, up from 2.17, because of libb.so"]
+    );
+    // It did not start on older systems before, either.
+    let nothing: [&str; 0] = [];
+    assert_eq!(
+        found([GLIBC_2_17, GLIBC_2_34], [GLIBC_2_34, GLIBC_2_34]),
+        nothing
+    );
+}
+
+#[test]
+fn follows_the_libraries_of_windows_and_macos() {
+    let mac = |library, optional| {
+        let load = if optional {
+            macho::LOAD_WEAK_DYLIB
+        } else {
+            macho::LOAD_DYLIB
+        };
+        let program = [
+            macho::min_version(11),
+            macho::path(load, "@executable_path/liba.dylib"),
+            macho::signature(),
+        ];
+        let own = |name, minimum| {
+            let id = macho::path(macho::ID_DYLIB, name);
+            let commands = [id, macho::min_version(minimum), macho::signature()];
+            macho::library(macho::ARM64, &commands)
+        };
+        [
+            ("app/tool", macho::build(macho::ARM64, &program)),
+            ("app/liba.dylib", own("@rpath/liba.dylib", library)),
+            ("app/plugin.dylib", own("@rpath/plugin.dylib", 15)),
+        ]
+    };
+    let options = Options::default();
+    let because = "needs macOS 14.0, up from 12.0, because of liba.dylib";
+    assert_eq!(
+        changes(&compare_with(&mac(12, false), &mac(14, false), &options)),
+        [expect("tool", Severity::Error, because)]
+    );
+    // It also starts without the library.
+    assert_eq!(
+        changes(&compare_with(&mac(12, true), &mac(14, true), &options)),
+        []
+    );
+
+    let windows = |function| {
+        let import = |dll, function| pe::build(&[(dll, &[function])], (6, 0));
+        let as_dll = |mut file: Vec<u8>| {
+            file[0x57] = 0x20;
+            file
+        };
+        [
+            ("app/tool.exe", import("a.dll", "run")),
+            (
+                "app/a.dll",
+                as_dll(pe::export(import("kernel32.dll", function), &["run"])),
+            ),
+            (
+                "app/plugin.dll",
+                as_dll(import("kernel32.dll", "IsWow64Process2")),
+            ),
+        ]
+    };
+    let options = Options {
+        min_windows: "6.1".parse().unwrap(),
+        ..Options::default()
+    };
+    let result = compare_with(
+        &windows("GetTickCount64"),
+        &windows("GetSystemTimePreciseAsFileTime"),
+        &options,
+    );
+    let found = changes(&result);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((&*found[0].0, found[0].1), ("tool.exe", Severity::Error));
+    assert!(found[0].2.ends_with(", because of a.dll"), "{found:?}");
 }

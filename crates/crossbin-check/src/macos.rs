@@ -53,6 +53,14 @@ pub(crate) struct Facts {
     pub program: bool,
 }
 
+impl Facts {
+    /// The libraries without which the binary does not start.
+    pub fn linked(&self) -> impl Iterator<Item = &str> {
+        let dylibs = self.dylibs.iter().filter(|dylib| !dylib.optional);
+        dylibs.map(|dylib| &*dylib.path)
+    }
+}
+
 /// A library that a binary names.
 struct Dylib {
     path: String,

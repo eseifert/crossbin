@@ -248,6 +248,8 @@ Finds out what got worse since the last release. Nothing is executed.
 
 It reports a file that needs a newer Windows, macOS, glibc or C++ library than the same package did before. So it finds what `crossbin check` cannot know: a program that needs macOS 14 has no mistake, but the last version may have worked with macOS 12. Problems that both releases have are not reported.
 
+The newest version that anything in a package needs is what counts. If that stays the same, Crossbin also compares each program, along with the libraries of the package that it links. Otherwise a plugin that always needed macOS 15 would hide that the program itself now needs macOS 14 instead of 12. If a library is the reason, the message names it.
+
 If a newer system is intended, name it, for example with `--min-macos 14.0`. Crossbin then still mentions the change with the word `info`, but it is no error. For the C++ library, the version counts that comes with `--min-glibc`. If the C library already needs a system that has it, Crossbin only names the C library.
 
 ### How it recognises packages
@@ -314,7 +316,7 @@ What has no counterpart is listed as `new` or `gone`. Look there first if you mi
 | `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
 | `assumed` | Which versions files may need, because no option says it |
 | `changes` | What got worse, errors first |
-| `changes[].path` | The file in the new release that needs the version. If several do, it is the first one |
+| `changes[].path` | The file in the new release that needs the version. If several do, it is the first one. If only a program got worse, it is the program, even if one of its libraries is the reason |
 | `changes[].severity` | `error`, or `info` if the options or their defaults allow it |
 | `changes[].rule` | The [rule](#rules) that tells what to do about it |
 | `changes[].arch` | The architecture concerned |

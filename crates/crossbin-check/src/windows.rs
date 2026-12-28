@@ -63,6 +63,14 @@ struct Imported {
     delayed: bool,
 }
 
+impl Facts {
+    /// The DLLs without which the file does not start.
+    pub fn linked(&self) -> impl Iterator<Item = &str> {
+        let imports = self.imports.iter().filter(|import| !import.delayed);
+        imports.map(|import| &*import.dll)
+    }
+}
+
 pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
     let mut facts = match FileKind::parse(data)? {
         FileKind::Pe32 => read_file(&PeFile32::parse(data)?),

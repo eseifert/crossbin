@@ -33,7 +33,8 @@ pub(crate) struct Facts {
     interpreter: Option<String>,
     /// The name under which others ask for this library.
     soname: Option<String>,
-    needed: Vec<String>,
+    /// The libraries without which it does not start.
+    pub needed: Vec<String>,
     /// Where it looks for them.
     rpaths: Vec<String>,
     wanted: Vec<Wanted>,
@@ -360,11 +361,13 @@ impl<'a> Libraries<'a> {
         all
     }
 
+    pub fn files(&self, name: &str, user: &Binary) -> impl Iterator<Item = &'a Binary> {
+        let files = self.files.get(name).into_iter().flatten().copied();
+        files.filter(|file| file.identity.arches == user.identity.arches)
+    }
+
     fn find(&self, name: &str, user: &Binary) -> impl Iterator<Item = &'a Facts> {
-        let files = self.files.get(name).into_iter().flatten();
-        files
-            .filter(|file| file.identity.arches == user.identity.arches)
-            .filter_map(|file| file.linux())
+        self.files(name, user).filter_map(Binary::linux)
     }
 
     fn has(&self, name: &str, user: &Binary) -> bool {

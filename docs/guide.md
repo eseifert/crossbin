@@ -60,7 +60,7 @@ For GitHub Actions, add this job. `build` stands for the jobs that upload your f
       - uses: actions/download-artifact@v8
         with:
           path: dist
-      - uses: eseifert/crossbin@v0.3.1
+      - uses: eseifert/crossbin@v0.4.0
         with:
           path: dist
           min-macos: "11.0"
@@ -72,7 +72,7 @@ For GitLab, where `build` stands for the jobs that keep `dist` as an artifact:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/eseifert/crossbin/v0.3.1/ci/gitlab.yml
+  - remote: https://raw.githubusercontent.com/eseifert/crossbin/v0.4.0/ci/gitlab.yml
 
 check-release:
   extends: .crossbin-check
@@ -93,7 +93,7 @@ A job on Linux can also run your tests with Wine. The container image `ghcr.io/e
 
 ```yaml
 windows-tests:
-  image: ghcr.io/eseifert/crossbin:0.3.1
+  image: ghcr.io/eseifert/crossbin:0.4.0
   script:
     - curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target x86_64-pc-windows-gnu
     - . ~/.cargo/env
@@ -105,7 +105,7 @@ And the same for GitHub:
 ```yaml
   windows-tests:
     runs-on: ubuntu-latest
-    container: ghcr.io/eseifert/crossbin:0.3.1
+    container: ghcr.io/eseifert/crossbin:0.4.0
     steps:
       - uses: actions/checkout@v7
       - run: |

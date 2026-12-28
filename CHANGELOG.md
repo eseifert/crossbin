@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
-## Unreleased
+## 0.4.0 (2026-12-28)
 
 - **Changed:** `crossbin check` also checks programs and libraries for Linux, which it skipped before. New rules `linux-glibc-too-new` and `linux-libstdcxx-too-new`: a file needs a newer glibc or C++ library than the oldest systems have. `--min-glibc`, or `min-glibc` in the GitHub action, sets the version, and the default is 2.28. If few functions need that version, the report names them. `linux-wrong-library`: a library in the package does not have a version that is needed.
 - New rules `linux-missing-library` and `linux-foreign-library`: a file for Linux needs a library that is not in the package and has other names on other distributions, or that is only on the computer that built it.

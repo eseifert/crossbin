@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     ffi::OsStr,
     path::{Path, PathBuf},
 };
@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Binary, Error, Finding, Fix, Format, Options, Report, Severity, Toolchain, Version, arch_name,
-    package::Package, qt, shorten,
+    names::Names, package::Package, qt, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
@@ -37,7 +37,7 @@ pub(crate) struct Facts {
     sdk: Option<Version>,
     dylibs: Vec<Dylib>,
     /// The names of what others can use, if they are readable.
-    exports: Option<HashSet<String>>,
+    exports: Option<Names>,
     rpaths: Vec<String>,
     signature: Signature,
     /// A program rather than a library.
@@ -527,12 +527,12 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
                 symbols = needed_symbols::<Mach>(table, endian, data).unwrap_or_default();
             }
             LoadCommandVariant::DyldInfo(info) => {
-                found.exports = info.exports_trie(endian, data).ok().and_then(names);
+                found.exports = info.exports_trie(endian, data).ok().and_then(exports);
             }
             LoadCommandVariant::LinkeditData(part)
                 if command.cmd() == macho::LC_DYLD_EXPORTS_TRIE =>
             {
-                found.exports = part.exports_trie(endian, data).ok().and_then(names);
+                found.exports = part.exports_trie(endian, data).ok().and_then(exports);
             }
             LoadCommandVariant::Rpath(rpath) => {
                 found.rpaths.push(text(command.string(endian, rpath.path)?));
@@ -574,12 +574,8 @@ fn needed_symbols<Mach: MachHeader<Endian = Endianness>>(
     Ok(needed)
 }
 
-fn names(mut exports: ExportsTrieIterator<'_>) -> Option<HashSet<String>> {
-    let mut names = HashSet::new();
-    while let Some(export) = exports.next().ok()? {
-        names.insert(String::from_utf8_lossy(export.name()).into_owned());
-    }
-    Some(names)
+fn exports(trie: ExportsTrieIterator<'_>) -> Option<Names> {
+    Names::collect(trie.map(|export| export.map(|export| export.into_name()))).ok()
 }
 
 /// Compares the file with the hashes of its pages in the signature.

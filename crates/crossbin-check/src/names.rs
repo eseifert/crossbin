@@ -4,7 +4,41 @@
 
 //! The names in a file, of which some have hundreds of thousands.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use crate::Error;
+
+/// What a library offers. It keeps eight bytes of each name, which is enough to
+/// tell whether it has one, and much less than the names themselves.
+pub(crate) struct Names(Vec<u64>);
+
+impl Names {
+    /// Stops at the first name that is not readable.
+    pub fn collect<T: AsRef<[u8]>>(
+        names: impl Iterator<Item = Result<T, object::Error>>,
+    ) -> Result<Self, Error> {
+        let mut limit = Limit::default();
+        let hashes = names.map(|name| {
+            let name = name?;
+            limit.count(name.as_ref())?;
+            Ok(hash(&String::from_utf8_lossy(name.as_ref())))
+        });
+        let mut hashes = hashes.collect::<Result<Vec<_>, Error>>()?;
+        hashes.sort_unstable();
+        hashes.shrink_to_fit();
+        Ok(Self(hashes))
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.binary_search(&hash(name)).is_ok()
+    }
+}
+
+fn hash(name: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    hasher.finish()
+}
 
 /// Stops at more text than real files have. In a hostile one, a million
 /// entries can point to the same endless name.

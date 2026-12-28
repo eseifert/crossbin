@@ -17,7 +17,9 @@ use object::{
 
 use crate::{
     Binary, Error, Finding, Fix, Gap, Options, Report, Severity, Toolchain, Version, arch_name,
-    host::Host, names::Limit, qt, shorten,
+    host::Host,
+    names::{Limit, Names},
+    qt, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
@@ -43,7 +45,7 @@ pub(crate) struct Facts {
     /// Has files packed into it, as installers do.
     pub packed: bool,
     /// The names of the functions that others can use, if they are readable.
-    exports: Option<HashSet<String>>,
+    exports: Option<Names>,
     /// A program rather than a library.
     pub program: bool,
 }
@@ -236,7 +238,7 @@ fn check_shipped(facts: &Facts, import: &Imported, files: &[&Binary], report: &m
     } else {
         let missing = |function: &&String| {
             !fitting.iter().any(|facts| match &facts.exports {
-                Some(exports) => exports.contains(*function),
+                Some(exports) => exports.contains(function),
                 None => true,
             })
         };
@@ -505,15 +507,12 @@ fn is_hybrid<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Option<bool> {
     Some(pointer.iter().any(|byte| *byte != 0))
 }
 
-fn exports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<HashSet<String>, Error> {
-    let Some(table) = file.export_table()? else {
-        return Ok(HashSet::new());
-    };
-    let names = table.name_iter().map(|(pointer, _)| {
-        let name = table.name_from_pointer(pointer)?;
-        Ok(String::from_utf8_lossy(name).into_owned())
-    });
-    names.collect()
+fn exports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Names, Error> {
+    let table = file.export_table()?;
+    let names = table
+        .iter()
+        .flat_map(|table| (table.name_iter()).map(|(pointer, _)| table.name_from_pointer(pointer)));
+    Names::collect(names)
 }
 
 /// Strips `prefix`, then accepts only version digits and a known suffix, so

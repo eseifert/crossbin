@@ -9,6 +9,7 @@ set -euo pipefail
 options=(--format github)
 if [[ -n $INPUT_MIN_WINDOWS ]]; then options+=(--min-windows "$INPUT_MIN_WINDOWS"); fi
 if [[ -n $INPUT_MIN_MACOS ]]; then options+=(--min-macos "$INPUT_MIN_MACOS"); fi
+if [[ -n $INPUT_MIN_GLIBC ]]; then options+=(--min-glibc "$INPUT_MIN_GLIBC"); fi
 for rule in $INPUT_IGNORE; do options+=(--ignore "$rule"); done
 case $INPUT_STRICT in
   true) options+=(--strict) ;;

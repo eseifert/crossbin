@@ -1,5 +1,5 @@
 name: Crossbin
-description: Find reasons why your Windows and macOS programs would not start on other computers, before you publish them
+description: Find reasons why your programs for Windows, macOS and Linux would not start on other computers, before you publish them
 branding:
   icon: check-circle
   color: blue
@@ -10,6 +10,8 @@ inputs:
     description: The oldest Windows version that has to work, such as 10.0.19045
   min-macos:
     description: The oldest macOS version that has to work, such as 11.0
+  min-glibc:
+    description: The oldest version of the GNU C library that has to work on Linux, such as 2.35
   ignore:
     description: Rules to leave out, separated by spaces
   strict:
@@ -29,5 +31,6 @@ runs:
         INPUT_PATHS: ${{ inputs.path }}
         INPUT_MIN_WINDOWS: ${{ inputs.min-windows }}
         INPUT_MIN_MACOS: ${{ inputs.min-macos }}
+        INPUT_MIN_GLIBC: ${{ inputs.min-glibc }}
         INPUT_IGNORE: ${{ inputs.ignore }}
         INPUT_STRICT: ${{ inputs.strict }}

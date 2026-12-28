@@ -21,7 +21,7 @@ expect() {
   local code=$1 text=$2
   shift 2
   local output status=0
-  output=$(env INPUT_PATHS= INPUT_MIN_WINDOWS= INPUT_MIN_MACOS= INPUT_IGNORE= INPUT_STRICT=false "$@" 2>&1) || status=$?
+  output=$(env INPUT_PATHS= INPUT_MIN_WINDOWS= INPUT_MIN_MACOS= INPUT_MIN_GLIBC= INPUT_IGNORE= INPUT_STRICT=false "$@" 2>&1) || status=$?
   if [[ $status != "$code" || $output != *"$text"* ]]; then
     printf 'FAILED: %s\nexpected %s and "%s", got %s and\n%s\n' "$*" "$code" "$text" "$status" "$output"
     exit 1
@@ -45,6 +45,7 @@ printf '#include <windows.h>\nint main(void) { FILETIME t; GetSystemTimePreciseA
   x86_64-w64-mingw32-gcc app.c driver.dll -o driver.exe
   rm ./*.dll
   x86_64-w64-mingw32-gcc -D_WIN32_WINNT=0x0a00 new.c -o new.exe
+  gcc app.c one.c -o linux
 )
 app="$work/my app.exe"
 expect 1 "::error title=Crossbin%3A win-mingw-runtime::" INPUT_PATHS="$app" action/check.sh
@@ -55,8 +56,11 @@ expect 1 "::warning title=" INPUT_PATHS="$work/driver.exe" INPUT_STRICT=true act
 expect 1 "driver.exe" INPUT_PATHS=$'\n'"$app"$'\n'"$work/driver.exe"$'\n' action/check.sh
 expect 0 "no problems found" INPUT_PATHS="$work/new.exe" INPUT_MIN_MACOS=11.0 action/check.sh
 expect 1 "win-api-too-new" INPUT_PATHS="$work/new.exe" INPUT_MIN_WINDOWS=6.1 action/check.sh
+expect 1 "linux-glibc-too-new" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.1 action/check.sh
+expect 0 "no problems found" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.99 action/check.sh
 expect 2 "strict has to be true or false" INPUT_PATHS="$app" INPUT_STRICT=yes action/check.sh
-expect 2 "contains no binaries" INPUT_PATHS="$work/downloads" action/check.sh
+mkdir "$work/empty"
+expect 2 "contains no binaries" INPUT_PATHS="$work/empty" action/check.sh
 
 # A changed download must not run.
 echo >> "$work/downloads/v$version/crossbin-$(uname -m)-unknown-linux-musl.tar.gz"

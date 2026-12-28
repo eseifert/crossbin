@@ -184,6 +184,7 @@ Both leave out findings of the severity `info`.
 | `path` | Files, packages or directories to check, one per line | only install Crossbin |
 | `min-windows` | As `--min-windows` | as in `crossbin check` |
 | `min-macos` | As `--min-macos` | as in `crossbin check` |
+| `min-glibc` | As `--min-glibc` | as in `crossbin check` |
 | `ignore` | Rules to leave out, separated by spaces | none |
 | `strict` | `true` to fail for warnings, too | `false` |
 

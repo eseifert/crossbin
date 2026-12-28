@@ -57,15 +57,19 @@ dist: 2 files got worse since last-release
     in mytool-1.1-linux-x64.tar.gz/mytool-1.1/mytool
   error: needs macOS 14.0, up from 12.0 (mac-min-version)
     in mytool-1.1-macos-arm64.tar.xz/mytool-1.1/mytool
+  error: needs /opt/homebrew/opt/xz/lib/liblzma.5.dylib: this path exists only where the library was installed separately, for example by Homebrew (mac-foreign-dylib)
+    in mytool-1.1-macos-arm64.tar.xz/mytool-1.1/mytool
   assumed: may need up to Windows 10.0.17763 (--min-windows)
   assumed: may need up to glibc 2.28 (--min-glibc)
   not checked: 45 imported functions without a documented minimum Windows version
   not checked: whether the oldest macOS version has every system function it uses, apart from C++
 ```
 
+Here, the CI built the files on newer systems than before. The last error is something that `crossbin check` finds as well, but the last release did not have it. Problems that both releases have are left out.
+
 Without a tag, `gh` takes the latest release. File names may contain versions, and Crossbin shows which packages have no counterpart.
 
-If you want to require newer systems, say so. Then the exit code is 0 again, and the line begins with `info`:
+If you want to require newer systems, say so. Then these are no errors any more, and the lines begin with `info`:
 
 ```sh
 crossbin compare --min-glibc 2.34 --min-macos 14.0 last-release dist

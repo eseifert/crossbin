@@ -88,6 +88,27 @@ new: 2 files got worse since old
 }
 
 #[test]
+fn fails_for_warnings_only_if_asked_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let needs = |dll| pe::build(&[(dll, &[])], (6, 0));
+    let files = [
+        ("old/a.exe", needs("kernel32.dll")),
+        ("new/a.exe", needs("foo.dll")),
+    ];
+    write(dir.path(), &files);
+    let (code, out, _) = compare(dir.path(), &["old", "new"]);
+    assert_eq!(code, Some(0));
+    let expected = "\
+new: 1 file got worse since old
+  warning: needs foo.dll: neither next to the binary nor known as part of Windows (win-unknown-dll)
+    in a.exe
+";
+    assert!(out.starts_with(expected), "{out}");
+    assert_eq!(compare(dir.path(), &["--strict", "old", "new"]).0, Some(1));
+    assert_eq!(compare(dir.path(), &["--strict", "new", "new"]).0, Some(0));
+}
+
+#[test]
 fn never_takes_a_damaged_release_for_a_good_one() {
     let dir = tempfile::tempdir().unwrap();
     let mut damaged = for_glibc("GLIBC_2.17");

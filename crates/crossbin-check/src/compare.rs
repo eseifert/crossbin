@@ -8,13 +8,14 @@ use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
+    slice,
 };
 
 use serde::Serialize;
 
 use crate::{
-    Binary, Checked, Dlls, Facts, Format, Needs, Options, Report, Severity, Version, distributions,
-    judge, linux, macos,
+    Binary, Checked, Dlls, Facts, Finding, Format, Needs, Options, Report, Severity, Version,
+    distributions, judge, linux, macos,
     package::{self, Found, Package},
     similar, windows,
 };
@@ -45,9 +46,9 @@ pub struct Pair {
 /// Something that got worse.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
-    /// The file in the new release that needs more than before.
+    /// The file in the new release that needs more than before, or has the problem.
     pub path: PathBuf,
-    /// [`Severity::Info`] if the options allow it.
+    /// [`Severity::Info`] if it needs a newer version that the options allow.
     pub severity: Severity,
     /// The rule that tells what to do about it, see [`explain`](crate::explain).
     pub rule: &'static str,
@@ -58,8 +59,9 @@ pub struct Change {
     /// The version that was enough for the old release, if it needed any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub old: Option<Version>,
-    /// The version that the new release needs.
-    pub new: Version,
+    /// The version that the new release needs, if this is about a version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new: Option<Version>,
 }
 
 /// Compares two releases, each of them a file, a package or a directory, as in
@@ -67,7 +69,8 @@ pub struct Change {
 /// these contain versions.
 ///
 /// The versions in the options are those that may be needed. Everything above that
-/// is an error if the old release did with less.
+/// is an error if the old release did with less. Other problems are those that
+/// [`check_all`](crate::check_all) finds in the new release only.
 pub fn compare(old: &Path, new: &Path, options: &Options) -> Comparison {
     let old = Release::read(old, options);
     let new = Release::read(new, options);
@@ -77,20 +80,38 @@ pub fn compare(old: &Path, new: &Path, options: &Options) -> Comparison {
         let (before, after) = (&old.parts[*before], &new.parts[*after]);
         let mut known = HashSet::new();
         let (needed, needs) = (old.needs(before), new.needs(after));
+        let mut errors = HashSet::new();
         for rise in rises(&needed, &needs, options) {
-            known.insert((rise.arch, rise.kind));
-            changes.push(rise.into_change(&new.checked.reports, None));
+            let kind = rise.kind;
+            known.insert((rise.arch, kind));
+            let change = rise.into_change(&new.checked.reports, None);
+            if change.severity == Severity::Error {
+                errors.insert(kind);
+            }
+            changes.push(change);
         }
         // Something else in the package can already have needed a newer system, such
         // as a plugin that not everybody uses. So each program counts, too.
         for (a, b) in same_programs(&before.programs, &after.programs) {
             let (a, b) = (&before.programs[a], &after.programs[b]);
             for rise in rises(&a.needs, &b.needs, options) {
-                if !known.contains(&(rise.arch, rise.kind)) {
-                    changes.push(rise.into_change(&new.checked.reports, Some(b.file)));
+                if known.contains(&(rise.arch, rise.kind)) {
+                    continue;
                 }
+                let kind = rise.kind;
+                let change = rise.into_change(&new.checked.reports, Some(b.file));
+                if change.severity == Severity::Error {
+                    errors.insert(kind);
+                }
+                changes.push(change);
             }
         }
+        let problems = new_problems(old.reports(before), new.reports(after), &needed.systems);
+        let problems = problems.into_iter().filter(|(problem, _)| match problem {
+            Problem::Version(kind) => !errors.contains(kind),
+            _ => true,
+        });
+        changes.extend(problems.map(|(_, change)| change));
     }
     changes.sort_by_key(|change| change.severity);
     let path = |release: &Release, index: usize| Some(release.parts[index].path.clone());
@@ -199,6 +220,10 @@ impl Release {
         self.parts.iter().map(part).collect()
     }
 
+    fn reports(&self, part: &Part) -> impl Iterator<Item = &Report> {
+        part.files.iter().map(|file| &self.checked.reports[*file])
+    }
+
     fn needs(&self, part: &Part) -> Highest {
         let mut highest = Highest::default();
         for file in &part.files {
@@ -225,6 +250,117 @@ fn part_of(path: &Path, program: bool, package: &Package, roots: &BTreeSet<&Path
         _ if program => path.to_owned(),
         _ => root.clone(),
     }
+}
+
+/// What makes a finding the same as one of the old release.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Problem {
+    /// The file needs a version that is too new. Whether it got worse is up to the
+    /// versions, see [`rises`]. Apart from them, a package can promise something
+    /// that it did not promise before, for example in the name of a wheel.
+    Version(Kind),
+    /// Users install all of these files at once, or none.
+    Runtime(&'static str),
+    Other(&'static str, String),
+}
+
+impl Problem {
+    fn of(finding: &Finding) -> Option<Self> {
+        let rule = finding.rule;
+        Some(match (rule, finding.severity) {
+            (_, Severity::Info) => return None,
+            // The systems with the glibc that it needs may have it, see `rises`.
+            ("linux-libstdcxx-too-new", _) => return None,
+            // These guess whether the version is intended. The old release tells it.
+            ("mac-min-version", Severity::Warning) => return None,
+            ("win-api-too-new" | "win-subsystem-version", Severity::Error) => {
+                Self::Version(Kind::Windows)
+            }
+            ("mac-min-version" | "mac-api-too-new", Severity::Error) => Self::Version(Kind::MacOs),
+            ("linux-glibc-too-new", Severity::Error) => Self::Version(Kind::Glibc),
+            ("win-vc-runtime" | "win-mingw-runtime" | "win-debug-runtime", _) => {
+                Self::Runtime(rule)
+            }
+            _ => Self::Other(rule, subject(&finding.message)),
+        })
+    }
+}
+
+/// The part of a message that says what is wrong, not why. Numbers and hashes in the
+/// names of files change with each release, so they are left out.
+fn subject(message: &str) -> String {
+    let ends = [": ", "; "].iter().filter_map(|mark| message.find(mark));
+    let message = &message[..ends.min().unwrap_or(message.len())];
+    let mut out = String::with_capacity(message.len());
+    for word in message.split_inclusive(|c: char| !c.is_ascii_alphanumeric()) {
+        let end = word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+        let is_hash = end.len() >= 8
+            && end.bytes().all(|c| c.is_ascii_hexdigit())
+            && end.bytes().any(|c| c.is_ascii_digit());
+        if is_hash {
+            out.push('#');
+            out.push_str(&word[end.len()..]);
+        } else if out.ends_with(".so.") {
+            // On Linux, another number here is another library.
+            out.push_str(word);
+        } else {
+            for c in word.chars() {
+                if !c.is_ascii_digit() {
+                    out.push(c);
+                } else if out.ends_with("#.") {
+                    out.pop();
+                } else if !out.ends_with('#') {
+                    out.push('#');
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Errors and warnings that the old release did not have, or had only as warnings.
+/// `systems` are those of the old release. For others, nothing can have got worse.
+fn new_problems<'a>(
+    old: impl Iterator<Item = &'a Report>,
+    new: impl Iterator<Item = &'a Report>,
+    systems: &BTreeSet<(Format, String)>,
+) -> Vec<(Problem, Change)> {
+    let mut before: HashMap<Problem, Severity> = HashMap::new();
+    for finding in old.flat_map(|report| &report.findings) {
+        if let Some(problem) = Problem::of(finding) {
+            let known = before.entry(problem).or_insert(finding.severity);
+            *known = finding.severity.min(*known);
+        }
+    }
+    let mut found = Vec::new();
+    for report in new {
+        let mut known = HashSet::new();
+        for finding in &report.findings {
+            let arches = (finding.arch.as_ref()).map_or(&*report.identity.arches, slice::from_ref);
+            let arch = arches.iter().find(|arch| {
+                let system = (report.identity.format, (*arch).clone());
+                systems.contains(&system)
+            });
+            let (Some(arch), Some(problem)) = (arch, Problem::of(finding)) else {
+                continue;
+            };
+            let is_worse = (before.get(&problem)).is_none_or(|before| finding.severity < *before);
+            // Findings are sorted, so the first one is the worst.
+            if is_worse && known.insert(problem.clone()) {
+                let change = Change {
+                    path: report.path.clone(),
+                    severity: finding.severity,
+                    rule: finding.rule,
+                    arch: arch.clone(),
+                    message: finding.message.clone(),
+                    old: None,
+                    new: None,
+                };
+                found.push((problem, change));
+            }
+        }
+    }
+    found
 }
 
 /// Programs with the same place in the package, or else with the same name.
@@ -491,7 +627,36 @@ impl Rise<'_> {
             arch: self.arch.to_owned(),
             message,
             old: self.old,
-            new: self.new,
+            new: Some(self.new),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognises_problems_with_other_versions() {
+        let same = |a: &str, b: &str| subject(a) == subject(b);
+        assert!(same(
+            "needs libgallium-25.2.8-0ubuntu0.24.04.5.so: neither in the package nor known",
+            "needs libgallium-25.2.10-0ubuntu0.24.04.2.so: another reason",
+        ));
+        assert!(same(
+            "needs /opt/homebrew/Cellar/xz/5.4.1/lib/liblzma.5.dylib: only there",
+            "needs /opt/homebrew/Cellar/xz/5.8/lib/liblzma.5.dylib: only there",
+        ));
+        assert!(same(
+            "needs libz-1f2e3d4c.dll: a",
+            "needs libz-aabbcc00.dll: a"
+        ));
+        assert!(same(
+            "was changed after it was signed; some Macs stop such code",
+            "was changed after it was signed; all Macs stop such code",
+        ));
+        assert!(!same("needs liba.dll: missing", "needs libb.dll: missing"));
+        // Whoever has one of them does not need to have the other.
+        assert!(!same("needs libssl.so.1.1: a", "needs libssl.so.3: a"));
     }
 }

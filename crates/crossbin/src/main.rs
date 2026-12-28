@@ -105,9 +105,9 @@ enum Command {
     },
     /// Find out what got worse since the last release.
     ///
-    /// Tells which files need a newer Windows, macOS or glibc than before.
-    /// Nothing is executed. Exits with 1 if something got worse, and with 2 if a
-    /// file could not be checked.
+    /// Tells which files need a newer Windows, macOS or glibc than before, and which
+    /// problems the last release did not have. Nothing is executed. Exits with 1
+    /// for errors, and with 2 if a file could not be checked.
     #[command(after_long_help = COMPARE_EXAMPLES)]
     Compare {
         /// The last release: a directory with its files, a package or a binary.
@@ -125,6 +125,9 @@ enum Command {
         /// Files may need up to this version of the GNU C library.
         #[arg(long, value_name = "VERSION", default_value_t = Options::OLDEST_GLIBC)]
         min_glibc: Version,
+        /// Exit with 1 for warnings, too.
+        #[arg(long)]
+        strict: bool,
         /// How to report the results.
         #[arg(long, value_enum, default_value_t = CompareFormat::Text)]
         format: CompareFormat,
@@ -257,6 +260,7 @@ fn main() -> ExitCode {
             min_windows,
             min_macos,
             min_glibc,
+            strict,
             format,
         } => {
             let options = Options {
@@ -297,7 +301,9 @@ fn main() -> ExitCode {
                 eprintln!("crossbin: {e}");
                 return ExitCode::from(2);
             }
-            let is_worse = result.changes.iter().any(|c| c.severity == Severity::Error);
+            let worst = result.changes.iter().map(|change| change.severity).min();
+            let is_worse =
+                worst == Some(Severity::Error) || strict && worst == Some(Severity::Warning);
             if is_incomplete {
                 ExitCode::from(2)
             } else if is_worse {

@@ -94,7 +94,7 @@ fn notices_a_newer_glibc_in_packages_with_other_names() {
         (change.rule, &*change.arch),
         ("linux-glibc-too-new", "x86_64")
     );
-    assert_eq!(change.new, Version::new(2, 34, 0));
+    assert_eq!(change.new, Some(Version::new(2, 34, 0)));
 
     let names: Vec<_> = (result.pairs.iter())
         .map(|pair| {
@@ -362,4 +362,93 @@ fn follows_the_libraries_of_windows_and_macos() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((&*found[0].0, found[0].1), ("tool.exe", Severity::Error));
     assert!(found[0].2.ends_with(", because of a.dll"), "{found:?}");
+}
+
+#[test]
+fn reports_only_problems_that_the_old_release_did_not_have() {
+    let release = |files: &[(&'static str, &[&str])]| {
+        let files = files.iter().map(|(name, dlls)| {
+            let dlls: Vec<(&str, &[&str])> = dlls.iter().map(|dll| (*dll, &[][..])).collect();
+            (*name, pe::build(&dlls, (6, 0)))
+        });
+        files.collect::<Vec<_>>()
+    };
+    let found = |old: &[(&'static str, &[&str])], new: &[(&'static str, &[&str])]| {
+        let result = compare_with(&release(old), &release(new), &Options::default());
+        let changes = result.changes.iter().map(|change| {
+            assert_eq!((change.old, change.new), (None, None));
+            let name = change.path.file_name().unwrap().to_str().unwrap();
+            let what = change.message.split(':').next().unwrap();
+            format!("{} {name} {what} ({})", change.severity, change.rule)
+        });
+        changes.collect::<Vec<_>>()
+    };
+    let nothing: [&str; 0] = [];
+    let good: &[(&str, &[&str])] = &[("app/a.exe", &["kernel32.dll"])];
+    let runtime: &[(&str, &[&str])] = &[("app/a.exe", &["vcruntime140.dll"])];
+    let unknown: &[(&str, &[&str])] = &[("app/a.exe", &["kernel32.dll", "foo-1.dll"])];
+    assert_eq!(
+        found(good, runtime),
+        ["error a.exe needs vcruntime140.dll (win-vc-runtime)"]
+    );
+    assert_eq!(
+        found(good, unknown),
+        ["warning a.exe needs foo-1.dll (win-unknown-dll)"]
+    );
+    assert_eq!(found(runtime, good), nothing);
+    // Whoever has installed the runtime has all of these files.
+    let more: &[(&str, &[&str])] = &[
+        ("app/a.exe", &["vcruntime140.dll", "msvcp140.dll"]),
+        ("app/b.exe", &["vcruntime140_1.dll"]),
+    ];
+    assert_eq!(found(runtime, more), nothing);
+    // Another version of the library, in a file with another name.
+    let renamed: &[(&str, &[&str])] = &[("app/b.exe", &["foo-2.dll"])];
+    assert_eq!(found(unknown, renamed), nothing);
+}
+
+/// The name of a wheel can promise more than the options ask for.
+#[test]
+fn notices_broken_promises_although_the_version_is_allowed() {
+    let wheel = |tag: &str, wanted| {
+        let module = elf::File {
+            soname: "a.so",
+            needed: &["libc.so.6"],
+            wanted,
+            ..elf::File::default()
+        };
+        let name = format!("a-1.0-cp312-cp312-{tag}_x86_64.whl");
+        (name, zip("a/a.so", &module.build()))
+    };
+    let found = |old: (String, Vec<u8>), new: (String, Vec<u8>)| {
+        let old = [(&*old.0, old.1)];
+        let new = [(&*new.0, new.1)];
+        let result = compare_with(&old, &new, &Options::default());
+        let changes = result.changes.iter();
+        let changes = changes.map(|change| (change.severity, change.message.clone()));
+        changes.collect::<Vec<_>>()
+    };
+    let changes = found(
+        wheel("manylinux_2_17", GLIBC_2_17),
+        wheel("manylinux_2_17", GLIBC_2_28),
+    );
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert_eq!(changes[0].0, Severity::Error);
+    assert!(changes[0].1.contains("2.17"), "{changes:?}");
+    assert_eq!(changes[1].0, Severity::Info);
+
+    let honest = found(
+        wheel("manylinux_2_17", GLIBC_2_17),
+        wheel("manylinux_2_28", GLIBC_2_28),
+    );
+    assert_eq!(honest.len(), 1, "{honest:?}");
+    // The error about the version itself is enough.
+    let much = found(
+        wheel("manylinux_2_17", GLIBC_2_17),
+        wheel("manylinux_2_17", GLIBC_2_34),
+    );
+    assert_eq!(
+        much,
+        [(Severity::Error, "needs glibc 2.34, up from 2.17".to_owned())]
+    );
 }

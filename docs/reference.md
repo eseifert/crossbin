@@ -238,15 +238,18 @@ Finds out what got worse since the last release. Nothing is executed.
 | `--min-windows <VERSION>` | Files may need up to this [Windows version](#windows-versions), whatever the last release needed | `10.0.17763`, as in `crossbin check` |
 | `--min-macos <VERSION>` | Files may need up to this version of macOS | none may need a newer one than before |
 | `--min-glibc <VERSION>` | Files may need up to this version of the GNU C library | `2.28`, as in `crossbin check` |
+| `--strict` | Exit with 1 for warnings, too | |
 | `--format <FORMAT>` | `text` for people and AI agents, or `json` for scripts | `text` |
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Nothing got worse |
-| 1 | Something got worse |
+| 0 | No new errors |
+| 1 | At least one new error, or with `--strict` a new warning |
 | 2 | A file could not be read, one of the releases contains no binaries, or the command line is wrong |
 
-It reports a file that needs a newer Windows, macOS, glibc or C++ library than the same package did before. So it finds what `crossbin check` cannot know: a program that needs macOS 14 has no mistake, but the last version may have worked with macOS 12. Problems that both releases have are not reported.
+It reports a file that needs a newer Windows, macOS, glibc or C++ library than the same package did before. So it finds what `crossbin check` cannot know: a program that needs macOS 14 has no mistake, but the last version may have worked with macOS 12.
+
+It also reports the errors and warnings of `crossbin check` that the same package did not have before. Those that both releases have are left out, even if the file has another name now, or a missing library another version. So `crossbin compare` can be used in projects with known problems, and only fails for new ones. If a package already needed a DLL of the Visual C++ runtime, others of this runtime are no new problem. Warnings of `mac-min-version` are left out, because they only guess whether a version is intended.
 
 The newest version that anything in a package needs is what counts. If that stays the same, Crossbin also compares each program, along with the libraries of the package that it links. Otherwise a plugin that always needed macOS 15 would hide that the program itself now needs macOS 14 instead of 12. If a library is the reason, the message names it.
 
@@ -291,6 +294,13 @@ What has no counterpart is listed as `new` or `gone`. Look there first if you mi
       "message": "needs macOS 14.0, up from 12.0",
       "old": "12.0",
       "new": "14.0"
+    },
+    {
+      "path": "dist/mytool-1.1-macos-arm64.tar.xz/mytool-1.1/mytool",
+      "severity": "error",
+      "rule": "mac-foreign-dylib",
+      "arch": "arm64",
+      "message": "needs /opt/homebrew/opt/xz/lib/liblzma.5.dylib: this path exists only where the library was installed separately, for example by Homebrew"
     }
   ],
   "packages": [
@@ -316,12 +326,12 @@ What has no counterpart is listed as `new` or `gone`. Look there first if you mi
 | `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
 | `assumed` | Which versions files may need, because no option says it |
 | `changes` | What got worse, errors first |
-| `changes[].path` | The file in the new release that needs the version. If several do, it is the first one. If only a program got worse, it is the program, even if one of its libraries is the reason |
-| `changes[].severity` | `error`, or `info` if the options or their defaults allow it |
+| `changes[].path` | The file in the new release that has the problem or needs the version. If several do, it is the first one. If only a program got worse, it is the program, even if one of its libraries is the reason |
+| `changes[].severity` | `error`, `warning`, or `info` for a newer version that the options or their defaults allow |
 | `changes[].rule` | The [rule](#rules) that tells what to do about it |
 | `changes[].arch` | The architecture concerned |
 | `changes[].message` | One sentence for people |
-| `changes[].old`, `changes[].new` | The versions that were and are needed. `old` is missing if there was none, for example because the program was linked statically |
+| `changes[].old`, `changes[].new` | The versions that were and are needed, if the change is about a version. `old` is also missing if there was none, for example because the program was linked statically |
 | `packages` | Which packages were compared. `old` is `null` for new ones, and `new` for those that are gone |
 | `not_checked` | Files that could not be checked, each with a `path` and a `reason` |
 

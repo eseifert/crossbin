@@ -14,8 +14,9 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    Binary, Checked, Dlls, Facts, Finding, Format, Needs, Options, Report, Severity, Version,
-    distributions, judge, linux, macos,
+    Checked, Finding, Format, Needs, Options, Report, Severity, Version, distributions, judge,
+    links::{self, Node, Shipped},
+    linux, macos,
     package::{self, Found, Package},
     similar, windows,
 };
@@ -499,9 +500,6 @@ fn same_programs(old: &[Program], new: &[Program]) -> Vec<(usize, usize)> {
     found
 }
 
-/// The report of a file, and one of its architectures.
-type Node<'a> = (usize, &'a str);
-
 /// What each program needs, along with the libraries of the package that it links,
 /// those that these link, and so on.
 fn needs_of_programs(packages: &[Package], reports: &[Report]) -> HashMap<usize, Highest> {
@@ -514,7 +512,9 @@ fn needs_of_programs(packages: &[Package], reports: &[Report]) -> HashMap<usize,
                 programs.insert(first + index, Highest::default());
             }
         }
-        add_users(package, first, &mut users);
+        links::each(package, &Shipped::of(package), first, |user, library| {
+            users.entry(library).or_default().push(user);
+        });
         first += package.binaries.len();
     }
     for kind in Kind::ALL {
@@ -547,50 +547,6 @@ fn needs_of_programs(packages: &[Package], reports: &[Report]) -> HashMap<usize,
         }
     }
     programs
-}
-
-/// Notes who links the libraries of a package. `first` is the report of its first
-/// file.
-fn add_users<'a>(package: &'a Package, first: usize, users: &mut HashMap<Node<'a>, Vec<Node<'a>>>) {
-    /// More files with the same name only make hostile packages slow.
-    const MOST: usize = 16;
-    let paths = package.binaries.iter().zip(first..);
-    let paths: HashMap<&Path, usize> = paths.map(|(file, index)| (&*file.path, index)).collect();
-    let dlls = Dlls::of(package);
-    let dylibs = macos::Dylibs::of(package);
-    let libraries = linux::Libraries::of(package);
-    for (binary, user) in package.binaries.iter().zip(first..) {
-        let mut add = |arch: &'a str, library: &Binary| {
-            if let Some(library) = paths.get(&*library.path) {
-                let users = users.entry((*library, arch)).or_default();
-                users.push((user, arch));
-            }
-        };
-        let arch = binary.identity.arches.first().map_or("", String::as_str);
-        match &binary.facts {
-            Facts::Windows(facts) => {
-                for dll in facts.linked() {
-                    let files = dlls.find(dll, binary, facts.program);
-                    let files = files.into_iter().flatten().take(MOST);
-                    files.for_each(|file| add(arch, file));
-                }
-            }
-            Facts::MacOs(slices) => {
-                for (arch, facts) in slices {
-                    for path in facts.linked() {
-                        let files = dylibs.find(path, arch).take(MOST);
-                        files.for_each(|file| add(arch, file));
-                    }
-                }
-            }
-            Facts::Linux(facts) => {
-                for name in &facts.needed {
-                    let files = libraries.files(name, binary).take(MOST);
-                    files.for_each(|file| add(arch, file));
-                }
-            }
-        }
-    }
 }
 
 fn needs_by_arch(report: &Report) -> impl Iterator<Item = (&str, &Needs)> {

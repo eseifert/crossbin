@@ -10,6 +10,7 @@ mod compare;
 mod distributions;
 mod host;
 mod libcxx;
+mod links;
 mod linux;
 mod macos;
 mod manifest;
@@ -37,7 +38,7 @@ pub use rules::{explain, rules};
 pub use toolchain::Toolchain;
 pub use version::Version;
 
-use linux::Libraries;
+use links::Shipped;
 use macos::{Dylibs, Promise, Surroundings};
 use package::{Found, Package};
 
@@ -488,9 +489,8 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     let oldest = oldest_macos(packages);
     for package in packages {
         let programs = Programs::of(package);
-        let dlls = Dlls::of(package);
-        let dylibs = Dylibs::of(package);
-        let libraries = Libraries::of(package);
+        let shipped = Shipped::of(package);
+        let (dlls, dylibs, libraries) = (&shipped.dlls, &shipped.dylibs, &shipped.libraries);
         for binary in &package.binaries {
             let mut report = Report {
                 path: binary.path.clone(),
@@ -531,8 +531,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                         }
                         let label = (slices.len() > 1).then(|| arch.clone());
                         let oldest = oldest.get(arch.as_str()).copied();
-                        let around =
-                            surroundings(package, &programs, oldest, &dylibs, binary, arch);
+                        let around = surroundings(package, &programs, oldest, dylibs, binary, arch);
                         macos::judge(facts, arch, label, &around, options, &mut report);
                     }
                     report.not_checked.push(Gap::MacFunctions);
@@ -541,7 +540,7 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     }
                 }
                 Facts::Linux(facts) => {
-                    linux::judge(facts, binary, package, &libraries, options, &mut report);
+                    linux::judge(facts, binary, package, libraries, options, &mut report);
                 }
             }
             report.findings.sort_by_key(|f| f.severity);

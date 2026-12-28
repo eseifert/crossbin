@@ -45,7 +45,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
 - **Linux** programs and libraries, for all common processors.
-- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.AppImage`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Crossbin unpacks only into memory, and gives up if a package grows to more than a hundred times its size and 1 GB.
+- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.AppImage`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have.
 - **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
 Installers, disk images (`.dmg`) and other archives such as `.7z`, `.msi` and `.rpm` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
@@ -66,6 +66,16 @@ All loose files of a directory count as one package, and so do the contents of e
 - Windows files inside a macOS app are not judged, because nobody can start them there. The report says so with a line `not checked`.
 - Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Node and Ruby for Windows have none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`, `.vsix`) or by the host's DLL that they use, so check packages as they are, not unpacked.
 - The macOS versions of libraries are compared with those of other files, see [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version).
+
+### Files from strangers
+
+`crossbin check` never runs the files that it checks, and writes nothing but its report. It is meant to survive files that somebody damaged or built to do harm:
+
+- It unpacks only into memory, and gives up if a package grows to more than a hundred times its size and 1 GB. It needs little more than the size of the largest program or library as memory, at most about 1 GB for files in packages.
+- It gives up on files that name more than 2,000 libraries, for example, and says so.
+- Names of files, libraries and functions can contain anything. The text shows control characters as `\u{1b}`, for example, and lines to copy have quotes where a shell needs them. The JSON output has the exact names.
+
+There is no limit for the time. If strangers can upload files, use `timeout 60 crossbin check FILE`.
 
 ### Windows versions
 

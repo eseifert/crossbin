@@ -262,6 +262,8 @@ pub enum Error {
     Unsupported,
     /// A package of a kind that has to be unpacked first.
     Unopened,
+    /// A file in a package that would need too much memory.
+    TooLarge,
     /// The headers are damaged or use something the parser does not know.
     Malformed(String),
 }
@@ -272,6 +274,7 @@ impl fmt::Display for Error {
             Self::Io(e) => e.fmt(f),
             Self::Unsupported => f.write_str("not a Windows, macOS or Linux binary"),
             Self::Unopened => f.write_str("unpack it first, for example with 7-Zip"),
+            Self::TooLarge => f.write_str("larger than 1 GiB, so unpack the package first"),
             Self::Malformed(e) => write!(f, "damaged file: {e}"),
         }
     }

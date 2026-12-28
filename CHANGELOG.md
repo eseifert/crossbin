@@ -13,6 +13,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` opens packages inside packages, such as the `.jar` files in a `.zip` or the wheels in the download of a CI job. It stops if a package unpacks to much more than real ones do.
 - `crossbin check` also opens `.tar`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.nupkg`, `.vsix`, `.deb` and `.AppImage` files. The version of glibc that a `.deb` file asks for has to be enough for its programs.
 - `crossbin check` recognises macOS libraries whose file has another name than the one that they give themselves, as in the packages of LWJGL. They got false errors of the rule `mac-missing-dylib`.
+- The message for files over 1 GB in packages says that the package has to be unpacked first. It called them damaged.
 - Names from the files that were checked can no longer do harm: lines to copy have them in quotes if a shell could take them for something else, and characters that control a terminal are printed as `\u{1b}`, for example. Neither can they give commands to GitHub Actions.
 - **Changed:** `--format json` also lists files that could not be checked, such as damaged ones or packages that have to be unpacked first. They have no `format`, and the reason is in `not_checked`. The text says how many there are, and the summary for GitHub names them.
 - `crossbin check` says after `not checked` if it could not compare functions with those of the libraries, because a list in the file is damaged or too long.
@@ -25,7 +26,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rule `linux-needs-fuse2`: an AppImage was made with an old runtime, which does not start on new distributions such as Ubuntu 24.04.
 - New rules `linux-executable-stack` and `linux-page-size`: new versions of glibc refuse to load a library, or ARM systems with large memory pages do.
 - New rule `linux-missing-qt-plugin`: a program for Linux lacks the plugin that Qt needs for windows.
-- **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, `Finding` has `functions`, and `Gap` can no longer be copied without `clone`.
+- **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, `Finding` has `functions`, `Error` has `TooLarge`, and `Gap` can no longer be copied without `clone`.
 - The downloads contain the licences of the data that Crossbin is built with.
 
 ## 0.3.1 (2026-12-27)

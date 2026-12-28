@@ -369,7 +369,7 @@ fn read(path: &Path, data: &mut dyn Read, largest: u64) -> Result<Option<Binary>
     }
     data.take(largest - 4).read_to_end(&mut bytes)?;
     if bytes.len() as u64 == largest {
-        return Err(Error::Malformed("too large".into()));
+        return Err(Error::TooLarge);
     }
     match Binary::parse(path, &bytes) {
         Err(Error::Unsupported) => Ok(None),

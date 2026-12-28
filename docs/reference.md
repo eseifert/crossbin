@@ -135,48 +135,54 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 
 ## JSON output
 
-`--format json` prints a list with one entry for each binary, and one for each file that Crossbin could not check:
+`--format json` prints an object. Its `files` have one entry for each binary, and one for each file that Crossbin could not check:
 
 ```json
-[
-  {
-    "path": "dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe",
-    "format": "pe",
-    "arches": ["x86_64"],
-    "toolchain": "rust",
-    "findings": [
-      {
-        "rule": "win-vc-runtime",
-        "severity": "error",
-        "message": "needs vcruntime140.dll: the Visual C++ runtime, which a fresh Windows installation does not have",
-        "help": "link it statically, or ship the DLL or the redistributable",
-        "fix": {
-          "toolchain": "rust",
-          "how": "set this environment variable when building",
-          "line": "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=\"-C target-feature=+crt-static\""
+{
+  "version": 1,
+  "assumed": ["has to work on Windows 10.0.17763 and later (--min-windows)"],
+  "files": [
+    {
+      "path": "dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe",
+      "format": "pe",
+      "arches": ["x86_64"],
+      "toolchain": "rust",
+      "findings": [
+        {
+          "rule": "win-vc-runtime",
+          "severity": "error",
+          "message": "needs vcruntime140.dll: the Visual C++ runtime, which a fresh Windows installation does not have",
+          "help": "link it statically, or ship the DLL or the redistributable",
+          "fix": {
+            "toolchain": "rust",
+            "how": "set this environment variable when building",
+            "line": "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=\"-C target-feature=+crt-static\""
+          }
         }
-      }
-    ],
-    "not_checked": ["45 imported functions without a documented minimum Windows version"]
-  }
-]
+      ],
+      "not_checked": ["45 imported functions without a documented minimum Windows version"]
+    }
+  ]
+}
 ```
 
 | Field | Content |
 |---|---|
-| `path` | The file. For packages, the path of the package and the one inside it |
-| `format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
-| `arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
-| `toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
-| `findings` | Problems, errors first |
-| `findings[].rule` | One of the [rules](#rules). Use this in scripts, not the message |
-| `findings[].severity` | `error`, `warning` or `info` |
-| `findings[].arch` | The architecture concerned, only for universal binaries |
-| `findings[].message` | One sentence for people |
-| `findings[].functions` | The functions that need this version of glibc, if they are only a few. Others may need one that is older, but still too new |
-| `findings[].help` | What to do about it, if there is a hint |
-| `findings[].fix` | A line to copy, if one solves the problem in most projects: `line` is the text, `how` says where it belongs, and `toolchain` is there if the line only fits one compiler |
-| `not_checked` | Questions that the check could not answer |
+| `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
+| `assumed` | What the check took for granted, because no option says it. Empty if you name the oldest systems |
+| `files[].path` | The file. For packages, the path of the package and the one inside it |
+| `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
+| `files[].arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
+| `files[].toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
+| `files[].findings` | Problems, errors first |
+| `files[].findings[].rule` | One of the [rules](#rules). Use this in scripts, not the message |
+| `files[].findings[].severity` | `error`, `warning` or `info` |
+| `files[].findings[].arch` | The architecture concerned, only for universal binaries |
+| `files[].findings[].message` | One sentence for people |
+| `files[].findings[].functions` | The functions that need this version of glibc, if they are only a few. Others may need one that is older, but still too new |
+| `files[].findings[].help` | What to do about it, if there is a hint |
+| `files[].findings[].fix` | A line to copy, if one solves the problem in most projects: `line` is the text, `how` says where it belongs, and `toolchain` is there if the line only fits one compiler |
+| `files[].not_checked` | Questions that the check could not answer |
 
 So an empty list of `findings` alone is not a good result. If a file is damaged or cannot be read, the exit code is 2. If it only has to be unpacked first, the exit code does not change.
 

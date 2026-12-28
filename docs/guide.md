@@ -329,7 +329,7 @@ The exit code of `crossbin check` is 0 without errors, 1 with errors, and 2 if s
 
 ```console
 $ crossbin check --format json dist |
-    jq -r '.[] | .path as $path | .findings[] | select(.severity == "error") | "\($path): \(.rule)"'
+    jq -r '.files[] | .path as $path | .findings[] | select(.severity == "error") | "\($path): \(.rule)"'
 dist/mytool-1.0-linux-x64.tar.gz/mytool-1.0/mytool: linux-glibc-too-new
 dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe: win-vc-runtime
 dist/mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll: win-vc-runtime

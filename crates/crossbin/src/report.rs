@@ -139,17 +139,31 @@ fn text_of(checked: &Checked) -> Vec<String> {
 
 /// Fails for names of files that are not Unicode.
 pub fn json(checked: &[Checked]) -> serde_json::Result<String> {
-    let mut all = Vec::new();
+    let mut files = Vec::new();
     for checked in checked {
-        all.extend(checked.reports.iter().map(Entry::Report));
-        all.extend(checked.not_checked().map(|(path, reason)| Entry::File {
+        files.extend(checked.reports.iter().map(Entry::Report));
+        files.extend(checked.not_checked().map(|(path, reason)| Entry::File {
             path,
             arches: [],
             findings: [],
             not_checked: [reason],
         }));
     }
+    let all = Json {
+        version: 1,
+        assumed: checked.iter().flat_map(|c| &c.assumed).collect(),
+        files,
+    };
     Ok(serde_json::to_string_pretty(&all)? + "\n")
+}
+
+#[derive(Serialize)]
+struct Json<'a> {
+    /// Has to rise with every change that breaks scripts. New fields do not.
+    version: u32,
+    /// Each only once, because several paths can share them.
+    assumed: BTreeSet<&'a String>,
+    files: Vec<Entry<'a>>,
 }
 
 /// Files that were not checked are in the list, too. Otherwise, scripts would take

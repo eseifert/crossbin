@@ -16,6 +16,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - The message for files over 1 GB in packages says that the package has to be unpacked first. It called them damaged.
 - Names from the files that were checked can no longer do harm: lines to copy have them in quotes if a shell could take them for something else, and characters that control a terminal are printed as `\u{1b}`, for example. Neither can they give commands to GitHub Actions.
 - **Changed:** `--format json` also lists files that could not be checked, such as damaged ones or packages that have to be unpacked first. They have no `format`, and the reason is in `not_checked`. The text says how many there are, and the summary for GitHub names them.
+- **Changed:** `--format json` prints an object instead of a list. The list is now in `files`, so a script needs `.files[]` instead of `.[]`. `assumed` says which oldest systems the check took for granted, as the text does, and `version` is the version of the format.
 - `crossbin check` says after `not checked` if it could not compare functions with those of the libraries, because a list in the file is damaged or too long.
 - `crossbin check` gives up on files that would need endless time or memory because they name thousands of libraries, or because all their entries point to the same long name.
 - `crossbin check` is much faster for packages with thousands of programs and libraries, because the time no longer grows with the square of their number.

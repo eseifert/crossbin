@@ -47,8 +47,8 @@ fn lists_a_problem_of_many_files_once() {
 
     // Scripts still get every file.
     let (_, json, _) = check(dir.path(), &["--format", "json", "app"]);
-    let reports: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(reports.as_array().unwrap().len(), 6);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["files"].as_array().unwrap().len(), 6);
 }
 
 #[test]
@@ -118,7 +118,8 @@ fn no_format_hides_what_was_not_checked() {
 
     let (code, out, _) = check(dir.path(), &["--format", "json", "."]);
     assert_eq!(code, Some(2));
-    let entries: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let entries = &json["files"];
     let text = |entry: &serde_json::Value, field| entry[field].as_str().map(str::to_owned);
     let formats: Vec<_> = (entries.as_array().unwrap().iter())
         .map(|entry| (text(entry, "path").unwrap(), text(entry, "format")))
@@ -143,6 +144,30 @@ fn no_format_hides_what_was_not_checked() {
     assert_eq!(output.status.code(), Some(2));
     let summary = fs::read_to_string(summary).unwrap();
     assert_eq!(summary.matches("- **not checked**: ./").count(), 2);
+}
+
+#[test]
+fn scripts_learn_what_the_result_is_based_on() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.dll"), pe::library(&[])).unwrap();
+    fs::write(dir.path().join("b.dll"), pe::library(&[])).unwrap();
+    fs::write(dir.path().join("c.so"), elf::File::default().build()).unwrap();
+    let json = |args: &[&str]| {
+        let (_, out, _) = check(dir.path(), &[&["--format", "json"], args].concat());
+        serde_json::from_str::<serde_json::Value>(&out).unwrap()
+    };
+    let all = json(&["a.dll", "b.dll", "c.so"]);
+    assert_eq!(all["version"], 1);
+    assert_eq!(all["files"].as_array().unwrap().len(), 3);
+    let assumed = all["assumed"].as_array().unwrap();
+    let has = |i: usize, option| assumed[i].as_str().unwrap().contains(option);
+    assert!(has(0, "(--min-windows)") && has(1, "(--min-glibc)"));
+    assert_eq!(assumed.len(), 2);
+
+    let nothing = serde_json::json!([]);
+    assert_eq!(json(&["a.dll", "--min-windows", "10"])["assumed"], nothing);
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    assert_eq!(json(&["empty"])["files"], nothing);
 }
 
 #[test]

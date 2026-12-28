@@ -1,11 +1,11 @@
 ---
 name: check-windows-and-macos-binaries
-description: Check and run Windows (.exe, .dll) and macOS (Mach-O, .app, .dylib) binaries on Linux with Crossbin. Use it after cross-compiling, before publishing a release, wheel, gem or zip with such files, when users report a missing DLL, "Symbol not found", "Library not loaded", an app that is damaged or needs a newer system, and to run Windows tests of Rust, Go, C or C++ projects without a Windows machine.
+description: Check binaries for Windows (.exe, .dll), macOS (Mach-O, .app, .dylib) and Linux (ELF, .so) with Crossbin, and run Windows and macOS ones on Linux. Use it after compiling for others, before publishing a release, wheel, gem or archive with such files, when users report a missing DLL, "Symbol not found", "Library not loaded", "version GLIBC_2.34 not found", an app that is damaged or needs a newer system, and to run Windows tests of Rust, Go, C or C++ projects without a Windows machine.
 license: MPL-2.0
 compatibility: Linux. `crossbin check` needs nothing else, `crossbin run` needs Wine for Windows programs.
 ---
 
-# Check Windows and macOS binaries
+# Check binaries for Windows, macOS and Linux
 
 That a file compiles, or starts on the build machine, does not show that it starts for users. `crossbin check` reads the finished files and says why they would not. It never runs or changes them.
 
@@ -18,10 +18,10 @@ mkdir -p ~/.local/bin && curl -sSfL "https://github.com/eseifert/crossbin/releas
 ## Check
 
 1. Build the files that users get, in release mode.
-2. Check the whole directory or package, not single files, so that Crossbin sees which DLLs and libraries come along. It opens `.zip`, `.whl`, `.gem`, `.jar` and `.tar.gz` itself. Look up which systems the project promises to support, for example in its README, and name them. Without the options, Crossbin assumes Windows 10 1809, and accepts any macOS version:
+2. Check the whole directory or package, not single files, so that Crossbin sees which DLLs and libraries come along. It opens `.zip`, `.whl`, `.gem`, `.jar` and `.tar.gz` itself. Look up which systems the project promises to support, for example in its README, and name them. Without the options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.28, and accepts any macOS version:
 
    ```sh
-   crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist
+   crossbin check --min-windows 10.0.17763 --min-macos 11.0 --min-glibc 2.28 dist
    ```
 
    For Windows, `7`, `8.1`, `10` and `11` work as well as the numbers of builds.
@@ -35,10 +35,10 @@ mkdir -p ~/.local/bin && curl -sSfL "https://github.com/eseifert/crossbin/releas
 | 1 | Errors: the files do not start on some of the systems |
 | 2 | Something could not be checked, for example because there are no binaries |
 
-- `win-unknown-dll` is only a warning, but often a DLL that somebody forgot to ship. Find out where it comes from.
+- `win-unknown-dll` and `linux-missing-library` are only warnings, but often a library that somebody forgot to ship. Find out where it comes from.
 - `not checked` is not a mistake. Functions without a documented version mostly belong to the C runtime or are old, but a new one can hide among them. Look closer only if the program uses very new functions of Windows.
 - Files inside installers and in packages listed as skipped (`.dmg`, `.msi`, `.7z`) were not checked at all. Unpack those into an empty directory, for example with `7z x`, and check that.
-- Do not make errors disappear with `--ignore`, or by raising `--min-windows` or `--min-macos`, unless the user agrees. Both change what is promised to users.
+- Do not make errors disappear with `--ignore`, or by raising `--min-windows`, `--min-macos` or `--min-glibc`, unless the user agrees. All of them change what is promised to users.
 - The text output is made for you. Use `--format json` only for scripts.
 
 ## Run

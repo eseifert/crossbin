@@ -10,9 +10,13 @@ It does not see:
 - when a function appeared in Windows, if Microsoft's data does not say so. The report counts these functions as "not checked", including those of DLLs that are not part of Windows
 - functions that a file imports by number instead of by name. They are not counted
 - when a function appeared in macOS, because there is no free data about it. The C++ library is an exception, as LLVM documents its changes
+- the libraries of Linux that a program loads by itself, and whether those that every distribution offers, such as `libX11.so.6`, are installed. The report lists them as "not checked"
+- whether a script tells a Linux program where its libraries are. The report says so if it matters
 - who has signed a macOS file. Crossbin only notices if there is no signature, or if the file was changed afterwards
 - whether Windows and macOS trust the program after a download. For macOS, Apple has to notarise it
 - mistakes in the program itself
+
+For Linux, we compared the results with the tools that come with it. In 2338 files, among them those of Blender, FreeCAD, Neovim, OpenCV, PowerShell and VSCodium, Crossbin found the same newest version of glibc as `objdump`.
 
 ## `crossbin run`
 

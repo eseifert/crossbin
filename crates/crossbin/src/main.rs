@@ -52,7 +52,8 @@ Examples:
 For Go, CMake and Meson, see
 https://github.com/eseifert/crossbin/blob/main/docs/guide.md";
 
-/// Check Windows, macOS and Linux binaries, and run them on Linux.
+/// Find out why binaries for Windows, macOS and Linux would not start elsewhere,
+/// and run them on Linux.
 #[derive(Parser)]
 #[command(version, after_help = MORE)]
 struct Cli {

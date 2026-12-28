@@ -23,15 +23,15 @@ Put everything that you want to publish into one directory, and check it as a wh
 crossbin check dist
 ```
 
-Crossbin looks at all Windows and macOS binaries in there, also inside packages, and skips everything else.
+Crossbin looks at all binaries for Windows, macOS and Linux in there, also inside packages, and skips everything else.
 
 Say which systems you want to support:
 
 ```sh
-crossbin check --min-windows 10.0.19045 --min-macos 11.0 dist
+crossbin check --min-windows 10.0.19045 --min-macos 11.0 --min-glibc 2.31 dist
 ```
 
-Without these options, Crossbin assumes Windows 10 1809. For macOS it warns if a library needs a newer version than the other files, which usually means that a setting was forgotten. The [reference](reference.md#windows-versions) lists the numbers of Windows versions.
+Without these options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.28, which RHEL 8 has. For macOS it warns if a library needs a newer version than the other files, which usually means that a setting was forgotten. The [reference](reference.md#windows-versions) lists the numbers of Windows versions, and [`linux-glibc-too-new`](../crates/crossbin-check/RULES.md#linux-glibc-too-new) tells which distribution has which glibc.
 
 Each problem comes with a hint. `crossbin explain RULE` tells more about it, with the settings for common compilers. The same text is [here](../crates/crossbin-check/RULES.md).
 
@@ -313,7 +313,7 @@ You can also copy the directory yourself, to `.claude/skills` for Claude Code, o
 An agent uses the skill when the task fits its description. To have every release build checked, say so in the project's `AGENTS.md` or `CLAUDE.md`:
 
 ```markdown
-After changing the build or its dependencies, build the release files and run `crossbin check --min-windows 10.0.17763 --min-macos 11.0 dist`. Solve what it reports, and do not use `--ignore` without asking. `crossbin explain RULE` tells more.
+After changing the build or its dependencies, build the release files and run `crossbin check --min-windows 10.0.17763 --min-macos 11.0 --min-glibc 2.28 dist`. Solve what it reports, and do not use `--ignore` without asking. `crossbin explain RULE` tells more.
 ```
 
 What makes this work without the skill, too:
@@ -330,6 +330,7 @@ The exit code of `crossbin check` is 0 without errors, 1 with errors, and 2 if s
 ```console
 $ crossbin check --format json dist |
     jq -r '.[] | .path as $path | .findings[] | select(.severity == "error") | "\($path): \(.rule)"'
+dist/mytool-1.0-linux-x64.tar.gz/mytool-1.0/mytool: linux-glibc-too-new
 dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe: win-vc-runtime
 dist/mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll: win-vc-runtime
 ```

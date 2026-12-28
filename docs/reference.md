@@ -312,5 +312,6 @@ Crossbin itself runs on Linux.
 | Windows arm64 | yes | no |
 | macOS x86-64 | yes | with Darling, tested with nightly builds of December 2026 |
 | macOS arm64 | yes | no |
+| Linux, all common processors | yes | started directly, if this computer can |
 
 The library [`crossbin-check`](https://docs.rs/crossbin-check) also works on Windows.

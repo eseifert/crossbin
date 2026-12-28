@@ -1,6 +1,6 @@
 # crossbin-check
 
-Finds out why a Windows or macOS binary would not start on somebody else's computer, without running it: missing DLLs and libraries, functions and system versions that are too new, missing signatures. It works on Linux and Windows and needs no other tools.
+Finds out why a Windows, macOS or Linux binary would not start on somebody else's computer, without running it: missing DLLs and libraries, functions and system versions that are too new, missing signatures. It works on Linux and Windows and needs no other tools.
 
 This is the library behind `crossbin check`. If you want a program for the command line, take [Crossbin](https://github.com/eseifert/crossbin) itself.
 

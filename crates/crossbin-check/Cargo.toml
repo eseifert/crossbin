@@ -1,11 +1,11 @@
 [package]
 name = "crossbin-check"
-description = "Finds load-time problems in Windows and macOS binaries without running them"
+description = "Finds load-time problems in Windows, macOS and Linux binaries without running them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-keywords = ["windows", "macos", "pe", "mach-o", "compatibility"]
+keywords = ["pe", "mach-o", "elf", "glibc", "compatibility"]
 categories = ["development-tools"]
 # The Windows API data is under the MIT licence, see data/LICENSE-MICROSOFT, and
 # the data about the C++ library of macOS under the last one, see data/LICENSE-LLVM.

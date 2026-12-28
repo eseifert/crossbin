@@ -1,19 +1,24 @@
 # Crossbin
 
-**Find out on Linux what would keep your Windows and macOS programs from starting, and run their tests.**
+**Find out on Linux what would keep your programs from starting on Windows, macOS and other people's Linux, and run their tests.**
 
-You build programs, libraries or packages for Windows and macOS, but you work on Linux. Compiling them is only the first half. Crossbin tells you why the result would not start on somebody else's computer, and runs it, or its tests, through [Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).
+You build programs, libraries or packages for others, and you work on Linux. Compiling them is only the first half. Crossbin tells you why the result would not start on somebody else's computer, and runs Windows and macOS programs, or their tests, through [Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).
 
 It looks at finished files, so it does not matter whether they were written in Rust, Go, C, C++ or anything else that produces native code, or which system built them.
 
 ```console
 $ crossbin check --min-macos 11.0 dist
-dist: 5 binaries, 3 will not run everywhere
+dist: 6 binaries, 4 will not run everywhere
   error: needs vcruntime140.dll: the Visual C++ runtime, which a fresh Windows installation does not have (win-vc-runtime)
     in mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe, mytool-1.0-x64-mingw-ucrt.gem/lib/mytool/mytool.dll
     help: link it statically, or ship the DLL or the redistributable
     fix for Rust: set this environment variable when building
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+  error: needs glibc 2.34, but 2.28 has to work (linux-glibc-too-new)
+    in mytool-1.0-linux-x64.tar.gz/mytool-1.0/mytool
+    help: build it on a system with an old glibc; newer ones run it, too
+    fix for Rust: with https://github.com/rust-cross/cargo-zigbuild
+      cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28
   error: requires macOS 26.0, but 11.0 has to work (mac-min-version)
     in php_mytool-1.0-macos-arm64.tgz/mytool.so
     help: choose the oldest version when building
@@ -22,13 +27,14 @@ dist: 5 binaries, 3 will not run everywhere
   info: needs vcruntime140.dll, which Python for Windows brings along (win-host-runtime)
     in mytool-1.0-py3-none-win_amd64.whl/mytool/mytool.dll
   assumed: has to work on Windows 10.0.17763 and later (--min-windows)
+  assumed: has to work with glibc 2.28 and later, unless the name of a wheel promises something else (--min-glibc)
   not checked: 109 imported functions without a documented minimum Windows version
   not checked: whether the oldest macOS version has every system function it uses, apart from C++
 ```
 
 `not checked` names what Crossbin could not find out. It is not a mistake in your files.
 
-Tests rarely find the errors above, because the computer that builds has the missing files. GitHub's Windows machines, for example, have the Visual C++ runtime installed.
+Tests rarely find the errors above, because the computer that builds has the missing files. GitHub's Windows machines, for example, have the Visual C++ runtime installed, and a new Linux has a new C library.
 
 Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and prints the line that solves the problem in most projects. You decide where it belongs. `crossbin explain win-vc-runtime` tells more.
 
@@ -47,17 +53,19 @@ Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and print
 - DLLs that Windows does not have, such as the runtimes of Visual C++ and MinGW
 - other DLLs that are neither in the package nor known as part of Windows, as a warning
 - Windows functions and macOS versions that are newer than what you want to support
-- macOS libraries that exist only on the build machine, for example from Homebrew
+- programs for Linux that need a newer C or C++ library than older distributions have, or a system with musl or Nix
+- macOS and Linux libraries that exist only on the build machine, for example from Homebrew
 - libraries in the package that do not fit: for another processor, from another version, or older than the compiler
 - Qt programs without the plugin that they need to start
 - macOS files without a signature, or changed after they were signed, which Macs with Apple silicon refuse to run
+- Linux libraries that new versions of glibc, or ARM systems with large memory pages, refuse to load
 
 It opens `.whl`, `.gem`, `.jar`, `.zip`, `.tar.gz` and `.tgz` files, and knows what Python, Java and PHP bring along for their extensions.
 
 ## What it does not do
 
 - **It does not prove that a program works.** A clean report means that none of the problems above were found.
-- **It does not replace Windows and macOS.** Wine and Darling behave differently in places, see [How far to trust the results](https://github.com/eseifert/crossbin/blob/main/docs/accuracy.md). Test on the real systems before a release.
+- **It does not replace the real systems.** Wine and Darling behave differently in places, see [How far to trust the results](https://github.com/eseifert/crossbin/blob/main/docs/accuracy.md). Test on the real systems before a release.
 - **It does not compile, and does not change your files.** It works with whatever compiler you use.
 - **It is not a sandbox.** Programs that you run can reach all your files.
 - **It does not tell whether Windows and macOS trust your program.** macOS blocks downloaded programs that Apple has not notarised, and Windows may warn about unknown publishers.

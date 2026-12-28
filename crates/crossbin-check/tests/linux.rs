@@ -238,6 +238,16 @@ fn opens_app_images() {
     assert_eq!(paths, [&path, &app, &library]);
     assert_eq!(checked.reports[0].not_checked, []);
 
+    // Old ones begin with a program that loads a library of the system.
+    let mut old = sample_app_image();
+    let page = b"libfuse.so.2\0";
+    old[64 + 3 * 56..][..page.len()].copy_from_slice(page);
+    let old_path = dir.path().join("old.appimage");
+    fs::write(&old_path, old).unwrap();
+    let checked = check_all(&old_path, &Options::default());
+    let old = expect("old.appimage", "linux-needs-fuse2", Severity::Warning);
+    assert_eq!(findings(&checked)[0], old);
+
     // Without its name, it is a program like any other.
     let renamed = dir.path().join("a");
     fs::rename(&path, &renamed).unwrap();

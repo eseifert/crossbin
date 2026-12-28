@@ -294,6 +294,12 @@ It is only a *warning* if the path is relative, because the program starts as lo
 
 A program that is linked statically with musl runs everywhere. Rust does this for `x86_64-unknown-linux-musl`, and GCC with `-static`.
 
+## `linux-needs-fuse2`
+
+*warning.* The AppImage needs the library `libfuse.so.2`, which many new distributions no longer install, such as Ubuntu since 22.04. There, the AppImage only says "AppImages require FUSE to run".
+
+Every AppImage begins with a small program, the runtime, and the [new one](https://github.com/AppImage/type2-runtime) needs no library. The current [appimagetool](https://github.com/AppImage/appimagetool) uses it by itself. It replaces the one from AppImageKit, which is no longer developed. With the old one, users can install `libfuse2` (`libfuse2t64` since Ubuntu 24.04), or start the AppImage with `--appimage-extract-and-run`.
+
 ## `linux-executable-stack`
 
 *error* or *warning*. The library asks for a stack that may contain code. glibc 2.41 and later refuse to load such a library into a running program: "cannot enable executable stack". It is an *error* if no other file in the package names the library, because then only a running program can load it, as Python does with its modules. Otherwise, it is a *warning*.

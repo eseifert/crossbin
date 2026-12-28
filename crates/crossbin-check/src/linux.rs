@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use memchr::memmem;
 use object::{
     Endianness, FileKind, StringTable, elf,
     read::elf::{Dyn, FileHeader, ProgramHeader, Sym},
@@ -43,6 +44,8 @@ pub(crate) struct Facts {
     starts_qt: bool,
     /// It is the beginning of an AppImage, with the files behind it.
     app_image: bool,
+    /// It loads the second version of FUSE by itself.
+    loads_fuse2: bool,
     /// Another system than Linux.
     system: Option<&'static str>,
 }
@@ -107,6 +110,7 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     let code_by_default = [elf::EM_386, elf::EM_X86_64].contains(&header.e_machine(endian));
     found.executable_stack = stack.unwrap_or(code_by_default);
     found.app_image = matches!(data.get(8..11), Some([b'A', b'I', 1 | 2]));
+    found.loads_fuse2 = found.app_image && memmem::find(data, b"libfuse.so.2\0").is_some();
     found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
     found.largest_page = largest_page;
     found.alignment = alignment;
@@ -662,6 +666,16 @@ impl File<'_> {
 
     /// Whether the files in an AppImage can be reached.
     fn check_app_image(&self, report: &mut Report) {
+        if self.facts.loads_fuse2 {
+            report.findings.push(finding(
+                "linux-needs-fuse2",
+                Severity::Warning,
+                "is an AppImage that needs libfuse.so.2, which new distributions do not install"
+                    .into(),
+                "make it with a newer runtime, which needs no library",
+                None,
+            ));
+        }
         // Otherwise, the files belong to the same package.
         let files = self.package.files.as_ref().map_or(0, BTreeSet::len);
         let is_open = self.package.root.as_ref() == Some(&self.binary.path) && files > 1;

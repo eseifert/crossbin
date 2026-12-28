@@ -18,6 +18,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - **Changed:** `crossbin check` also checks programs and libraries for Linux, which it skipped before. New rules `linux-glibc-too-new` and `linux-libstdcxx-too-new`: a file needs a newer glibc or C++ library than the oldest systems have. `--min-glibc`, or `min-glibc` in the GitHub action, sets the version, and the default is 2.28. If few functions need that version, the report names them. `linux-wrong-library`: a library in the package does not have a version that is needed.
 - New rules `linux-missing-library` and `linux-foreign-library`: a file for Linux needs a library that is not in the package and has other names on other distributions, or that is only on the computer that built it.
 - New rules `linux-foreign-interpreter` and `linux-needs-musl`: a program for Linux only starts on systems with Nix, Guix or Conda, or only on those with musl, such as Alpine Linux.
+- New rule `linux-needs-fuse2`: an AppImage was made with an old runtime, which does not start on new distributions such as Ubuntu 24.04.
 - New rules `linux-executable-stack` and `linux-page-size`: new versions of glibc refuse to load a library, or ARM systems with large memory pages do.
 - New rule `linux-missing-qt-plugin`: a program for Linux lacks the plugin that Qt needs for windows.
 - **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, `Finding` has `functions`, and `Gap` can no longer be copied without `clone`.

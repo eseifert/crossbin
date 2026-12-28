@@ -692,14 +692,16 @@ fn admits_what_only_the_whole_installation_can_tell() {
         ];
         macho::library(ARM64, &commands)
     };
-    let id = [
-        macho::min_version(11),
-        macho::signature(),
-        macho::path(ID_DYLIB, "@rpath/core.so"),
-    ];
+    let named = |name| {
+        let id = macho::path(ID_DYLIB, name);
+        macho::library(ARM64, &[macho::min_version(11), macho::signature(), id])
+    };
     let files = [
         // Python loads it before, and macOS then goes by the name.
-        ("a/core.so", macho::library(ARM64, &id)),
+        ("a/core.so", named("@rpath/core.so")),
+        // Java libraries often have another file name than their own name.
+        ("a/libz.dylib", named("@rpath/libz.0.dylib")),
+        ("a/j.dylib", library("@rpath/libz.0.dylib", "@loader_path/")),
         (
             "a/more.so",
             library("@rpath/core.so", "@loader_path/../lib"),
@@ -722,6 +724,7 @@ fn admits_what_only_the_whole_installation_can_tell() {
     assert_eq!(
         all,
         [
+            expect("a/j.dylib", "mac-missing-dylib", Severity::Warning),
             expect("a/more.so", "mac-missing-dylib", Severity::Warning),
             expect("a/typo.so", "mac-missing-dylib", Severity::Error),
             expect(

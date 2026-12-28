@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     ffi::OsStr,
     path::{Path, PathBuf},
 };
@@ -69,7 +69,8 @@ enum Signature {
     Outdated,
 }
 
-/// The libraries of a package by the name of the file.
+/// The libraries of a package by the name of the file, and by the one that they
+/// give themselves, as some projects rename them.
 pub(crate) struct Dylibs<'a> {
     files: HashMap<&'a OsStr, Vec<&'a Binary>>,
     /// The package has a plugin that Qt needs for windows.
@@ -80,7 +81,11 @@ impl<'a> Dylibs<'a> {
     pub fn of(package: &'a Package) -> Self {
         let mut files: HashMap<_, Vec<_>> = HashMap::new();
         for binary in &package.binaries {
-            if let Some(name) = binary.path.file_name() {
+            let own = binary.macos_slices().iter();
+            let own =
+                own.filter_map(|(_, facts)| Path::new(facts.install_name.as_ref()?).file_name());
+            let names: BTreeSet<&OsStr> = binary.path.file_name().into_iter().chain(own).collect();
+            for name in names {
                 files.entry(name).or_default().push(binary);
             }
         }

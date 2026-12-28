@@ -340,9 +340,14 @@ impl Binary {
     }
 
     fn macos(&self, arch: &str) -> Option<&macos::Facts> {
+        let mut slices = self.macos_slices().iter();
+        Some(&slices.find(|slice| slice.0 == arch)?.1)
+    }
+
+    fn macos_slices(&self) -> &[(String, macos::Facts)] {
         match &self.facts {
-            Facts::MacOs(slices) => Some(&slices.iter().find(|slice| slice.0 == arch)?.1),
-            _ => None,
+            Facts::MacOs(slices) => slices,
+            _ => &[],
         }
     }
 
@@ -623,15 +628,16 @@ fn app_of(file: &Path) -> Option<&Path> {
 /// The architectures of the programs that load a library, if they are known and
 /// the library has at least one of them. Nobody loads its other parts.
 fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> {
-    fn slices(binary: &Binary) -> impl Iterator<Item = &(String, macos::Facts)> {
-        match &binary.facts {
-            Facts::MacOs(slices) => slices.iter(),
-            _ => [].iter(),
-        }
-    }
     let app = app_of(&library.path);
-    let own: BTreeSet<&str> = slices(library).map(|(arch, _)| arch.as_str()).collect();
-    if own.len() < 2 || slices(library).any(|(_, facts)| facts.program) {
+    let own: BTreeSet<&str> = (library.macos_slices().iter())
+        .map(|(arch, _)| arch.as_str())
+        .collect();
+    if own.len() < 2
+        || library
+            .macos_slices()
+            .iter()
+            .any(|(_, facts)| facts.program)
+    {
         return None;
     }
     let used: BTreeSet<String> = package
@@ -639,7 +645,7 @@ fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> 
         .iter()
         // An app may contain helpers for more systems than it runs on itself.
         .filter(|other| app.is_none_or(|app| other.dir() == app.join("Contents/MacOS")))
-        .flat_map(slices)
+        .flat_map(Binary::macos_slices)
         .filter(|(_, facts)| facts.program)
         .map(|(arch, _)| arch.clone())
         .collect();

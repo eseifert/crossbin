@@ -185,6 +185,8 @@ pub enum Gap {
     /// The package has the libraries that a Linux file needs, but the file does not
     /// say where. Often, a script sets `LD_LIBRARY_PATH`.
     LibraryPath,
+    /// The list of functions that the file offers or needs is damaged or too long.
+    Names,
     /// The files inside of an AppImage. Crossbin opens it if its name ends with
     /// `.AppImage` and it contains a SquashFS image.
     AppImageFiles,
@@ -226,6 +228,9 @@ impl fmt::Display for Gap {
             }
             Self::LibraryPath => f.write_str(
                 "whether something tells Linux programs where the libraries of the package are, such as a script with LD_LIBRARY_PATH",
+            ),
+            Self::Names => f.write_str(
+                "whether the libraries have all functions that are needed, because a list in this file is damaged or too long",
             ),
             Self::AppImageFiles => f.write_str(
                 "the files inside of the AppImage; its name has to end with .AppImage, and only SquashFS images can be opened",
@@ -448,6 +453,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     report.not_checked.push(Gap::WindowsFilesInApp);
                 }
                 Facts::Windows(facts) => {
+                    if facts.unread_names {
+                        report.not_checked.push(Gap::Names);
+                    }
                     if facts.packed {
                         report.not_checked.push(Gap::PackedFiles);
                     }
@@ -471,6 +479,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                         macos::judge(facts, arch, label, &around, options, &mut report);
                     }
                     report.not_checked.push(Gap::MacFunctions);
+                    if slices.iter().any(|(_, facts)| facts.unread_names) {
+                        report.not_checked.push(Gap::Names);
+                    }
                 }
                 Facts::Linux(facts) => {
                     linux::judge(facts, binary, package, &libraries, options, &mut report);

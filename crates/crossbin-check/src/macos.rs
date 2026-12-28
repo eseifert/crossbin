@@ -16,7 +16,10 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Binary, Error, Finding, Fix, Format, Options, Report, Severity, Toolchain, Version, arch_name,
-    libcxx, names::Names, package::Package, qt, shell_word, shorten,
+    libcxx,
+    names::{Limit, Names},
+    package::Package,
+    qt, shell_word, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
@@ -40,6 +43,7 @@ pub(crate) struct Facts {
     install_name: Option<String>,
     /// The names of what others can use, if they are readable.
     exports: Option<Names>,
+    pub unread_names: bool,
     rpaths: Vec<String>,
     /// What it needs from the C++ library of macOS that not every version has.
     recent: Vec<(Version, String)>,
@@ -611,15 +615,19 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
                 });
             }
             LoadCommandVariant::Symtab(table) => {
-                symbols = needed_symbols::<Mach>(table, endian, data).unwrap_or_default();
+                let needed = needed_symbols::<Mach>(table, endian, data);
+                found.unread_names |= needed.is_err();
+                symbols = needed.unwrap_or_default();
             }
             LoadCommandVariant::DyldInfo(info) => {
                 found.exports = info.exports_trie(endian, data).ok().and_then(exports);
+                found.unread_names |= found.exports.is_none();
             }
             LoadCommandVariant::LinkeditData(part)
                 if command.cmd() == macho::LC_DYLD_EXPORTS_TRIE =>
             {
                 found.exports = part.exports_trie(endian, data).ok().and_then(exports);
+                found.unread_names |= found.exports.is_none();
             }
             LoadCommandVariant::Rpath(rpath) => {
                 found.rpaths.push(text(command.string(endian, rpath.path)?));
@@ -628,7 +636,9 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
         }
     }
     // The number of the library has no space for more.
-    if found.dylibs.len() <= macho::MAX_LIBRARY_ORDINAL.into() {
+    if found.dylibs.len() > macho::MAX_LIBRARY_ORDINAL.into() {
+        found.unread_names = true;
+    } else {
         for (library, symbol) in symbols {
             let Some(dylib) = found.dylibs.get_mut(library) else {
                 continue;
@@ -653,14 +663,17 @@ fn needed_symbols<Mach: MachHeader<Endian = Endianness>>(
 ) -> Result<Vec<(usize, String)>, Error> {
     let table = table.symbols::<Mach, _>(endian, data)?;
     let mut needed = Vec::new();
+    let mut limit = Limit::default();
     for symbol in table.iter() {
         let library = symbol.library_ordinal(endian);
         if symbol.is_undefined()
             && !library.is_reserved()
             && symbol.n_desc(endian).0 & macho::N_WEAK_REF.0 == 0
         {
-            let name = String::from_utf8_lossy(symbol.name(endian, table.strings())?);
-            needed.push((usize::from(library.0) - 1, name.into_owned()));
+            let name = symbol.name(endian, table.strings())?;
+            limit.count(name)?;
+            let name = String::from_utf8_lossy(name).into_owned();
+            needed.push((usize::from(library.0) - 1, name));
         }
     }
     Ok(needed)

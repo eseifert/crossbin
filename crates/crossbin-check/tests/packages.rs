@@ -639,6 +639,38 @@ fn compares_programs_with_the_dylibs_of_the_package() {
 }
 
 #[test]
+fn says_when_it_cannot_compare_functions() {
+    let is_told = |name, data: &[u8]| {
+        let dir = directory(&[(name, data.to_vec())]);
+        let checked = check_all(&dir.path().join(name), &Options::default());
+        checked.reports[0].not_checked.contains(&Gap::Names)
+    };
+    // Replaces the four bytes that say where the name `_one` is.
+    let damaged = |file: &[u8], place: u32| {
+        let mut file = file.to_vec();
+        let at = memchr::memmem::rfind(&file, &place.to_le_bytes()).unwrap();
+        file[at..at + 4].fill(0xff);
+        file
+    };
+    let good = pe::export(pe::library(&[]), &["_one"]);
+    let name = 0x1000 + (good.len() - "_one\0".len() - 0x400) as u32;
+    assert!(!is_told("a.dll", &good));
+    assert!(is_told("a.dll", &damaged(&good, name)));
+
+    let path = macho::path(macho::LOAD_DYLIB, "@rpath/liba.dylib");
+    let library = macho::library(macho::ARM64, &[macho::min_version(11), path]);
+    let good = macho::with_symbols(library, &[(1, "_one")], &["_two"]);
+    assert!(!is_told("b.dylib", &good));
+    let symbol = [1, 0, 0, 0, 1, 0, 0, 1];
+    let at = memchr::memmem::find(&good, &symbol).unwrap();
+    let mut bad = good.clone();
+    bad[at..at + 4].fill(0xff);
+    assert!(is_told("b.dylib", &bad));
+    // The list of its own functions is at the end.
+    assert!(is_told("b.dylib", &good[..good.len() - 3]));
+}
+
+#[test]
 fn misses_the_plugin_that_qt_needs() {
     let app_with_library = || {
         let mut library = pe::build(&[("Qt6Widgets.dll", &["??0QApplication@@Q"])], (6, 0));

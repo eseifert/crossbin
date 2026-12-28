@@ -48,6 +48,7 @@ pub(crate) struct Facts {
     pub packed: bool,
     /// The names of the functions that others can use, if they are readable.
     exports: Option<Names>,
+    pub unread_names: bool,
     /// Side-by-side assemblies that the manifest asks for, if there is one.
     pub assemblies: Option<Vec<String>>,
     /// A program rather than a library.
@@ -77,6 +78,7 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
     let characteristics = file.nt_headers().file_header().characteristics.get(LE);
     let program = characteristics.0 & pe::IMAGE_FILE_DLL.0 == 0;
     let manifest = manifest(file, if program { 1 } else { 2 });
+    let exports = exports(file).ok();
     Ok(Facts {
         declared: Version::new(
             header.major_subsystem_version().into(),
@@ -92,7 +94,8 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
         version: None,
         hybrid: is_hybrid(file).unwrap_or_default(),
         packed: is_packed(file),
-        exports: exports(file).ok(),
+        unread_names: exports.is_none(),
+        exports,
         assemblies: manifest.map(|xml| Manifest::parse(xml).needs),
         program,
     })

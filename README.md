@@ -23,7 +23,7 @@ dist: 5 binaries, 3 will not run everywhere
     in mytool-1.0-py3-none-win_amd64.whl/mytool/mytool.dll
   assumed: has to work on Windows 10.0.17763 and later (--min-windows)
   not checked: 109 imported functions without a documented minimum Windows version
-  not checked: whether every system function it uses exists on the oldest macOS version
+  not checked: whether the oldest macOS version has every system function it uses, apart from C++
 ```
 
 `not checked` names what Crossbin could not find out. It is not a mistake in your files.
@@ -150,4 +150,4 @@ To help, see [Contributing](https://github.com/eseifert/crossbin/blob/main/CONTR
 
 Crossbin is under the [Mozilla Public License 2.0](https://github.com/eseifert/crossbin/blob/main/LICENSE). You can use it for software under any licence and build it into other programs, closed ones included. If you distribute changed versions of its files, those files stay under the MPL.
 
-The Windows API data comes from Microsoft and is under the [MIT licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-MICROSOFT).
+The Windows API data comes from Microsoft and is under the [MIT licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-MICROSOFT). The data about the C++ library of macOS comes from LLVM and is under the [Apache License 2.0 with LLVM exceptions](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-LLVM).

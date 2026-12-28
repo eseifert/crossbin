@@ -26,6 +26,13 @@ cargo test
 
 `crates/crossbin-check/data/win32-api-versions.tsv` is generated from Microsoft's `windows-bindgen` crate (MIT OR Apache-2.0), see `tools/win-api-versions`. Do not edit it.
 
+`crates/crossbin-check/data/libcxx-macos-versions.tsv` is generated from a changelog of LLVM (Apache 2.0 with LLVM exceptions), see `tools/libcxx-versions`. For a new version of LLVM, also compare the table at the top of the tool with the header that is named there:
+
+```sh
+curl -O https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.8/libcxx/lib/abi/CHANGELOG.TXT
+cargo run --package libcxx-versions -- CHANGELOG.TXT > crates/crossbin-check/data/libcxx-macos-versions.tsv
+```
+
 Add every change that users notice to `CHANGELOG.md`. In Markdown files and commit messages, write each paragraph and list item as one line. Keep commits small enough to review, with the documentation of the change in the same commit.
 
 ## Wine and Darling

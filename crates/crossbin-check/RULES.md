@@ -135,6 +135,29 @@ Set the oldest version that you support when you build:
 | Clang | `-mmacosx-version-min=11.0` |
 | Go | Not possible. It depends on the version of Go: with 1.27, programs need macOS 13 |
 
+## `mac-api-too-new`
+
+*error.* The file uses something from the C++ library that the oldest macOS version does not have. There, macOS stops the program with "Symbol not found". The oldest version is the one that the file itself, `Info.plist` or the name of the package promises, or `--min-macos` if that is newer.
+
+The parts of C++ that this concerns most often:
+
+| Part of C++ | macOS |
+|---|---|
+| `std::filesystem` | 10.15 |
+| `std::to_chars` for floating-point numbers | 13.3 |
+| `std::pmr` | 14.0 |
+| `std::from_chars` for floating-point numbers | 26.0 |
+
+Clang usually refuses to compile such code for an older macOS. It does not notice `std::pmr`, and it notices nothing if `_LIBCPP_DISABLE_AVAILABILITY` is defined or if the headers come from another LLVM than Apple's, for example from Homebrew.
+
+Do without this part of C++, or build for the newer macOS:
+
+```sh
+export MACOSX_DEPLOYMENT_TARGET=14.0
+```
+
+The data comes from [LLVM](https://github.com/llvm/llvm-project/blob/main/libcxx/lib/abi/CHANGELOG.TXT). Nothing is known about other functions of macOS.
+
 ## `mac-no-version`
 
 *warning.* The file does not say which version of macOS it needs. Pass `-platform_version` or `-macosx_version_min` to the linker.

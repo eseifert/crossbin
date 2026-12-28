@@ -6,6 +6,7 @@
 #![warn(missing_docs)]
 
 mod host;
+mod libcxx;
 mod macos;
 mod manifest;
 mod names;
@@ -148,7 +149,8 @@ pub struct Report {
 pub enum Gap {
     /// So many imported functions have no documented minimum Windows version.
     WindowsFunctions(usize),
-    /// Nothing is known about when functions of macOS appeared.
+    /// Apart from the C++ library, nothing is known about when functions of macOS
+    /// appeared.
     MacFunctions,
     /// The file is an installer, or a program that unpacks itself.
     PackedFiles,
@@ -165,7 +167,7 @@ impl fmt::Display for Gap {
                 "{count} imported functions without a documented minimum Windows version"
             ),
             Self::MacFunctions => f.write_str(
-                "whether every system function it uses exists on the oldest macOS version",
+                "whether the oldest macOS version has every system function it uses, apart from C++",
             ),
             Self::PackedFiles => f.write_str(
                 "the files packed into an installer; unpack it first, for example with 7-Zip",

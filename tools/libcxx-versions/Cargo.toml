@@ -1,0 +1,10 @@
+[package]
+name = "libcxx-versions"
+description = "Regenerates crossbin-check's table of minimum macOS versions per C++ function"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

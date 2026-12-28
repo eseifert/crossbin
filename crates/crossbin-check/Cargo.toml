@@ -7,8 +7,9 @@ rust-version.workspace = true
 repository.workspace = true
 keywords = ["windows", "macos", "pe", "mach-o", "compatibility"]
 categories = ["development-tools"]
-# The Windows API data is under the MIT licence, see data/LICENSE-MICROSOFT.
-license = "MPL-2.0 AND MIT"
+# The Windows API data is under the MIT licence, see data/LICENSE-MICROSOFT, and
+# the data about the C++ library of macOS under the last one, see data/LICENSE-LLVM.
+license = "MPL-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception"
 
 [dependencies]
 flate2.workspace = true

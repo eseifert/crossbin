@@ -130,6 +130,35 @@ fn compares_the_declared_windows_version() {
 }
 
 #[test]
+fn knows_when_macos_got_parts_of_the_cpp_library() {
+    let build = |library, minimum, needs: &[(u8, &str)]| {
+        let commands = [
+            macho::min_version(minimum),
+            macho::path(macho::LOAD_DYLIB, library),
+        ];
+        macho::with_symbols(macho::build(macho::X86_64, &commands), needs, &[])
+    };
+    let system = "/usr/lib/libc++.1.dylib";
+    let pmr = [
+        (1, "__ZNSt3__15mutex4lockEv"),
+        (1, "__ZNSt3__13pmr15memory_resourceD2Ev"),
+    ];
+    let error = [("mac-api-too-new", Severity::Error)];
+    let found = |binary: &[u8], oldest| {
+        let mut found = rules(&check_with(binary, &[], &options("10.0", oldest)));
+        found.retain(|(rule, _)| *rule == "mac-api-too-new");
+        found
+    };
+    assert_eq!(found(&build(system, 13, &pmr), None), error);
+    assert_eq!(found(&build(system, 13, &pmr[..1]), None), []);
+    assert_eq!(found(&build(system, 14, &pmr), None), []);
+    // Nobody wants to run it on macOS 13.
+    assert_eq!(found(&build(system, 13, &pmr), Some("14")), []);
+    // Some projects bring the library along.
+    assert_eq!(found(&build("@rpath/libc++.1.dylib", 13, &pmr), None), []);
+}
+
+#[test]
 fn compares_the_declared_macos_version() {
     let binary = macho::build(macho::X86_64, &[macho::min_version(14)]);
     let found = |min| rules(&check_with(&binary, &[], &options("10.0", min)));

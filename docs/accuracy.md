@@ -9,7 +9,7 @@ It does not see:
 - DLLs and functions that a program looks up only while it runs, with `LoadLibrary`, `GetProcAddress` or `dlopen`
 - when a function appeared in Windows, if Microsoft's data does not say so. The report counts these functions as "not checked", including those of DLLs that are not part of Windows
 - functions that a file imports by number instead of by name. They are not counted
-- when a function appeared in macOS, because there is no free data about it
+- when a function appeared in macOS, because there is no free data about it. The C++ library is an exception, as LLVM documents its changes
 - who has signed a macOS file. Crossbin only notices if there is no signature, or if the file was changed afterwards
 - whether Windows and macOS trust the program after a download. For macOS, Apple has to notarise it
 - mistakes in the program itself

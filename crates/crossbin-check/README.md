@@ -27,4 +27,4 @@ for (path, error) in &checked.failures {
 
 `explain` tells more about a rule, see also [all rules](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/RULES.md). An empty list of findings does not mean that the program works. What could not be decided is in `Report::not_checked`.
 
-The Windows API data in `data` comes from Microsoft and is under the MIT licence.
+The data in `data` is under other licences: the one about Windows comes from Microsoft (MIT), the one about the C++ library of macOS from LLVM (Apache 2.0 with LLVM exceptions).

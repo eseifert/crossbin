@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/win-api-versions"]
+members = ["crates/*", "tools/libcxx-versions", "tools/win-api-versions"]
 default-members = ["crates/*"]
 
 [workspace.package]

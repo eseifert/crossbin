@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Binary, Error, Finding, Fix, Format, Options, Report, Severity, Toolchain, Version, arch_name,
-    names::Names, package::Package, qt, shorten,
+    libcxx, names::Names, package::Package, qt, shorten,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
@@ -41,6 +41,8 @@ pub(crate) struct Facts {
     /// The names of what others can use, if they are readable.
     exports: Option<Names>,
     rpaths: Vec<String>,
+    /// What it needs from the C++ library of macOS that not every version has.
+    recent: Vec<(Version, String)>,
     signature: Signature,
     /// A program rather than a library.
     pub program: bool,
@@ -197,6 +199,31 @@ pub(crate) fn judge(
         );
     }
 
+    // If something else already asks for a newer version, that is the one that counts.
+    let promised = around.promised.map(|(version, _)| version);
+    let oldest = [facts.minimum, promised, options.min_macos].into_iter();
+    if let Some(oldest) = oldest.flatten().max().map(|oldest| possible(oldest, arch))
+        && let Some((since, symbols)) = too_new(facts, oldest)
+    {
+        let mut what = shorten(&symbols);
+        if let Some(feature) = libcxx::feature(symbols[0]) {
+            what = format!("{feature} ({what})");
+        }
+        add(
+            "mac-api-too-new",
+            Severity::Error,
+            format!(
+                "uses {what}, which the C++ library of macOS has only since {since}, but it is meant to run from {oldest} on"
+            ),
+            Some("do without this part of C++, or require the newer macOS"),
+            Some(Fix {
+                toolchain: None,
+                how: "for the newer macOS, set this environment variable when building",
+                line: format!("MACOSX_DEPLOYMENT_TARGET=\"{since}\""),
+            }),
+        );
+    }
+
     let sign = || Fix {
         toolchain: None,
         how: "run this as the last step, or `codesign -f -s - FILE` on macOS",
@@ -321,6 +348,21 @@ pub(crate) fn judge(
             fix,
         );
     }
+}
+
+/// What a binary needs from the C++ library that the oldest macOS does not have,
+/// and the version that has all of it.
+fn too_new(facts: &Facts, oldest: Version) -> Option<(Version, Vec<&str>)> {
+    let mut found: Vec<&(Version, String)> = (facts.recent.iter())
+        .filter(|(since, _)| *since > oldest)
+        .collect();
+    // The newest first, because it decides.
+    found.sort_by(|a, b| b.cmp(a));
+    let since = found.first()?.0;
+    Some((
+        since,
+        found.into_iter().map(|(_, name)| name.as_str()).collect(),
+    ))
 }
 
 /// Nothing older than macOS 11 exists for Apple silicon, so whoever asks for
@@ -578,10 +620,15 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
     // The number of the library has no space for more.
     if found.dylibs.len() <= macho::MAX_LIBRARY_ORDINAL.into() {
         for (library, symbol) in symbols {
-            if let Some(dylib) = found.dylibs.get_mut(library)
-                && !is_system_path(&dylib.path)
-            {
+            let Some(dylib) = found.dylibs.get_mut(library) else {
+                continue;
+            };
+            if !is_system_path(&dylib.path) {
                 dylib.symbols.push(symbol);
+            } else if dylib.path == libcxx::PATH
+                && let Some(since) = libcxx::since(&symbol)
+            {
+                found.recent.push((since, symbol));
             }
         }
     }

@@ -14,12 +14,12 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` recognises macOS libraries whose file has another name than the one that they give themselves, as in the packages of LWJGL. They got false errors of the rule `mac-missing-dylib`.
 - `crossbin check` gives up on files that would need endless time or memory because all their entries point to the same long name.
 - `crossbin check` needs up to a quarter less memory for packages with large libraries.
-- **Changed:** `crossbin check` also checks programs and libraries for Linux, which it skipped before. New rules `linux-glibc-too-new` and `linux-libstdcxx-too-new`: a file needs a newer glibc or C++ library than the oldest systems have. `--min-glibc`, or `min-glibc` in the GitHub action, sets the version, and the default is 2.28. `linux-wrong-library`: a library in the package does not have a version that is needed.
+- **Changed:** `crossbin check` also checks programs and libraries for Linux, which it skipped before. New rules `linux-glibc-too-new` and `linux-libstdcxx-too-new`: a file needs a newer glibc or C++ library than the oldest systems have. `--min-glibc`, or `min-glibc` in the GitHub action, sets the version, and the default is 2.28. If few functions need that version, the report names them. `linux-wrong-library`: a library in the package does not have a version that is needed.
 - New rules `linux-missing-library` and `linux-foreign-library`: a file for Linux needs a library that is not in the package and has other names on other distributions, or that is only on the computer that built it.
 - New rules `linux-foreign-interpreter` and `linux-needs-musl`: a program for Linux only starts on systems with Nix, Guix or Conda, or only on those with musl, such as Alpine Linux.
 - New rules `linux-executable-stack` and `linux-page-size`: new versions of glibc refuse to load a library, or ARM systems with large memory pages do.
 - New rule `linux-missing-qt-plugin`: a program for Linux lacks the plugin that Qt needs for windows.
-- **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, and `Gap` can no longer be copied without `clone`.
+- **Changed:** `Options` of the library `crossbin-check` has a new field `min_glibc`, `Finding` has `functions`, and `Gap` can no longer be copied without `clone`.
 - The downloads contain the licences of the data that Crossbin is built with.
 
 ## 0.3.1 (2026-12-27)

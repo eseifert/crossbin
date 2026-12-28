@@ -161,6 +161,7 @@ All loose files of a directory count as one package, and so do the contents of e
 | `findings[].severity` | `error`, `warning` or `info` |
 | `findings[].arch` | The architecture concerned, only for universal binaries |
 | `findings[].message` | One sentence for people |
+| `findings[].functions` | The functions that need this version of glibc, if they are only a few. Others may need one that is older, but still too new |
 | `findings[].help` | What to do about it, if there is a hint |
 | `findings[].fix` | A line to copy, if one solves the problem in most projects: `line` is the text, `how` says where it belongs, and `toolchain` is there if the line only fits one compiler |
 | `not_checked` | Questions that the check could not answer |

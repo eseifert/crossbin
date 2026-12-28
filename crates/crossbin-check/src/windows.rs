@@ -117,6 +117,7 @@ pub(crate) fn judge<'a>(
                 "declares Windows {} as its minimum, newer than {oldest}",
                 facts.declared
             ),
+            functions: Vec::new(),
             help: Some("lower the version passed to the linker with /SUBSYSTEM"),
             fix: None,
         });
@@ -162,6 +163,7 @@ pub(crate) fn judge<'a>(
                     import.dll,
                     if functions.len() == 1 { "is" } else { "are" },
                 ),
+                functions: Vec::new(),
                 help: Some(
                     "use an older function, or look it up at runtime with GetProcAddress. Raise --min-windows only if users do not need the old versions",
                 ),
@@ -197,6 +199,7 @@ pub(crate) fn judge_qt<'a>(
             message:
                 "uses Qt, but the package has no platforms\\qwindows.dll, which Qt loads by itself"
                     .into(),
+            functions: Vec::new(),
             help: Some("copy the plugins of Qt into the package"),
             fix: Some(Fix {
                 toolchain: None,
@@ -226,6 +229,7 @@ pub(crate) fn judge_manifest(facts: &Facts, assemblies: &Assemblies, report: &mu
             message: format!(
                 "its manifest asks for the assembly {name}, which is neither in the package nor part of Windows"
             ),
+            functions: Vec::new(),
             help: Some(if name.starts_with("microsoft.vc") {
                 "install the Visual C++ Redistributable of that version, or build with a newer compiler"
             } else {
@@ -250,6 +254,7 @@ pub(crate) fn judge_manifest(facts: &Facts, assemblies: &Assemblies, report: &mu
             message: format!(
                 "uses {function}, but has no manifest that asks for version 6 of comctl32.dll, and the usual one does not have it"
             ),
+            functions: Vec::new(),
             help: Some("add a manifest that names Microsoft.Windows.Common-Controls"),
             fix: (report.toolchain == Some(Toolchain::VisualCpp)).then(|| Fix {
                 toolchain: Some(Toolchain::VisualCpp),
@@ -336,6 +341,7 @@ fn check_shipped(facts: &Facts, import: &Imported, files: &[&Binary], report: &m
         },
         arch: None,
         message,
+        functions: Vec::new(),
         help: Some(help),
         fix: None,
     });
@@ -363,6 +369,7 @@ fn check_age(facts: &Facts, import: &Imported, files: &[&Binary], report: &mut R
                 "was made with Visual C++ {compiler}, but msvcp140.dll in the package is version {}.{}",
                 newest.major, newest.minor
             ),
+            functions: Vec::new(),
             help: Some("ship the runtime that comes with the compiler, or a newer one"),
             fix: None,
         });
@@ -382,6 +389,7 @@ fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
                 severity: Severity::Info,
                 arch: None,
                 message: format!("needs {dll}, which {host} for Windows brings along"),
+                functions: Vec::new(),
                 help: None,
                 fix: None,
             });
@@ -431,6 +439,7 @@ fn check_dll(import: &Imported, host: Option<Host>, report: &mut Report) {
         severity,
         arch: None,
         message: format!("{needs} {dll}: {problem}"),
+        functions: Vec::new(),
         help,
         fix: static_runtime(rule, dll, report),
     });

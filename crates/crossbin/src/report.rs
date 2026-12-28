@@ -53,6 +53,9 @@ fn text_of(checked: &Checked) -> Vec<String> {
         if checked.reports.len() > 1 {
             lines.push(format!("    in {}", problem.places(str::to_owned)));
         }
+        if let Some(functions) = problem.functions() {
+            lines.push(format!("    because of {functions}"));
+        }
         for (help, fix) in advice.unsaid(&problem) {
             lines.extend(help.map(|help| format!("    help: {help}")));
             if let Some(fix) = fix {
@@ -223,6 +226,19 @@ impl Problem<'_> {
         let arch = self.finding.arch.as_ref();
         let arch = arch.map_or_else(String::new, |arch| format!(" [{arch}]"));
         format!("{}{arch}", self.finding.severity)
+    }
+
+    /// The functions that cause the problem in all files, if they are few.
+    fn functions(&self) -> Option<String> {
+        const MOST: usize = 5;
+        let mut names = BTreeSet::new();
+        for (_, finding) in &self.found {
+            names.extend(finding.functions.iter().map(String::as_str));
+            if finding.functions.is_empty() || names.len() > MOST {
+                return None;
+            }
+        }
+        Some(names.into_iter().collect::<Vec<_>>().join(", "))
     }
 
     fn places(&self, escape: impl Fn(&str) -> String) -> String {

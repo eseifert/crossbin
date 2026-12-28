@@ -83,8 +83,8 @@ fn compares_the_version_of_glibc() {
     assert_eq!(findings(&with(Version::new(2, 34, 0))), []);
     let checked = with(Version::new(2, 17, 0));
     let finding = &checked.reports[0].findings[0];
-    let message = "needs glibc 2.34 for stat, lstat, but 2.17 has to work";
-    assert_eq!(finding.message, message);
+    assert_eq!(finding.message, "needs glibc 2.34, but 2.17 has to work");
+    assert_eq!(finding.functions, ["stat", "lstat"]);
 
     // LoongArch is younger than the oldest version.
     let young = File {

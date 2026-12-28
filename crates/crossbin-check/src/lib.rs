@@ -99,6 +99,10 @@ pub struct Finding {
     pub arch: Option<String>,
     /// One sentence for people.
     pub message: String,
+    /// The functions that cause it, if they are few. So far only for versions of
+    /// glibc, where others may need one that is older, but still too new.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub functions: Vec<String>,
     /// What to do about it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<&'static str>,

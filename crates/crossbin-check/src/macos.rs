@@ -164,6 +164,7 @@ pub(crate) fn judge(
             severity,
             arch: label.clone(),
             message,
+            functions: Vec::new(),
             help,
             fix,
         });

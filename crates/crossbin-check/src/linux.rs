@@ -485,13 +485,17 @@ impl File<'_> {
 
         let newest = glibc.iter().max_by_key(|(version, _)| *version);
         if let Some((version, wanted)) = newest.filter(|(version, _)| *version > oldest) {
-            report.findings.push(finding(
+            let mut finding = finding(
                 "linux-glibc-too-new",
                 Severity::Error,
-                format!("needs glibc {version}{}, but {why}", reason(wanted)),
+                format!("needs glibc {version}, but {why}"),
                 "build it on a system with an old glibc; newer ones run it, too",
                 older_glibc(oldest, self.arch, report.toolchain),
-            ));
+            );
+            if wanted.count <= NAMED {
+                finding.functions.clone_from(&wanted.functions);
+            }
+            report.findings.push(finding);
         }
         let usual = distributions::usual_gcc(oldest);
         let newest = gcc.iter().max_by_key(|(version, _)| *version);
@@ -652,6 +656,7 @@ fn finding(
         severity,
         arch: None,
         message,
+        functions: Vec::new(),
         help: Some(help),
         fix,
     }
@@ -660,16 +665,6 @@ fn finding(
 /// Where distributions put their libraries, such as `/lib64`.
 fn is_system_path(path: &str) -> bool {
     path.starts_with("/lib") || path.starts_with("/usr/lib")
-}
-
-/// Lists the functions that need a version. If there are only a few, it may be
-/// possible to do without.
-fn reason(wanted: &Wanted) -> String {
-    if (1..=NAMED).contains(&wanted.count) {
-        format!(" for {}", wanted.functions.join(", "))
-    } else {
-        String::new()
-    }
 }
 
 /// `2.34`, or one of the few versions with a name.

@@ -66,11 +66,13 @@ fn a_single_binary_gets_its_own_report() {
 
     let library = elf::File {
         wanted: &[("libc.so.6", "GLIBC_2.34")],
+        functions: &[("dlsym", 0)],
         ..elf::File::default()
     };
     fs::write(dir.path().join("a.so"), library.build()).unwrap();
     let (code, out, _) = check(dir.path(), &["a.so"]);
     assert_eq!(code, Some(1));
+    assert!(out.contains("\n    because of dlsym\n"));
     assert!(out.contains("\n  assumed: has to work with glibc 2.28 and later"));
     let (code, out, _) = check(dir.path(), &["a.so", "--min-glibc", "2.34"]);
     let result = "a.so (x86_64): no problems found\n";

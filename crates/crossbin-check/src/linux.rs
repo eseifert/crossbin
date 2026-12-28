@@ -360,12 +360,15 @@ impl<'a> Libraries<'a> {
         all
     }
 
-    fn find(&self, name: &str, user: &Binary) -> Vec<&'a Facts> {
+    fn find(&self, name: &str, user: &Binary) -> impl Iterator<Item = &'a Facts> {
         let files = self.files.get(name).into_iter().flatten();
         files
             .filter(|file| file.identity.arches == user.identity.arches)
             .filter_map(|file| file.linux())
-            .collect()
+    }
+
+    fn has(&self, name: &str, user: &Binary) -> bool {
+        self.find(name, user).next().is_some()
     }
 }
 
@@ -471,11 +474,11 @@ impl File<'_> {
         let mut glibc: Vec<(Version, &Wanted)> = Vec::new();
         let mut gcc: Vec<(u32, &Wanted)> = Vec::new();
         for wanted in &self.facts.wanted {
-            let shipped = self.libraries.find(&wanted.library, self.binary);
+            let mut shipped = self.libraries.find(&wanted.library, self.binary);
             let fits =
-                |file: &&Facts| file.offers.is_empty() || file.offers.contains(&wanted.version);
-            if !shipped.is_empty() {
-                if !shipped.iter().any(fits) {
+                |file: &Facts| file.offers.is_empty() || file.offers.contains(&wanted.version);
+            if self.libraries.has(&wanted.library, self.binary) {
+                if !shipped.any(fits) {
                     report.findings.push(finding(
                         "linux-wrong-library",
                         Severity::Error,
@@ -580,7 +583,7 @@ impl File<'_> {
                     "link the library by its name, with -L and -l, and give it a soname",
                     None,
                 ));
-            } else if !self.libraries.find(name, self.binary).is_empty() {
+            } else if self.libraries.has(name, self.binary) {
                 hidden |= !self.libraries.found.contains(name.as_str());
             } else if self.libraries.found.contains(name.as_str())
                 || (distributions::is_everywhere(name) && !self.musl)
@@ -687,9 +690,8 @@ impl File<'_> {
     }
 
     fn check_qt(&self, report: &mut Report) {
-        let has_qt = |name: &String| {
-            qt::is_own(Path::new(name)) && !self.libraries.find(name, self.binary).is_empty()
-        };
+        let has_qt =
+            |name: &String| qt::is_own(Path::new(name)) && self.libraries.has(name, self.binary);
         if self.facts.starts_qt
             && !self.libraries.qt_platform
             && !qt::is_own(&self.binary.path)

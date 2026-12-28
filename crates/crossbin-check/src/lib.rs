@@ -22,7 +22,7 @@ mod version;
 mod windows;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt, fs, io,
     path::{Path, PathBuf},
 };
@@ -436,7 +436,9 @@ pub fn check_all(path: &Path, options: &Options) -> Checked {
 
 fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
     let mut reports = Vec::new();
+    let oldest = oldest_macos(packages);
     for package in packages {
+        let programs = Programs::of(package);
         let dlls = Dlls::of(package);
         let dylibs = Dylibs::of(package);
         let libraries = Libraries::of(package);
@@ -475,7 +477,9 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                             continue;
                         }
                         let label = (slices.len() > 1).then(|| arch.clone());
-                        let around = surroundings(packages, package, &dylibs, binary, arch);
+                        let oldest = oldest.get(arch.as_str()).copied();
+                        let around =
+                            surroundings(package, &programs, oldest, &dylibs, binary, arch);
                         macos::judge(facts, arch, label, &around, options, &mut report);
                     }
                     report.not_checked.push(Gap::MacFunctions);
@@ -518,6 +522,8 @@ struct Dlls<'a> {
     dirs: BTreeMap<PathBuf, BTreeMap<String, Option<&'a Binary>>>,
     /// Directories of programs with their assemblies, and those of delvewheel.
     shared: Vec<Place>,
+    /// Which of them have a file with this name.
+    names: HashMap<String, Vec<usize>>,
     /// The assemblies of each binary.
     assemblies: BTreeMap<&'a Path, Assemblies>,
     /// The package has a plugin that Qt needs for windows.
@@ -525,7 +531,7 @@ struct Dlls<'a> {
 }
 
 /// Where Windows looks for DLLs.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct Place {
     dir: PathBuf,
     /// For an assembly, the only DLLs that others can use.
@@ -550,9 +556,11 @@ impl<'a> Dlls<'a> {
         let mut dlls = Self {
             dirs: BTreeMap::new(),
             shared: Vec::new(),
+            names: HashMap::new(),
             assemblies: BTreeMap::new(),
             qt_platform: qt::has_platform(&package.binaries, Format::Pe),
         };
+        let mut known = HashSet::new();
         for binary in &package.binaries {
             let Some(facts) = binary.windows() else {
                 continue;
@@ -561,7 +569,7 @@ impl<'a> Dlls<'a> {
             let assemblies = Assemblies::of(package, binary, facts);
             if facts.program || dir.extension().is_some_and(|e| e == "libs") {
                 for place in [Place::of(dir)].iter().chain(&assemblies.places) {
-                    if !dlls.shared.contains(place) {
+                    if known.insert(place.clone()) {
                         dlls.shared.push(place.clone());
                     }
                 }
@@ -573,6 +581,16 @@ impl<'a> Dlls<'a> {
             if let Some(name) = binary.path.file_name() {
                 let name = name.to_string_lossy().to_ascii_lowercase();
                 dlls.list(package, dir).insert(name, Some(binary));
+            }
+        }
+        for (index, place) in dlls.shared.iter().enumerate() {
+            let names = dlls
+                .dirs
+                .get(&place.dir)
+                .into_iter()
+                .flat_map(BTreeMap::keys);
+            for name in names.filter(|name| place.may_have(name)) {
+                dlls.names.entry(name.clone()).or_default().push(index);
             }
         }
         dlls
@@ -596,14 +614,18 @@ impl<'a> Dlls<'a> {
         let own = Place::of(user.dir());
         let assemblies = self.assemblies.get(&*user.path);
         let assemblies = assemblies.into_iter().flat_map(|all| &all.places);
-        let shared = self.shared.iter().filter(|_| !program);
-        let mut places = vec![&own];
-        for place in assemblies.chain(shared) {
-            if place.may_have(name) && !places.iter().any(|other| other.dir == place.dir) {
-                places.push(place);
-            }
-        }
-        let files: Vec<_> = (places.iter())
+        let assemblies = assemblies.filter(|place| place.may_have(name));
+        let shared = self.names.get(name).filter(|_| !program);
+        let shared = shared
+            .into_iter()
+            .flatten()
+            .filter_map(|index| self.shared.get(*index));
+        let mut known = HashSet::new();
+        let files: Vec<_> = [&own]
+            .into_iter()
+            .chain(assemblies)
+            .chain(shared)
+            .filter(|place| known.insert(&place.dir))
             .filter_map(|place| Some((&place.dir, *self.dirs.get(&place.dir)?.get(name)?)))
             .collect();
         if files.is_empty() {
@@ -706,27 +728,47 @@ fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> 
         .then_some(used)
 }
 
+/// The oldest macOS that any binary for each architecture works on.
+fn oldest_macos(packages: &[Package]) -> BTreeMap<&str, Version> {
+    let mut oldest = BTreeMap::new();
+    for binary in packages.iter().flat_map(|package| &package.binaries) {
+        for (arch, facts) in binary.macos_slices() {
+            if let Some(minimum) = facts.minimum {
+                let known = oldest.entry(arch.as_str()).or_insert(minimum);
+                *known = minimum.min(*known);
+            }
+        }
+    }
+    oldest
+}
+
+/// The programs of a package for macOS by architecture.
+struct Programs<'a>(BTreeMap<&'a str, macos::Programs<'a>>);
+
+impl<'a> Programs<'a> {
+    fn of(package: &'a Package) -> Self {
+        let mut all: BTreeMap<_, macos::Programs<'a>> = BTreeMap::new();
+        for binary in &package.binaries {
+            for (arch, facts) in binary.macos_slices() {
+                if facts.program {
+                    let programs = all.entry(arch.as_str()).or_default();
+                    programs.add(binary.dir(), facts);
+                }
+            }
+        }
+        Self(all)
+    }
+}
+
 fn surroundings<'a>(
-    packages: &'a [Package],
     package: &'a Package,
+    programs: &'a Programs<'a>,
+    oldest: Option<Version>,
     libraries: &'a Dylibs<'a>,
     binary: &'a Binary,
     arch: &str,
 ) -> Surroundings<'a> {
-    let programs: Vec<(&Path, &macos::Facts)> = package
-        .binaries
-        .iter()
-        .filter_map(|other| Some((other.dir(), other.macos(arch)?)))
-        .filter(|(_, facts)| facts.program)
-        .collect();
-    let of_programs = programs.iter().filter_map(|(_, facts)| facts.minimum).max();
-    let lowest = || {
-        packages
-            .iter()
-            .flat_map(|package| &package.binaries)
-            .filter_map(|other| other.macos(arch)?.minimum)
-            .min()
-    };
+    let programs = programs.0.get(arch);
     let is_program = binary.macos(arch).is_some_and(|facts| facts.program);
     Surroundings {
         dir: binary.dir(),
@@ -740,10 +782,10 @@ fn surroundings<'a>(
                 let version = *dirs.find_map(|dir| package.apps.get(dir))?;
                 Some((macos::possible(version, arch), Promise::App))
             }),
-        usual: of_programs.or_else(lowest),
+        usual: programs.and_then(|programs| programs.minimum).or(oldest),
         libraries,
         // Other programs do not help one that runs by itself.
-        programs: if is_program { Vec::new() } else { programs },
+        programs: programs.filter(|_| !is_program),
         package,
     }
 }

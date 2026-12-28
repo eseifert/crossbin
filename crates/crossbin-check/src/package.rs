@@ -6,6 +6,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     fs::{self, File},
     io::{self, Read},
     path::{Component, Path, PathBuf},
@@ -33,8 +34,9 @@ pub(crate) struct Package {
     pub apps: BTreeMap<PathBuf, Version>,
     /// What a package for Debian asks for. `None` for all others.
     pub depends: Option<Depends>,
-    /// Manifests that are files of their own, for archives only.
-    pub manifests: BTreeMap<PathBuf, Manifest>,
+    /// Manifests that are files of their own, by directory and lower-cased name.
+    /// For archives only.
+    pub manifests: BTreeMap<(PathBuf, String), Manifest>,
 }
 
 impl Package {
@@ -69,23 +71,21 @@ impl Package {
         if is_manifest(path) {
             let mut xml = Vec::new();
             data.take(manifest::LARGEST).read_to_end(&mut xml)?;
-            self.manifests
-                .insert(path.to_owned(), Manifest::parse(&xml));
+            if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+                let place = (dir.to_owned(), lower(name));
+                self.manifests.insert(place, Manifest::parse(&xml));
+            }
         }
         Ok(())
     }
 
     /// Reads the manifest `name` in `dir`, whatever the case of its letters.
     pub fn manifest(&self, dir: &Path, name: &str) -> Option<Manifest> {
-        let is_it = |path: &Path| {
-            let file = path.file_name().unwrap_or_default().to_string_lossy();
-            path.parent() == Some(dir) && file.eq_ignore_ascii_case(name)
-        };
+        let name = name.to_ascii_lowercase();
         if self.files.is_some() {
-            let mut manifests = self.manifests.iter();
-            let (_, manifest) = manifests.find(|(path, _)| is_it(path))?;
-            return Some(manifest.clone());
+            return self.manifests.get(&(dir.to_owned(), name)).cloned();
         }
+        let is_it = |path: &Path| path.file_name().is_some_and(|file| lower(file) == name);
         // Opening something else than a file, such as a pipe, could wait forever.
         let mut files = (fs::read_dir(dir).ok()?.flatten())
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
@@ -105,10 +105,10 @@ impl Package {
 
     /// Lower-cased names of the files in `dir`. Windows ignores case.
     pub fn names_in(&self, dir: &Path) -> BTreeSet<String> {
-        let lower = |name: &std::ffi::OsStr| name.to_string_lossy().to_ascii_lowercase();
         match &self.files {
-            Some(files) => files
-                .iter()
+            // Everything in a directory follows its name.
+            Some(files) => (files.range(dir.to_owned()..))
+                .take_while(|file| file.starts_with(dir))
                 .filter(|file| file.parent() == Some(dir))
                 .filter_map(|file| file.file_name().map(lower))
                 .collect(),
@@ -168,6 +168,10 @@ impl Depends {
         }
         found
     }
+}
+
+fn lower(name: &OsStr) -> String {
+    name.to_string_lossy().to_ascii_lowercase()
 }
 
 fn is_deb(name: &str) -> bool {

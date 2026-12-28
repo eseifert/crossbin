@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::{
+    cell::RefCell,
     collections::{BTreeSet, HashMap},
     ffi::OsStr,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use object::{
@@ -132,14 +133,82 @@ impl<'a> Dylibs<'a> {
 /// What the rest of the package tells about a binary.
 pub(crate) struct Surroundings<'a> {
     pub dir: &'a Path,
-    /// Programs that may load this library, with their directories.
-    pub programs: Vec<(&'a Path, &'a Facts)>,
+    /// Programs that may load this library.
+    pub programs: Option<&'a Programs<'a>>,
     pub package: &'a Package,
     pub libraries: &'a Dylibs<'a>,
     /// The version that the package promises, and where it does so.
     pub promised: Option<(Version, Promise)>,
     /// The version from which on comparable binaries work.
     pub usual: Option<Version>,
+}
+
+/// What the programs of a package have in common for its libraries.
+#[derive(Default)]
+pub(crate) struct Programs<'a> {
+    dirs: BTreeSet<&'a Path>,
+    /// Their rpaths, with the directories of the programs that have them.
+    rpaths: BTreeSet<(&'a str, &'a Path)>,
+    /// The version from which on all of them work.
+    pub minimum: Option<Version>,
+    /// What [`Self::search`] has found.
+    searches: RefCell<HashMap<String, Option<bool>>>,
+}
+
+impl<'a> Programs<'a> {
+    pub fn add(&mut self, dir: &'a Path, facts: &'a Facts) {
+        self.dirs.insert(dir);
+        let rpaths = facts.rpaths.iter().map(|rpath| (rpath.as_str(), dir));
+        self.rpaths.extend(rpaths);
+        self.minimum = self.minimum.max(facts.minimum);
+    }
+
+    /// Looks for a library as [`search`] does, for each program, but only once for
+    /// each path.
+    fn search(&self, path: &str, package: &Package) -> Option<bool> {
+        if let Some(known) = self.searches.borrow().get(path) {
+            return *known;
+        }
+        let result = match path.strip_prefix("@rpath/") {
+            Some(file) => all_certain(self.rpaths.iter().map(|(rpath, dir)| {
+                let path = format!("{}/{file}", rpath.trim_end_matches('/'));
+                look(&path, dir, dir, package)
+            })),
+            None => all_certain(self.dirs.iter().map(|dir| look(path, dir, dir, package))),
+        };
+        self.searches.borrow_mut().insert(path.to_owned(), result);
+        result
+    }
+}
+
+/// Looks for a library that a binary in `dir` names, or one of its rpaths. Returns
+/// `None` if it is there, and otherwise whether Crossbin would have seen it.
+fn look(path: &str, dir: &Path, program: &Path, package: &Package) -> Option<bool> {
+    if is_system_path(path) {
+        return None;
+    }
+    let place = if let Some(rest) = path.strip_prefix("@loader_path") {
+        dir.join(rest.trim_start_matches('/'))
+    } else if let Some(rest) = path.strip_prefix("@executable_path") {
+        program.join(rest.trim_start_matches('/'))
+    } else {
+        return Some(true);
+    };
+    (!package.exists(&place)).then(|| !package.is_outside(&place))
+}
+
+/// Without a program in the package, the directory of the binary is the best guess
+/// for that of the program.
+fn search(path: &str, around: &Surroundings<'_>) -> Option<bool> {
+    let own = look(path, around.dir, around.dir, around.package);
+    let programs = (around.programs).filter(|_| path.starts_with("@executable_path"));
+    let others = programs.map(|programs| programs.search(path, around.package));
+    all_certain([own].into_iter().chain(others))
+}
+
+/// `None` if one of the searches has found something.
+fn all_certain(mut searches: impl Iterator<Item = Option<bool>>) -> Option<bool> {
+    searches.try_fold(true, |all, certain| Some(all && certain?))
 }
 
 #[derive(Clone, Copy)]
@@ -444,52 +513,37 @@ fn judge_dylib(path: &str, facts: &Facts, around: &Surroundings<'_>) -> Option<M
         return None;
     }
     if let Some(file) = path.strip_prefix("@rpath/") {
+        let mut tried: BTreeSet<&str> = facts.rpaths.iter().map(String::as_str).collect();
+        let mut certain = all_certain(tried.iter().map(|rpath| {
+            let path = format!("{}/{file}", rpath.trim_end_matches('/'));
+            search(&path, around)
+        }))?;
         // The rpaths of the program apply to the libraries that it loads, too.
-        let rpaths: Vec<(&Path, &str)> = [(around.dir, facts)]
-            .iter()
-            .chain(&around.programs)
-            .flat_map(|(dir, facts)| facts.rpaths.iter().map(|rpath| (*dir, rpath.as_str())))
-            .collect();
-        let mut certain = true;
-        for (dir, rpath) in &rpaths {
-            let rpath = rpath.trim_end_matches('/');
-            if is_system_path(&format!("{rpath}/{file}")) {
-                return None;
-            }
-            for base in resolve(rpath, dir, around) {
-                let library = base.join(file);
-                if around.package.exists(&library) {
-                    return None;
-                }
-                certain &= !around.package.is_outside(&library);
-            }
+        if let Some(programs) = around.programs {
+            certain &= programs.search(path, around.package)?;
+            tried.extend(programs.rpaths.iter().map(|(rpath, _)| *rpath));
         }
-        // Programs of a package often have the same.
-        let mut tried: Vec<&str> = Vec::new();
-        for (_, rpath) in &rpaths {
-            if !tried.contains(rpath) {
-                tried.push(rpath);
-            }
-        }
+        let tried: Vec<&str> = tried.into_iter().collect();
         return Some(Missing {
             rule: "mac-missing-dylib",
             problem: if tried.is_empty() {
                 "the binary has no rpath to look it up in".to_owned()
             } else {
-                format!("not found in any rpath ({})", tried.join(", "))
+                format!("not found in any rpath ({})", shorten(&tried))
             },
             help: "ship the library and add an rpath such as @executable_path/../lib",
             certain,
         });
     }
-    let places = resolve(path, around.dir, around);
-    if !places.is_empty() {
-        let found = places.iter().any(|file| around.package.exists(file));
-        return (!found).then(|| Missing {
+    if ["@loader_path", "@executable_path"]
+        .iter()
+        .any(|start| path.starts_with(start))
+    {
+        return Some(Missing {
             rule: "mac-missing-dylib",
             problem: "not where the binary expects it".to_owned(),
             help: "ship the library along with the binary",
-            certain: !places.iter().any(|file| around.package.is_outside(file)),
+            certain: search(path, around)?,
         });
     }
     Some(Missing {
@@ -520,24 +574,6 @@ fn elsewhere(path: &str, arch: &str, around: &Surroundings<'_>) -> Option<String
 fn is_system_path(path: &str) -> bool {
     !path.contains("/../")
         && (path.starts_with("/usr/lib/") || path.starts_with("/System/Library/"))
-}
-
-/// Resolves `@loader_path` and `@executable_path`, which a binary in `dir` uses.
-/// Without a program in the package, its directory is the best guess for both.
-fn resolve(path: &str, dir: &Path, around: &Surroundings<'_>) -> Vec<PathBuf> {
-    let below = |dir: &Path, rest: &str| dir.join(rest.trim_start_matches('/'));
-    if let Some(rest) = path.strip_prefix("@loader_path") {
-        vec![below(dir, rest)]
-    } else if let Some(rest) = path.strip_prefix("@executable_path") {
-        let programs = around.programs.iter().map(|(dir, _)| *dir);
-        [dir]
-            .into_iter()
-            .chain(programs)
-            .map(|dir| below(dir, rest))
-            .collect()
-    } else {
-        Vec::new()
-    }
 }
 
 /// The version in the name of a Python wheel, as in `macosx_11_0_arm64`.

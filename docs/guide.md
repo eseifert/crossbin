@@ -110,7 +110,7 @@ For GitHub Actions, add this job. `build` stands for the jobs that upload your f
       - uses: actions/download-artifact@v8
         with:
           path: dist
-      - uses: eseifert/crossbin@v0.5.0
+      - uses: eseifert/crossbin@v0.6.0
         with:
           path: dist
           min-macos: "11.0"
@@ -124,7 +124,7 @@ For GitLab, where `build` stands for the jobs that keep `dist` as an artifact:
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/eseifert/crossbin/v0.5.0/ci/gitlab.yml
+  - remote: https://raw.githubusercontent.com/eseifert/crossbin/v0.6.0/ci/gitlab.yml
 
 check-release:
   extends: .crossbin-check
@@ -153,7 +153,7 @@ builds:
           output: true
 ```
 
-In the workflow, put `- uses: eseifert/crossbin@v0.5.0` in front of GoReleaser, which installs Crossbin. `goreleaser release --snapshot --clean` tries it without publishing anything. The check does not see DLLs that you only add to the archives. If you do that, leave out the hook, and check the archives of such a snapshot before the release, for example with `crossbin check dist/*.zip`.
+In the workflow, put `- uses: eseifert/crossbin@v0.6.0` in front of GoReleaser, which installs Crossbin. `goreleaser release --snapshot --clean` tries it without publishing anything. The check does not see DLLs that you only add to the archives. If you do that, leave out the hook, and check the archives of such a snapshot before the release, for example with `crossbin check dist/*.zip`.
 
 **[dist](https://axodotdev.github.io/cargo-dist/)**, also called cargo-dist, can run a workflow of yours before it publishes. Write this to `.github/workflows/crossbin.yml`:
 
@@ -176,7 +176,7 @@ jobs:
           pattern: artifacts-build-local-*
           path: dist
           merge-multiple: true
-      - uses: eseifert/crossbin@v0.5.0
+      - uses: eseifert/crossbin@v0.6.0
         with:
           path: dist
           min-glibc: "2.35"
@@ -198,7 +198,7 @@ inherit.audit-command = "append"
 audit-command = "crossbin check {wheel}"
 ```
 
-The first line keeps the check that cibuildwheel does by itself. In the workflow, put `- uses: eseifert/crossbin@v0.5.0` in front of cibuildwheel, on all systems. For Linux, Crossbin runs outside of the container, so it does not have to be installed there.
+The first line keeps the check that cibuildwheel does by itself. In the workflow, put `- uses: eseifert/crossbin@v0.6.0` in front of cibuildwheel, on all systems. For Linux, Crossbin runs outside of the container, so it does not have to be installed there.
 
 **[maturin](https://www.maturin.rs)** writes a workflow with `maturin generate-ci github`. Add this job to it, and `check-wheels` to the list `needs` of the job `release`:
 
@@ -211,7 +211,7 @@ The first line keeps the check that cibuildwheel does by itself. In the workflow
         with:
           pattern: wheels-*
           path: dist
-      - uses: eseifert/crossbin@v0.5.0
+      - uses: eseifert/crossbin@v0.6.0
         with:
           path: dist
 ```
@@ -226,7 +226,7 @@ A job on Linux can also run your tests with Wine. The container image `ghcr.io/e
 
 ```yaml
 windows-tests:
-  image: ghcr.io/eseifert/crossbin:0.5.0
+  image: ghcr.io/eseifert/crossbin:0.6.0
   script:
     - curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target x86_64-pc-windows-gnu
     - . ~/.cargo/env
@@ -238,7 +238,7 @@ And the same for GitHub:
 ```yaml
   windows-tests:
     runs-on: ubuntu-latest
-    container: ghcr.io/eseifert/crossbin:0.5.0
+    container: ghcr.io/eseifert/crossbin:0.6.0
     steps:
       - uses: actions/checkout@v7
       - run: |

@@ -40,7 +40,17 @@ all = { level = "warn", priority = -1 }
 inherits = "release"
 codegen-units = 1
 lto = true
-# A fifth smaller, and as fast.
-opt-level = "s"
+opt-level = "z"
 panic = "abort"
 strip = true
+
+# Nearly all the time goes to unpacking and checksums. Without this, checking a .zip or
+# .tar.gz file takes a fifth longer.
+[profile.dist.package]
+crc32fast = { opt-level = 3 }
+libbz2-rs-sys = { opt-level = 3 }
+lzma-rust2 = { opt-level = 3 }
+memchr = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+ruzstd = { opt-level = 3 }
+sha2 = { opt-level = 3 }

@@ -4,10 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 ## Unreleased
 
+- `crossbin check` and `compare` open `.msi` installers, and know which DLLs these put into the system directories of Windows.
 - `crossbin check` and `compare` look into programs that PyInstaller makes with `--onefile`, and check Python and all libraries inside.
 - `crossbin check` knows where Linux programs made with PyInstaller look for their libraries, and no longer lists this as not checked.
 - `crossbin check` no longer reports a library of the package as missing if a Linux file names it with `$ORIGIN`, as the Python in Hatch does.
 - The downloads for Linux are smaller.
+- **Changed:** `Gap` of the library `crossbin-check` has the new variant `InstallerRuntime`.
 
 ## 0.6.0 (2026-12-29)
 

@@ -49,11 +49,11 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
 - **Linux** programs and libraries, for all common processors.
-- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, and of the `.rpm` files all but very old ones, which are packed with LZMA.
+- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.msi`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, and of the `.rpm` files all but very old ones, which are packed with LZMA.
 - **Programs made with [PyInstaller](https://pyinstaller.org)**, also with `--onefile`, which puts Python and all libraries into the program.
 - **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
-Installers, disk images (`.dmg`) and other archives such as `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
+Other installers, disk images (`.dmg`) and archives such as `.7z` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
 Sometimes, Crossbin cannot see what a program needs. Then the report has a line `not checked`, and `needs` in the JSON output is empty:
 
@@ -68,6 +68,7 @@ All loose files of a directory count as one package, and so do the contents of e
 
 - Windows programs find the DLLs in their own directory. Libraries also find those next to the programs of the package, as plugins do.
 - If the manifest of a Windows program names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) of the package, the program and its libraries also find the DLLs that the assembly lists.
+- An `.msi` file shows where its files are after the installation, without the directory for all programs or with its short name, such as `PFiles64`. Every program finds the DLLs that the installer puts into the system directories, which are called `SystemFolder` and `System64Folder`. If the runtime of Visual C++ is missing, but the conditions or actions of the installer mention it, the report has a line `not checked` instead of an error. What only the installer itself runs is not checked. If some files are not in the `.msi` file but next to it, Crossbin lists it as skipped.
 - Python extensions also find the DLLs in a directory `*.libs`, where [delvewheel](https://github.com/adang1345/delvewheel) puts them.
 - Programs made with PyInstaller tell the system to look for libraries in the folder that comes with them, which is mostly called `_internal`. With `--onefile`, the files inside of the program count as a package of their own, and it tells the system to look at the top of it.
 - macOS libraries can use the rpaths of the programs of the package.

@@ -21,13 +21,13 @@ use ruzstd::decoding::{
     errors::{FrameDecoderError, ReadFrameHeaderError},
 };
 
-use crate::{Error, rpm, sparse::Sparse, squashfs::Squashfs};
+use crate::{Error, msi, rpm, sparse::Sparse, squashfs::Squashfs};
 
 /// Gets the name of each file and its content. Links have none.
 pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Option<&mut dyn Read>);
 
 /// What has to be in memory as a whole must not be larger.
-const LARGEST_IN_MEMORY: u64 = 1 << 28;
+pub(crate) const LARGEST_IN_MEMORY: u64 = 1 << 28;
 
 /// The kinds of packages that can be opened.
 #[derive(Clone, Copy)]
@@ -35,6 +35,7 @@ pub(crate) enum Archive {
     AppImage,
     Deb,
     Gem,
+    Msi,
     Rpm,
     Tar(Compression),
     Zip,
@@ -137,7 +138,7 @@ pub(crate) enum Source<'a> {
     Stream(&'a mut dyn Read),
 }
 
-trait Seekable: Read + Seek {}
+pub(crate) trait Seekable: Read + Seek {}
 impl<T: Read + Seek> Seekable for T {}
 
 impl<'a> Source<'a> {
@@ -179,6 +180,7 @@ impl Archive {
             "appimage" => Some(Self::AppImage),
             "deb" => Some(Self::Deb),
             "gem" => Some(Self::Gem),
+            "msi" => Some(Self::Msi),
             "rpm" => Some(Self::Rpm),
             "jar" | "nupkg" | "vsix" | "whl" | "zip" => Some(Self::Zip),
             _ => None,
@@ -205,6 +207,7 @@ impl Archive {
                 }
                 Err(Error::Malformed("no data.tar.gz inside".into()))
             }
+            Self::Msi => msi::each_file(source.seek()?, budget, visit),
             Self::Rpm => rpm::each_file(source.read(), budget, visit),
             Self::Tar(compression) => each_in_tar(compression.unpack(source.read()), budget, visit),
             Self::Zip => {

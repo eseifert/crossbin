@@ -36,7 +36,7 @@ Without these options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.
 
 Each problem comes with a hint. `crossbin explain RULE` tells more about it, with the settings for common compilers. The same text is [here](../crates/crossbin-check/RULES.md).
 
-**Installers and disk images** have to be unpacked first. 7-Zip opens `.dmg` files and installers made with NSIS. For Inno Setup, use `innoextract`, and for `.msi` files `msiextract` from msitools:
+**Disk images and installers** other than `.msi` files have to be unpacked first. 7-Zip opens `.dmg` files and installers made with NSIS. For Inno Setup, use `innoextract`:
 
 ```sh
 7z x -ounpacked mytool-setup.exe

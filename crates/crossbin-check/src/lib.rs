@@ -6,7 +6,9 @@
 #![warn(missing_docs)]
 
 mod archive;
+mod cabinet;
 mod compare;
+mod compound;
 mod distributions;
 mod host;
 mod libcxx;
@@ -14,6 +16,7 @@ mod links;
 mod linux;
 mod macos;
 mod manifest;
+mod msi;
 mod names;
 mod package;
 mod pyinstaller;
@@ -238,6 +241,9 @@ pub enum Gap {
     MacFunctions,
     /// The file is an installer, or a program that unpacks itself.
     PackedFiles,
+    /// The file needs the Visual C++ runtime, which its installer does not contain, but
+    /// mentions. It may ask for it, or get it from elsewhere.
+    InstallerRuntime,
     /// The program is packed with UPX, which hides what it needs. It unpacks itself when
     /// it starts.
     Upx,
@@ -279,6 +285,9 @@ impl fmt::Display for Gap {
             ),
             Self::PackedFiles => f.write_str(
                 "the files packed into an installer; check them before packing, or unpack it, for example with 7-Zip",
+            ),
+            Self::InstallerRuntime => f.write_str(
+                "whether the installer takes care of the Visual C++ runtime, which it mentions",
             ),
             Self::Upx => f.write_str(
                 "what programs packed with UPX need; check them before packing, or unpack them with `upx -d`",
@@ -583,6 +592,13 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     }
                     let shipped = |dll: &str| dlls.find(dll, binary, facts.program);
                     windows::judge(facts, &shipped, package.host, options, &mut report);
+                    if package.names_runtime {
+                        let count = report.findings.len();
+                        report.findings.retain(|f| f.rule != "win-vc-runtime");
+                        if report.findings.len() < count {
+                            report.not_checked.push(Gap::InstallerRuntime);
+                        }
+                    }
                     if let Some(assemblies) = dlls.assemblies.get(&*binary.path) {
                         windows::judge_manifest(facts, assemblies, &mut report);
                     }
@@ -663,6 +679,8 @@ struct Dlls<'a> {
     /// Directories of programs with their assemblies, and those of delvewheel and
     /// PyInstaller.
     shared: Vec<Place>,
+    /// Those of Windows itself, where programs look, too.
+    system: BTreeSet<PathBuf>,
     /// Which of them have a file with this name.
     names: HashMap<String, Vec<usize>>,
     /// The assemblies of each binary.
@@ -697,11 +715,16 @@ impl<'a> Dlls<'a> {
         let mut dlls = Self {
             dirs: BTreeMap::new(),
             shared: Vec::new(),
+            system: package.system_dirs().collect(),
             names: HashMap::new(),
             assemblies: BTreeMap::new(),
             qt_platform: qt::has_platform(&package.binaries, Format::Pe),
         };
         let mut known = HashSet::new();
+        for dir in package.system_dirs() {
+            dlls.list(package, &dir);
+            dlls.shared.push(Place::of(&dir));
+        }
         for binary in &package.binaries {
             let Some(facts) = binary.windows() else {
                 continue;
@@ -764,11 +787,10 @@ impl<'a> Dlls<'a> {
         let assemblies = self.assemblies.get(&*user.path);
         let assemblies = assemblies.into_iter().flat_map(|all| &all.places);
         let assemblies = assemblies.filter(|place| place.may_have(name));
-        let shared = self.names.get(name).filter(|_| !program);
+        let shared = self.names.get(name).into_iter().flatten();
         let shared = shared
-            .into_iter()
-            .flatten()
-            .filter_map(|index| self.shared.get(*index));
+            .filter_map(|index| self.shared.get(*index))
+            .filter(|place| !program || self.system.contains(&place.dir));
         let mut known = HashSet::new();
         let files: Vec<_> = [&own]
             .into_iter()

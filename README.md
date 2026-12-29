@@ -61,7 +61,7 @@ Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and print
 - macOS files without a signature, or changed after they were signed, which Macs with Apple silicon refuse to run
 - Linux libraries that new versions of glibc, or ARM systems with large memory pages, refuse to load
 
-It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm` and `.AppImage` files and all common kinds of `.tar`, looks into programs made with PyInstaller, and knows what Python, Java and PHP bring along for their extensions.
+It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage` and `.msi` files and all common kinds of `.tar`, looks into programs made with PyInstaller, and knows what Python, Java and PHP bring along for their extensions.
 
 ## What it does not do
 
@@ -70,7 +70,7 @@ It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm` and `
 - **It does not compile, and does not change your files.** It works with whatever compiler you use.
 - **It is not a sandbox.** Programs that you run can reach all your files.
 - **It does not tell whether Windows and macOS trust your program.** macOS blocks downloaded programs that Apple has not notarised, and Windows may warn about unknown publishers.
-- **It does not open installers and disk images** such as `.msi` or `.dmg`. In a directory, it skips them and says so, and of a `setup.exe` it only checks the installer itself. Unpack them first.
+- **It does not open disk images, or installers other than `.msi`.** In a directory, it skips files such as `.dmg` and says so, and of a `setup.exe` it only checks the installer itself. Unpack them first.
 - **It cannot run everything.** Windows programs for x86-64 work well. Running macOS programs for Intel is an experiment, as Darling is far from complete. Programs for arm64 can only be checked.
 
 ## Installing

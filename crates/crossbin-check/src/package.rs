@@ -20,7 +20,7 @@ use crate::{
     host::Host,
     linux::glibc_version,
     manifest::{self, Manifest},
-    pyinstaller,
+    msi, pyinstaller,
 };
 
 /// Binaries that are installed together.
@@ -40,6 +40,9 @@ pub(crate) struct Package {
     pub depends: Option<Rc<Depends>>,
     /// A wheel that needs other packages for Python.
     pub needs_wheels: bool,
+    /// An installer that says something about the Visual C++ runtime. It may install it,
+    /// or ask for it.
+    pub names_runtime: bool,
     /// Manifests that are files of their own, by directory and lower-cased name.
     /// For archives only.
     pub manifests: BTreeMap<(PathBuf, String), Manifest>,
@@ -68,6 +71,17 @@ impl Package {
         };
         package.copy_apps(around);
         package
+    }
+
+    fn is_msi(&self) -> bool {
+        let name = self.name.as_deref().unwrap_or_default();
+        name.to_ascii_lowercase().ends_with(".msi")
+    }
+
+    /// Where an installer puts DLLs for all programs.
+    pub fn system_dirs(&self) -> impl Iterator<Item = PathBuf> {
+        let root = self.root.iter().filter(|_| self.is_msi());
+        root.flat_map(|root| msi::SYSTEM_DIRS.map(|dir| root.join(dir)))
     }
 
     fn is_of_program(&self) -> bool {
@@ -99,6 +113,13 @@ impl Package {
             data.take(1 << 20).read_to_end(&mut requirements)?;
             let requirements = String::from_utf8_lossy(&requirements);
             self.depends = Some(Depends::of_rpm(&requirements).into());
+        }
+        if self.is_msi() && self.root.as_deref() == Some(path) {
+            let mut notes = Vec::new();
+            data.take(1 << 21).read_to_end(&mut notes)?;
+            let notes = String::from_utf8_lossy(&notes).to_ascii_lowercase();
+            let names = ["vcredist", "vc_redist", "visual c++"];
+            self.names_runtime = names.iter().any(|name| notes.contains(name));
         }
         if self.host == Some(Host::Python) && is_metadata(path) {
             let mut metadata = Vec::new();
@@ -565,7 +586,7 @@ fn is_package(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let name = name.to_ascii_lowercase();
     [
-        ".7z", ".appx", ".dmg", ".flatpak", ".msi", ".msix", ".pkg", ".rar", ".snap",
+        ".7z", ".appx", ".dmg", ".flatpak", ".msix", ".pkg", ".rar", ".snap",
     ]
     .iter()
     .any(|suffix| name.ends_with(suffix))

@@ -31,7 +31,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `<PATHS>...` | One or more files, packages or directories | |
 | `--min-windows <VERSION>` | The oldest [Windows version](#windows-versions) that has to work, such as `8.1`, `10` or `10.0.17763` | `10.0.17763`, Windows 10 1809. It is the oldest version that Microsoft still supports as usual ([until January 2029](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-ltsc-2019)) |
 | `--min-macos <VERSION>` | The oldest macOS that has to work, such as `11.0`. For arm64, anything older counts as `11.0`, the first version for Apple silicon | what each file asks for |
-| `--min-glibc <VERSION>` | The oldest version of the GNU C library that has to work on Linux, such as `2.35`. [Distributions and their versions](../crates/crossbin-check/RULES.md#linux-glibc-too-new) | what the name of a Python wheel or the dependencies of a `.deb` file promise, or else `2.28`, which RHEL 8 has until 2029 |
+| `--min-glibc <VERSION>` | The oldest version of the GNU C library that has to work on Linux, such as `2.35`. [Distributions and their versions](../crates/crossbin-check/RULES.md#linux-glibc-too-new) | what the name of a Python wheel or the dependencies of a `.deb` or `.rpm` file promise, or else `2.28`, which RHEL 8 has until 2029 |
 | `--config <FILE>` | Read the [settings of the project](#crossbintoml) from this file | `crossbin.toml` in the current directory, if there is one |
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
 | `--contains <SYSTEM>` | Fail if there is nothing for this [system](#complete-releases), such as `windows-x86_64` or `macos-arm64`. Can be used several times | `contains` in `crossbin.toml` |
@@ -49,10 +49,10 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
 - **Linux** programs and libraries, for all common processors.
-- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.AppImage`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have.
+- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, and of the `.rpm` files all but very old ones, which are packed with LZMA.
 - **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
-Installers, disk images (`.dmg`) and other archives such as `.7z`, `.msi` and `.rpm` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
+Installers, disk images (`.dmg`) and other archives such as `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
 Object files, static libraries and files that only contain debug symbols are skipped without a message. Files for Android and the BSD systems have the same format as those for Linux. Crossbin does not judge them, and says so with a line `not checked`.
 
@@ -66,7 +66,7 @@ All loose files of a directory count as one package, and so do the contents of e
 - macOS libraries can use the rpaths of the programs of the package.
 - Linux files find libraries through their rpaths that begin with `$ORIGIN`. If a library is in the package, but no file finds it that way, the report has a line `not checked`. Often, a script tells where to look, as in an AppImage.
 - Libraries such as `libX11.so.6`, which every Linux distribution offers but not every computer has, are listed after `not checked`.
-- The dependencies of a `.deb` file count, but Crossbin does not know which libraries those packages have. It lists the ones that are needed after `not checked`.
+- The dependencies of a `.deb` or `.rpm` file count, but Crossbin does not know which libraries those packages have. It lists the ones that are needed after `not checked`. Most `.rpm` files also name the libraries themselves, such as `libssl.so.3()(64bit)`. Then nobody can install the package without them, and there is nothing left to check.
 - Windows files inside a macOS app are not judged, because nobody can start them there. The report says so with a line `not checked`.
 - The same is true for the launchers `cli.exe` and `gui.exe` of setuptools, if they belong to a Python that the package brings along. setuptools copies them when it installs scripts, and nobody starts them where they are.
 - Extensions find what their host brings along: Python has `vcruntime140.dll` and `vcruntime140_1.dll`, Java and PHP also have `msvcp140.dll`. Node and Ruby for Windows have none of them. Crossbin recognises extensions by the package (`.whl`, `.jar`, `.gem`, `.vsix`) or by the host's DLL that they use, so check packages as they are, not unpacked.

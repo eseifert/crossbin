@@ -183,7 +183,7 @@ fn believes_the_dependencies_of_a_package_for_debian() {
     );
     assert_eq!(findings(&good), []);
     let others = ["libX11.so.6", "libssl.so.3"].map(str::to_owned);
-    let gap = Gap::DebianLibraries(others.into());
+    let gap = Gap::DependencyLibraries(others.into());
     assert_eq!(good.reports[0].not_checked, [gap]);
 
     let bad = check("Depends: libssl3, libc6 (>= 2.31)", "");

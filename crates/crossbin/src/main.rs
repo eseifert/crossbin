@@ -113,7 +113,7 @@ enum Command {
         #[arg(long, value_name = "VERSION")]
         min_macos: Option<Version>,
         /// Oldest version of the GNU C library that has to work on Linux, such as
-        /// 2.35 [default: 2.28, or what a Python wheel or .deb file promises]
+        /// 2.35 [default: 2.28, or what a Python wheel, .deb or .rpm file promises]
         #[arg(long, value_name = "VERSION")]
         min_glibc: Option<Version>,
         /// Read the settings of the project from this file [default: crossbin.toml in

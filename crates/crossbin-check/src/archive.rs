@@ -20,7 +20,7 @@ use ruzstd::decoding::{
     errors::{FrameDecoderError, ReadFrameHeaderError},
 };
 
-use crate::{Error, squashfs::Squashfs};
+use crate::{Error, rpm, squashfs::Squashfs};
 
 /// Gets the name of each file and its content. Links have none.
 pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Option<&mut dyn Read>);
@@ -34,6 +34,7 @@ pub(crate) enum Archive {
     AppImage,
     Deb,
     Gem,
+    Rpm,
     Tar(Compression),
     Zip,
 }
@@ -63,6 +64,19 @@ impl Compression {
             (".tzst", Self::Zstd),
         ];
         let known = endings.iter().find(|(ending, _)| name.ends_with(ending));
+        known.map(|(_, compression)| *compression)
+    }
+
+    /// Goes by the first six bytes, for packages that may contain any of them.
+    pub fn of_content(magic: &[u8; 6]) -> Option<Self> {
+        let known: [(&[u8], _); 5] = [
+            (b"BZh", Self::Bzip2),
+            (b"\x1f\x8b", Self::Gzip),
+            (b"07070", Self::None),
+            (b"\xfd7zXZ\0", Self::Xz),
+            (b"\x28\xb5\x2f\xfd", Self::Zstd),
+        ];
+        let known = known.iter().find(|(start, _)| magic.starts_with(start));
         known.map(|(_, compression)| *compression)
     }
 
@@ -164,6 +178,7 @@ impl Archive {
             "appimage" => Some(Self::AppImage),
             "deb" => Some(Self::Deb),
             "gem" => Some(Self::Gem),
+            "rpm" => Some(Self::Rpm),
             "jar" | "nupkg" | "vsix" | "whl" | "zip" => Some(Self::Zip),
             _ => None,
         }
@@ -189,6 +204,7 @@ impl Archive {
                 }
                 Err(Error::Malformed("no data.tar.gz inside".into()))
             }
+            Self::Rpm => rpm::each_file(source.read(), budget, visit),
             Self::Tar(compression) => each_in_tar(compression.unpack(source.read()), budget, visit),
             Self::Zip => {
                 let mut zip = zip::ZipArchive::new(source.seek()?)?;
@@ -324,7 +340,7 @@ impl Budget {
         }
     }
 
-    fn meter<R: Read>(&self, data: R) -> Metered<'_, R> {
+    pub fn meter<R: Read>(&self, data: R) -> Metered<'_, R> {
         Metered { data, budget: self }
     }
 
@@ -361,7 +377,7 @@ fn too_much() -> Error {
     Error::Malformed("it unpacks to much more than real packages do, so the rest is unread".into())
 }
 
-struct Metered<'a, R> {
+pub(crate) struct Metered<'a, R> {
     data: R,
     budget: &'a Budget,
 }

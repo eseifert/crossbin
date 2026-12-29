@@ -217,7 +217,7 @@ Such a signature lets the program start, but macOS still blocks it after a downl
 
 *error.* The file uses functions of a newer glibc, the C library of most distributions, than the oldest one that has to work. Older systems refuse to start it with "version `GLIBC_2.34' not found". This is not about new features: everything built on a new distribution needs a new glibc. Programs linked with glibc 2.34, for example, never start with an older one.
 
-The oldest version is the one in the name of a Python wheel (`manylinux_2_17_x86_64`), the one that a `.deb` file asks for (`libc6 (>= 2.31)`), the one from `--min-glibc`, or else 2.28. If there are two, the older one counts:
+The oldest version is the one in the name of a Python wheel (`manylinux_2_17_x86_64`), the one that a `.deb` file asks for (`libc6 (>= 2.31)`) or an `.rpm` file (`libc.so.6(GLIBC_2.31)(64bit)`, but only from 2.28 on, because RPM finds it by itself), the one from `--min-glibc`, or else 2.28. If there are two, the older one counts:
 
 | glibc | Distributions |
 |---|---|
@@ -238,7 +238,7 @@ Build with an old glibc. The result runs with all newer ones:
 | Go | `CGO_ENABLED=0`, for a program that needs no glibc at all |
 | Python wheels | [cibuildwheel](https://cibuildwheel.pypa.io), which uses the containers from above |
 
-If a `.deb` file is only meant for newer systems, let it ask for the version that it needs. `dpkg-shlibdeps` does this by itself.
+If a `.deb` or `.rpm` file is only meant for newer systems, let it ask for the version that it needs. `dpkg-shlibdeps` and `rpmbuild` do this by themselves, but most other tools that make packages do not. There, add `libc6 (>= 2.34)` or `glibc >= 2.34` to the dependencies.
 
 It is only a *warning* if glibc gives the version a name instead of a number, and Crossbin does not know since when it exists.
 

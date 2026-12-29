@@ -159,7 +159,7 @@ fn gaps(reports: &[Report]) -> impl Iterator<Item = String> {
         match gap {
             Gap::WindowsFunctions(count) => functions += count,
             Gap::SystemLibraries(names) => libraries.extend(names),
-            Gap::DebianLibraries(names) => debian.extend(names.iter().cloned()),
+            Gap::DependencyLibraries(names) => debian.extend(names.iter().cloned()),
             other => drop(gaps.insert(other.clone())),
         }
     }
@@ -167,7 +167,7 @@ fn gaps(reports: &[Report]) -> impl Iterator<Item = String> {
         gaps.insert(Gap::SystemLibraries(libraries));
     }
     if !debian.is_empty() {
-        gaps.insert(Gap::DebianLibraries(debian));
+        gaps.insert(Gap::DependencyLibraries(debian));
     }
     if functions > 0 {
         gaps.insert(Gap::WindowsFunctions(functions));

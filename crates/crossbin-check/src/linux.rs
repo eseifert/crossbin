@@ -498,8 +498,11 @@ impl File<'_> {
             } else if let Some(version) = distributions::gcc_of(&wanted.version) {
                 gcc.push((version, wanted));
             } else if let Some(number) = wanted.version.strip_prefix("GLIBC_") {
+                let asked = (self.package.depends.as_ref())
+                    .is_some_and(|depends| depends.glibc_features.contains(&wanted.version));
                 match glibc_version(number) {
                     Some(version) => glibc.push((version, wanted)),
+                    None if asked => {}
                     None => report.findings.push(finding(
                         "linux-glibc-too-new",
                         Severity::Warning,
@@ -601,6 +604,8 @@ impl File<'_> {
                 || (distributions::is_everywhere(name) && !self.musl)
                 || is_musl(name)
                 || (!self.facts.program && Host::brings_so(name))
+                || (self.package.depends.as_ref())
+                    .is_some_and(|depends| depends.libraries.contains(name))
             {
             } else if self
                 .package
@@ -627,7 +632,7 @@ impl File<'_> {
             report.not_checked.push(Gap::LibraryPath);
         }
         if !depends.is_empty() {
-            report.not_checked.push(Gap::DebianLibraries(depends));
+            report.not_checked.push(Gap::DependencyLibraries(depends));
         }
         if !common.is_empty() {
             report.not_checked.push(Gap::SystemLibraries(common));
@@ -755,7 +760,7 @@ fn is_system_path(path: &str) -> bool {
 }
 
 /// `2.34`, or one of the few versions with a name.
-fn glibc_version(name: &str) -> Option<Version> {
+pub(crate) fn glibc_version(name: &str) -> Option<Version> {
     match name {
         "ABI_DT_RELR" => Some(Version::new(2, 36, 0)),
         _ => name.parse().ok(),

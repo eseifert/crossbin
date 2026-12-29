@@ -259,6 +259,7 @@ mod tests {
             ("a-1.0rc1.zip", "a-#.zip"),
             ("a-1.0-rc.2-win.zip", "a-#-win.zip"),
             ("a_1.0.0-beta_amd64.deb", "a_#_amd64.deb"),
+            ("a-1.0-1.el8.x86_64.rpm", "a-#-1.el8.x86_64.rpm"),
             ("a-1.0-arm64.zip", "a-#-arm64.zip"),
             ("KeePassXC-2.8.0-1.AppImage", "KeePassXC-#-1.AppImage"),
             ("a-1.0-py3.12-cp312.whl", "a-#-py3.12-cp312.whl"),

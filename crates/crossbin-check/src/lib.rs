@@ -17,6 +17,7 @@ mod manifest;
 mod names;
 mod package;
 mod qt;
+mod rpm;
 mod rules;
 mod similar;
 mod squashfs;
@@ -242,9 +243,9 @@ pub enum Gap {
     /// The file needs these libraries, which every Linux distribution offers, but
     /// which are not on every computer.
     SystemLibraries(BTreeSet<&'static str>),
-    /// The file needs these libraries, and the package for Debian that it is in asks
-    /// for others that probably have them.
-    DebianLibraries(BTreeSet<String>),
+    /// The file needs these libraries, and its package, such as a `.deb` file, asks for
+    /// others that probably have them.
+    DependencyLibraries(BTreeSet<String>),
     /// The package has the libraries that a Linux file needs, but the file does not
     /// say where. Often, a script sets `LD_LIBRARY_PATH`.
     LibraryPath,
@@ -284,12 +285,12 @@ impl fmt::Display for Gap {
                     "whether these libraries of the system are installed, which servers and containers often lack: {names}"
                 )
             }
-            Self::DebianLibraries(names) => {
+            Self::DependencyLibraries(names) => {
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 let names = names.join(", ");
                 write!(
                     f,
-                    "whether the packages that the .deb file depends on have these libraries: {names}"
+                    "whether the packages that this one depends on have these libraries: {names}"
                 )
             }
             Self::LibraryPath => f.write_str(

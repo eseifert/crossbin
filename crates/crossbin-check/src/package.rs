@@ -13,9 +13,11 @@ use std::{
 };
 
 use crate::{
-    Binary, Error, Version,
+    Binary, Error, Options, Version,
     archive::{Archive, Budget, CONTROL, Source},
+    distributions::gcc_of,
     host::Host,
+    linux::glibc_version,
     manifest::{self, Manifest},
 };
 
@@ -32,7 +34,7 @@ pub(crate) struct Package {
     pub binaries: Vec<Binary>,
     /// The oldest macOS that each app asks for, by its directory.
     pub apps: BTreeMap<PathBuf, Version>,
-    /// What a package for Debian asks for. `None` for all others.
+    /// What a package for a distribution asks for. `None` for all others.
     pub depends: Option<Depends>,
     /// Manifests that are files of their own, by directory and lower-cased name.
     /// For archives only.
@@ -45,7 +47,17 @@ impl Package {
         if self.name.as_ref().is_some_and(|name| is_deb(name)) && path.ends_with(CONTROL) {
             let mut control = Vec::new();
             data.take(1 << 20).read_to_end(&mut control)?;
-            self.depends = Some(Depends::parse(&String::from_utf8_lossy(&control)));
+            self.depends = Some(Depends::of_deb(&String::from_utf8_lossy(&control)));
+        }
+        // No file of the package can take this place, as it comes first.
+        if self.name.as_ref().is_some_and(|name| is_rpm(name))
+            && self.root.as_deref() == Some(path)
+            && self.depends.is_none()
+        {
+            let mut requirements = Vec::new();
+            data.take(1 << 20).read_to_end(&mut requirements)?;
+            let requirements = String::from_utf8_lossy(&requirements);
+            self.depends = Some(Depends::of_rpm(&requirements));
         }
         self.read_app(path, data)?;
         self.read_manifest(path, data)
@@ -137,17 +149,23 @@ impl Package {
     }
 }
 
-/// The packages that Debian and Ubuntu install together with this one.
+/// What Debian, Fedora and others install together with a package. They refuse to
+/// install it alone.
 #[derive(Default)]
 pub(crate) struct Depends {
-    /// Whether there are any.
+    /// Whether there are other packages.
     pub some: bool,
+    /// Those for RPM usually name each library.
+    pub libraries: BTreeSet<String>,
+    /// Versions of glibc with a name instead of a number, such as `GLIBC_ABI_GNU2_TLS`.
+    pub glibc_features: BTreeSet<String>,
     pub glibc: Option<Version>,
     pub gcc: Option<u32>,
 }
 
 impl Depends {
-    fn parse(control: &str) -> Self {
+    /// Reads the file `control`.
+    fn of_deb(control: &str) -> Self {
         let mut found = Self::default();
         // Long lines go on in the next one, after a space.
         let control = control.replace("\n ", " ");
@@ -168,6 +186,46 @@ impl Depends {
         }
         found
     }
+
+    /// Reads lines such as `glibc 2.28` and `libm.so.6(GLIBC_2.27)(64bit)`.
+    fn of_rpm(requirements: &str) -> Self {
+        let mut found = Self::default();
+        for line in requirements.lines() {
+            let (name, version) = line.split_once(' ').unwrap_or((line, ""));
+            let (library, rest) = name.split_once('(').unwrap_or((name, ""));
+            if library.contains(".so") {
+                let symbol = rest.split(')').next().unwrap_or_default();
+                match symbol.strip_prefix("GLIBC_").map(glibc_version) {
+                    Some(None) => drop(found.glibc_features.insert(symbol.to_owned())),
+                    version => found.glibc = found.glibc.max(version.flatten()),
+                }
+                found.gcc = found.gcc.max(gcc_of(symbol));
+                found.libraries.insert(library.to_owned());
+                continue;
+            }
+            // Such as 2.28-151.el8, or 1:12.1 with a number that comes before all else.
+            let version = version
+                .split_once(':')
+                .map_or(version, |(_, version)| version);
+            let end = version.find(|c: char| !c.is_ascii_digit() && c != '.');
+            let version: Option<Version> = version[..end.unwrap_or(version.len())].parse().ok();
+            match name {
+                "glibc" => found.glibc = found.glibc.max(version),
+                "libgcc" | "libstdc++" => {
+                    found.gcc = found.gcc.max(version.map(|version| version.major));
+                }
+                _ => {}
+            }
+            // Files, and features of RPM and the system.
+            let is_package =
+                !name.starts_with('/') && !["config", "rpmlib", "rtld"].contains(&library);
+            found.some |= is_package && !name.is_empty();
+        }
+        // RPM finds these versions by itself, sometimes only in a part of the files. So
+        // a low one does not promise that the package works with such an old system.
+        found.glibc = found.glibc.filter(|glibc| *glibc >= Options::OLDEST_GLIBC);
+        found
+    }
 }
 
 fn lower(name: &OsStr) -> String {
@@ -176,6 +234,10 @@ fn lower(name: &OsStr) -> String {
 
 fn is_deb(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".deb")
+}
+
+fn is_rpm(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".rpm")
 }
 
 fn is_manifest(path: &Path) -> bool {
@@ -393,7 +455,7 @@ fn is_package(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let name = name.to_ascii_lowercase();
     [
-        ".7z", ".appx", ".dmg", ".flatpak", ".msi", ".msix", ".pkg", ".rar", ".rpm", ".snap",
+        ".7z", ".appx", ".dmg", ".flatpak", ".msi", ".msix", ".pkg", ".rar", ".snap",
     ]
     .iter()
     .any(|suffix| name.ends_with(suffix))
@@ -408,12 +470,39 @@ mod tests {
     fn reads_what_a_package_for_debian_asks_for() {
         let control = "Package: a\nDepends: libc6 (>= 2.4), libfoo1 | libfoo2,\n \
             libc6 (>= 2.31), libstdc++6 (>= 12.1.0-5~)\nPre-Depends: libc6 (>= 2.17)\n";
-        let found = Depends::parse(control);
+        let found = Depends::of_deb(control);
         assert_eq!(found.glibc, Some(Version::new(2, 31, 0)));
         assert_eq!((found.gcc, found.some), (Some(12), true));
-        let found = Depends::parse("Depends: libc6, libc6-dev (>= 3)\n");
+        let found = Depends::of_deb("Depends: libc6, libc6-dev (>= 3)\n");
         assert_eq!((found.glibc, found.gcc, found.some), (None, None, true));
-        assert!(!Depends::parse("Package: a\nDepends:\n").some);
+        assert!(!Depends::of_deb("Package: a\nDepends:\n").some);
+    }
+
+    #[test]
+    fn reads_the_requirements_of_a_package_for_rpm() {
+        let names = |found: &BTreeSet<String>| found.iter().cloned().collect::<Vec<_>>().join(" ");
+        let found = Depends::of_rpm(
+            "/bin/sh \nrpmlib(PayloadIsZstd) 5.4.18-1\nconfig(a) 1\nrtld(GNU_HASH) \n\
+             libc.so.6()(64bit) \nlibc.so.6(GLIBC_2.9)(64bit) \nlibm.so.6(GLIBC_2.29)(64bit) \n\
+             libc.so.6(GLIBC_ABI_GNU2_TLS)(64bit) \nlibstdc++.so.6(GLIBCXX_3.4.30)(64bit) \n",
+        );
+        assert_eq!(found.glibc, Some(Version::new(2, 29, 0)));
+        assert_eq!(found.gcc, Some(12));
+        assert_eq!(
+            names(&found.libraries),
+            "libc.so.6 libm.so.6 libstdc++.so.6"
+        );
+        assert_eq!(names(&found.glibc_features), "GLIBC_ABI_GNU2_TLS");
+        assert!(!found.some);
+
+        let found = Depends::of_rpm("glibc 0:2.36-4.el9\nlibstdc++ 13.1\nlibfoo(x86-64)\n");
+        assert_eq!(found.glibc, Some(Version::new(2, 36, 0)));
+        assert_eq!(found.gcc, Some(13));
+        assert!(found.some && found.libraries.is_empty());
+
+        // Nobody promises that.
+        let found = Depends::of_rpm("libc.so.6(GLIBC_2.2.5)(64bit) \n");
+        assert_eq!(found.glibc, None);
     }
 
     #[test]

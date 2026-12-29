@@ -75,6 +75,29 @@ fn the_example_of_the_settings_works() {
 }
 
 #[test]
+fn the_reference_has_every_setting() {
+    let section = section("`crossbin.toml`");
+    let dir = tempfile::tempdir().unwrap();
+    for (start, prefix) in [("", ""), ("[[accept]]\n", "accept.")] {
+        // The message about a name that does not exist lists all others.
+        let config = format!("{start}none = 1\n");
+        fs::write(dir.path().join("crossbin.toml"), config).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
+            .args(["check", "."])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let errors = String::from_utf8(output.stderr).unwrap();
+        let names: Vec<_> = errors.split('`').skip(3).step_by(2).collect();
+        assert!(names.len() > 1, "{errors}");
+        for name in names {
+            let name = format!("`{prefix}{name}`").replace("`accept`", "`[[accept]]`");
+            assert!(section.contains(&name), "{name} is missing");
+        }
+    }
+}
+
+#[test]
 fn every_rule_is_explained() {
     let mut rules = BTreeSet::new();
     for system in ["windows", "macos", "linux"] {

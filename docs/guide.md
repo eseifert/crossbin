@@ -81,7 +81,18 @@ crossbin compare --min-glibc 2.34 --min-macos 14.0 last-release dist
 
 `crossbin check` fails if there are errors, so it works in any CI system. Run it on Linux, after the jobs that build your packages, even if those run on Windows and macOS. Let the job that publishes wait for it.
 
-Warnings do not make it fail. One of them matters here: `win-unknown-dll` may mean that you forgot to ship a DLL. With `--strict`, warnings count as well. If you have a good reason for something that Crossbin reports, leave it out with `--ignore`, for example `--ignore win-vc-runtime` if your installer installs the Visual C++ runtime.
+Warnings do not make it fail. One of them matters here: `win-unknown-dll` may mean that you forgot to ship a DLL. With `--strict`, warnings count as well. If you have a good reason for something that Crossbin reports, accept it in a file `crossbin.toml` in the main directory of your project. Crossbin then still reports the same problem in other files, and new problems:
+
+```toml
+min-glibc = "2.31"
+
+[[accept]]
+rule = "win-vc-runtime"
+files = ["mytool-*-windows-x64.zip"]
+reason = "The setup program installs the runtime"
+```
+
+The file can also contain the oldest systems that you support, so that the CI and everybody else check in the same way. The [reference](reference.md#crossbintoml) describes it. To leave out a rule only once, use `--ignore`.
 
 For GitHub Actions, add this job. `build` stands for the jobs that upload your files:
 

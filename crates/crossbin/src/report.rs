@@ -16,10 +16,14 @@ use crossbin_check::{
 use serde::Serialize;
 use serde_json::json;
 
+use crate::accept::Accepted;
+
 /// What was found in one of the paths on the command line.
 pub struct Checked {
     pub path: PathBuf,
     pub reports: Vec<Report>,
+    /// Problems that the project knows. They are not in the reports.
+    pub accepted: Vec<Accepted>,
     /// What the check took for granted, because the user did not say.
     pub assumed: Vec<String>,
     /// What could not be checked, and why.
@@ -79,6 +83,7 @@ fn text_of(checked: &Checked) -> Vec<String> {
             let verdict = match worst(report) {
                 Some(Severity::Error) => "will not run everywhere",
                 Some(Severity::Warning) => "may not run everywhere",
+                _ if !checked.accepted.is_empty() => "only accepted problems",
                 _ => "no problems found",
             };
             let more = not_checked(checked.not_checked().count());
@@ -110,6 +115,7 @@ fn text_of(checked: &Checked) -> Vec<String> {
             }
         }
     }
+    lines.extend(accepted(&checked.accepted, &checked.path, str::to_owned));
     lines.extend(
         checked
             .assumed
@@ -118,6 +124,25 @@ fn text_of(checked: &Checked) -> Vec<String> {
     );
     lines.extend(gaps(&checked.reports));
     lines
+}
+
+/// A line for each exception that was needed, so that nobody takes what it hides for
+/// a good result.
+fn accepted<'a>(
+    accepted: &'a [Accepted],
+    root: &'a Path,
+    escape: impl Fn(&str) -> String + 'a,
+) -> impl Iterator<Item = String> + 'a {
+    let mut groups: BTreeMap<_, BTreeSet<&Path>> = BTreeMap::new();
+    for problem in accepted {
+        let group = groups.entry((&problem.exception, &problem.reason));
+        group.or_default().insert(&problem.path);
+    }
+    groups.into_iter().map(move |(((_, rule), reason), files)| {
+        let files = names(files.into_iter(), root, &escape);
+        let (rule, reason) = (escape(rule), escape(reason.trim()));
+        format!("  accepted: {rule} in {files}: {reason}")
+    })
 }
 
 /// Lines with the questions that these reports do not answer, each only once.
@@ -148,7 +173,13 @@ fn gaps(reports: &[Report]) -> impl Iterator<Item = String> {
 }
 
 /// What got worse from one release to the next.
-pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String]) -> String {
+pub fn comparison(
+    old: &Path,
+    new: &Path,
+    result: &Comparison,
+    known: &[Accepted],
+    assumed: &[String],
+) -> String {
     let mut lines = Vec::new();
     let worse = result.changes.iter();
     let worse = worse.filter(|change| change.severity != Severity::Info);
@@ -165,6 +196,7 @@ pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String
     ];
     let verdict: Vec<String> = verdict.into_iter().flatten().collect();
     let verdict = match verdict.as_slice() {
+        [] if !known.is_empty() => "only accepted problems are new".to_owned(),
         [] => "nothing got worse".to_owned(),
         parts => parts.join(" and "),
     };
@@ -180,10 +212,10 @@ pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String
         old.display()
     ));
     let mut groups: Vec<(&Change, Vec<&Path>)> = Vec::new();
-    let mut known = BTreeMap::new();
+    let mut places = BTreeMap::new();
     for change in &result.changes {
         let key = (change.rule, change.severity, &change.message);
-        let index = *known.entry(key).or_insert(groups.len());
+        let index = *places.entry(key).or_insert(groups.len());
         match groups.get_mut(index) {
             // Universal files can have the same change for each architecture.
             Some((_, files)) if files.last() == Some(&&*change.path) => {}
@@ -211,6 +243,7 @@ pub fn comparison(old: &Path, new: &Path, result: &Comparison, assumed: &[String
         let names = names(added.into_iter(), new, str::to_owned);
         lines.push(format!("  new, so not compared: {names}"));
     }
+    lines.extend(accepted(known, new, str::to_owned));
     lines.extend(assumed.iter().map(|text| format!("  assumed: {text}")));
     lines.extend(gaps(&result.new.reports));
     lines.iter().map(|line| visible(line) + "\n").collect()
@@ -236,7 +269,11 @@ fn names<'a>(
 }
 
 /// Fails for names of files that are not Unicode.
-pub fn comparison_json(result: &Comparison, assumed: &[String]) -> serde_json::Result<String> {
+pub fn comparison_json(
+    result: &Comparison,
+    accepted: &[Accepted],
+    assumed: &[String],
+) -> serde_json::Result<String> {
     let sides = [&result.old, &result.new];
     let failures = sides.iter().flat_map(|side| &side.failures);
     let unopened = sides.iter().flat_map(|side| &side.unopened);
@@ -250,6 +287,7 @@ pub fn comparison_json(result: &Comparison, assumed: &[String]) -> serde_json::R
         version: 1,
         assumed,
         changes: &result.changes,
+        accepted,
         packages: &result.pairs,
         not_checked: not_checked.collect(),
     };
@@ -262,6 +300,7 @@ struct ComparisonJson<'a> {
     version: u32,
     assumed: &'a [String],
     changes: &'a [Change],
+    accepted: &'a [Accepted],
     packages: &'a [Pair],
     not_checked: Vec<NotChecked<'a>>,
 }
@@ -288,6 +327,7 @@ pub fn json(checked: &[Checked]) -> serde_json::Result<String> {
     let all = Json {
         version: 1,
         assumed: checked.iter().flat_map(|c| &c.assumed).collect(),
+        accepted: checked.iter().flat_map(|c| &c.accepted).collect(),
         files,
     };
     Ok(serde_json::to_string_pretty(&all)? + "\n")
@@ -299,6 +339,7 @@ struct Json<'a> {
     version: u32,
     /// Each only once, because several paths can share them.
     assumed: BTreeSet<&'a String>,
+    accepted: Vec<&'a Accepted>,
     files: Vec<Entry<'a>>,
 }
 
@@ -386,6 +427,9 @@ pub fn github_summary(checked: &[Checked]) -> String {
                     );
                 }
             }
+        }
+        for line in accepted(&checked.accepted, &checked.path, markdown) {
+            out += &format!("\n- {}\n", line.trim_start());
         }
         for (path, reason) in checked.not_checked().take(10) {
             let path = markdown(&path.display().to_string());
@@ -568,6 +612,7 @@ fn headline(checked: &Checked) -> String {
         reports.filter(|r| worst(r) == Some(severity)).count()
     };
     let verdict = match (count(Severity::Error), count(Severity::Warning)) {
+        (0, 0) if !checked.accepted.is_empty() => "only accepted problems".to_owned(),
         (0, 0) => "no problems found".to_owned(),
         (0, some) => format!("{some} may not run everywhere"),
         (some, _) => format!("{some} will not run everywhere"),

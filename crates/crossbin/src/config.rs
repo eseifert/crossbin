@@ -14,6 +14,8 @@ use std::{
 use crossbin_check::Version;
 use serde::{Deserialize, Deserializer, de};
 
+use crate::accept::Exception;
+
 const NAME: &str = "crossbin.toml";
 
 /// More than anybody writes. The file can be a link to something endless.
@@ -31,6 +33,7 @@ pub struct Config {
     pub min_macos: Option<Version>,
     #[serde(deserialize_with = "version")]
     pub min_glibc: Option<Version>,
+    pub accept: Vec<Exception>,
 }
 
 impl Config {

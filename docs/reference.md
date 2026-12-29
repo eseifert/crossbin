@@ -151,6 +151,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 {
   "version": 1,
   "assumed": ["has to work on Windows 10.0.17763 and later (--min-windows)"],
+  "accepted": [],
   "files": [
     {
       "path": "dist/mytool-1.0-windows-x64.zip/mytool-1.0/mytool.exe",
@@ -187,6 +188,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 |---|---|
 | `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
 | `assumed` | What the check took for granted, because no option says it, with the source in brackets. Empty if options name the oldest systems |
+| `accepted` | Problems that an [exception](#exceptions) of the project accepts, each with the `path`, `severity`, `rule`, `arch` and `message` as below, and the `reason`. They are not in `findings` |
 | `files[].path` | The file. For packages, the path of the package and the one inside it |
 | `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
 | `files[].arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
@@ -319,6 +321,7 @@ What has no counterpart is listed as `new` or `gone`. If a package appears in bo
       "message": "needs /opt/homebrew/opt/xz/lib/liblzma.5.dylib: this path exists only where the library was installed separately, for example by Homebrew"
     }
   ],
+  "accepted": [],
   "packages": [
     {
       "old": "last-release/mytool-1.0-linux-x64.tar.gz",
@@ -342,6 +345,7 @@ What has no counterpart is listed as `new` or `gone`. If a package appears in bo
 | `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
 | `assumed` | Which versions files may need, because no option says it |
 | `changes` | What got worse, errors first |
+| `accepted` | What got worse, but is accepted by an [exception](#exceptions), each with a `reason` |
 | `changes[].path` | The file in the new release that has the problem or needs the version, or the package that has nothing for a system any more. If several do, it is the first one. If only a program got worse, it is the program, even if one of its libraries is the reason |
 | `changes[].severity` | `error`, `warning`, or `info` for a newer version that the options or their defaults allow |
 | `changes[].rule` | The [rule](#rules) that tells what to do about it. It is missing if the package has nothing for a system any more |
@@ -434,6 +438,12 @@ A project can keep its settings in this file, so that everybody checks in the sa
 min-windows = "10.0.19045"
 min-macos = "11.0"
 min-glibc = "2.31"
+
+# Problems that are known and accepted.
+[[accept]]
+rule = "win-vc-runtime"
+files = ["mytool-*-windows-x64.zip"]
+reason = "The setup program installs the runtime"
 ```
 
 `crossbin check` and `crossbin compare` read it from the current directory, or from where `--config` says. Everything in it is optional, and options of the command line win. The report names the file behind each version that comes from there.
@@ -443,6 +453,20 @@ A file `crossbin.toml` inside the directories or packages that are checked does 
 | Name | Meaning |
 |---|---|
 | `min-windows`, `min-macos`, `min-glibc` | As the options with these names. Put the versions in quotes |
+| `[[accept]]` | An exception. There can be any number of them |
+| `accept.rule` | The [rule](#rules) that it is about |
+| `accept.files` | Only accept the problem in these files. See below. Without it, all files count |
+| `accept.library` | Only accept the problem if the message names this library. `*` stands for any text |
+| `accept.reason` | Why this is no problem. It is required, and the report shows it |
+
+### Exceptions
+
+An accepted problem does not change the exit code. The report still lists it, with the word `accepted` and the reason, and so does the field `accepted` of the JSON output. Unlike `--ignore`, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
+
+- `files` contains names of files, directories or packages, at any depth. A directory or a package counts with everything in it. `*` stands for any text in a name, and `**` for any number of directories, as in `mytool-*.zip/**/helper.exe`. Upper and lower case matter.
+- An exception for a rule about versions, such as `linux-glibc-too-new`, accepts any version, also one that is even newer later. If possible, change the oldest version instead.
+- `crossbin check` names exceptions that nothing needs, but does not fail for them, because one job of a CI often sees only a part of the files.
+- For `crossbin compare`, the exceptions count for what is new.
 
 ## Environment variables
 

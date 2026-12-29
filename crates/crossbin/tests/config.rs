@@ -141,3 +141,135 @@ fn says_what_is_wrong_with_it() {
     assert_eq!(code, Some(2));
     assert!(err.starts_with("crossbin: none.toml: "), "{err}");
 }
+
+fn needs(dlls: &[&str]) -> Vec<u8> {
+    let dlls: Vec<(&str, &[&str])> = dlls.iter().map(|dll| (*dll, &[][..])).collect();
+    pe::build(&dlls, (6, 0))
+}
+
+#[test]
+fn accepts_known_problems_but_shows_them() {
+    let config = r#"
+[[accept]]
+rule = "win-vc-runtime"
+files = ["bin/*.exe"]
+reason = "The installer installs the runtime"
+
+[[accept]]
+rule = "win-unknown-dll"
+library = "vulkan-1.dll"
+reason = "Comes with the graphics driver"
+"#;
+    let dir = directory(&[
+        (
+            "dist/bin/a.exe",
+            needs(&["vcruntime140.dll", "vulkan-1.dll"]),
+        ),
+        ("dist/bin/b.exe", needs(&["vcruntime140.dll"])),
+        ("crossbin.toml", config.into()),
+    ]);
+    let (code, out, err) = crossbin(dir.path(), &["check", "--strict", "dist"]);
+    assert_eq!((code, &*err), (Some(0), ""));
+    let expected = "\
+dist: 2 binaries, only accepted problems
+  accepted: win-vc-runtime in bin/a.exe, bin/b.exe: The installer installs the runtime
+  accepted: win-unknown-dll for vulkan-1.dll in bin/a.exe: Comes with the graphics driver
+";
+    assert!(out.starts_with(expected), "{out}");
+
+    let (_, json, _) = crossbin(dir.path(), &["check", "--format", "json", "dist"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["accepted"].as_array().unwrap().len(), 3);
+    let first = &json["accepted"][0];
+    assert_eq!(first["path"], "dist/bin/a.exe");
+    assert_eq!(
+        (&first["rule"], &first["severity"]),
+        (&"win-vc-runtime".into(), &"error".into())
+    );
+    assert_eq!(first["reason"], "The installer installs the runtime");
+    assert_eq!(json["files"][0]["findings"], serde_json::json!([]));
+
+    // Neither other files nor other libraries are covered.
+    fs::write(
+        dir.path().join("dist/c.exe"),
+        needs(&["vcruntime140.dll", "foo.dll"]),
+    )
+    .unwrap();
+    let (code, out, _) = crossbin(dir.path(), &["check", "dist"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        out.starts_with("dist: 3 binaries, 1 will not run everywhere\n"),
+        "{out}"
+    );
+    assert!(out.contains("(win-vc-runtime)\n    in c.exe\n"), "{out}");
+    assert!(out.contains("needs foo.dll"), "{out}");
+    assert_eq!(out.matches("accepted:").count(), 2);
+}
+
+#[test]
+fn accepts_known_problems_when_comparing() {
+    let config = "[[accept]]\nrule = \"win-vc-runtime\"\nreason = \"The installer has it\"\n";
+    let dir = directory(&[
+        ("old/a.exe", needs(&["kernel32.dll"])),
+        ("new/a.exe", needs(&["vcruntime140.dll"])),
+        ("crossbin.toml", config.into()),
+    ]);
+    let (code, out, _) = crossbin(dir.path(), &["compare", "old", "new"]);
+    assert_eq!(code, Some(0));
+    let expected = "\
+new: only accepted problems are new since old
+  accepted: win-vc-runtime in a.exe: The installer has it
+";
+    assert!(out.starts_with(expected), "{out}");
+}
+
+#[test]
+fn names_exceptions_that_nothing_needs() {
+    let config = r#"
+[[accept]]
+rule = "win-vc-runtime"
+files = ["a.exe"]
+reason = "It was so in 1.0"
+
+[[accept]]
+rule = "win-vc-runtime"
+files = ["old.exe"]
+reason = "It was so in 0.9"
+"#;
+    let dir = directory(&[("dist/a.exe", needs(&[])), ("crossbin.toml", config.into())]);
+    let (code, _, err) = crossbin(dir.path(), &["check", "dist"]);
+    assert_eq!(code, Some(0));
+    let start = "crossbin: crossbin.toml: the exception for win-vc-runtime is not needed";
+    let expected = [
+        format!("{start}: its files do not have this problem"),
+        format!("{start}: there are no such files here"),
+    ];
+    assert_eq!(err.lines().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn exceptions_need_a_rule_and_a_reason() {
+    let dir = directory(&[("dist/a.exe", needs(&[]))]);
+    for (config, message) in [
+        ("rule = \"win-vc-runtime\"", "missing field `reason`"),
+        (
+            "rule = \"win-vc-runtime\"\nreason = \" \"",
+            "the reason is empty",
+        ),
+        (
+            "rule = \"win-foo\"\nreason = \"a\"",
+            "win-foo: no such rule",
+        ),
+        ("reason = \"a\"", "missing field `rule`"),
+        (
+            "rule = \"win-vc-runtime\"\nreason = \"a\"\npath = \"b\"",
+            "unknown field `path`",
+        ),
+    ] {
+        let config = format!("[[accept]]\n{config}\n");
+        fs::write(dir.path().join("crossbin.toml"), config).unwrap();
+        let (code, _, err) = crossbin(dir.path(), &["check", "dist"]);
+        assert_eq!(code, Some(2));
+        assert!(err.contains(message), "{err}");
+    }
+}

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod accept;
 mod config;
 mod doctor;
 mod report;
@@ -16,6 +17,7 @@ use std::{
     time::Duration,
 };
 
+use accept::Exceptions;
 use clap::{
     ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum, parser::ValueSource,
 };
@@ -231,7 +233,7 @@ fn main() -> ExitCode {
                 min_macos: min_macos.or(config.min_macos),
                 min_glibc: min_glibc.or(config.min_glibc),
             };
-            let mut checked = check_paths(&paths, &options, &ignore);
+            let mut checked = check_paths(&paths, &options, &ignore, &config);
             for checked in &mut checked {
                 let assumed = [
                     (System::Pe, config.origin(
@@ -301,7 +303,20 @@ fn main() -> ExitCode {
                     .or(config.min_glibc)
                     .or(Some(Options::OLDEST_GLIBC)),
             };
-            let result = compare(&old, &new, &options);
+            let mut result = compare(&old, &new, &options);
+            let mut exceptions = Exceptions::new(&config);
+            let mut accepted = Vec::new();
+            result.changes.retain(|change| {
+                let what = (
+                    change.severity,
+                    change.rule.unwrap_or_default(),
+                    &*change.message,
+                );
+                let known = exceptions.accept(&new, &change.path, what, Some(&change.arch));
+                let is_known = known.is_some();
+                accepted.extend(known);
+                !is_known
+            });
             let assumed = [
                 (
                     System::Pe,
@@ -344,9 +359,11 @@ fn main() -> ExitCode {
                 is_incomplete |= checked.reports.is_empty() || !checked.failures.is_empty();
             }
             let text = match format {
-                CompareFormat::Text => Ok(report::comparison(&old, &new, &result, &assumed)),
+                CompareFormat::Text => {
+                    Ok(report::comparison(&old, &new, &result, &accepted, &assumed))
+                }
                 CompareFormat::Json => {
-                    report::comparison_json(&result, &assumed).map_err(io::Error::from)
+                    report::comparison_json(&result, &accepted, &assumed).map_err(io::Error::from)
                 }
             };
             if let Err(e) = text.and_then(|text| print(&text)) {
@@ -451,24 +468,46 @@ fn known_rule(name: &str) -> Result<String, &'static str> {
         .ok_or("no such rule; `crossbin explain` lists all")
 }
 
-fn check_paths(paths: &[PathBuf], options: &Options, ignore: &[String]) -> Vec<Checked> {
+fn check_paths(
+    paths: &[PathBuf],
+    options: &Options,
+    ignore: &[String],
+    config: &Config,
+) -> Vec<Checked> {
+    let mut exceptions = Exceptions::new(config);
     let check = |path: &PathBuf| {
         let mut checked = check_all(path, options);
         warn(path, &checked);
+        let mut accepted = Vec::new();
         for report in &mut checked.reports {
-            report
-                .findings
-                .retain(|finding| !ignore.iter().any(|rule| rule == finding.rule));
+            let file = &report.path;
+            report.findings.retain(|finding| {
+                if ignore.iter().any(|rule| rule == finding.rule) {
+                    return false;
+                }
+                let what = (finding.severity, finding.rule, &*finding.message);
+                let new = exceptions.accept(path, file, what, finding.arch.as_ref());
+                let is_accepted = new.is_some();
+                accepted.extend(new);
+                !is_accepted
+            });
         }
         Checked {
             path: path.clone(),
             reports: checked.reports,
             failures: checked.failures,
             unopened: checked.unopened,
+            accepted,
             assumed: Vec::new(),
         }
     };
-    paths.iter().map(check).collect()
+    let checked: Vec<Checked> = paths.iter().map(check).collect();
+    let files = checked.iter().flat_map(|checked| {
+        let reports = checked.reports.iter();
+        reports.map(|report| (&*checked.path, report))
+    });
+    exceptions.name_unneeded(files);
+    checked
 }
 
 /// Says what was not checked.

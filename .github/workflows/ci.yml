@@ -91,6 +91,29 @@ jobs:
       - run: docker build --tag crossbin --file ci/Containerfile target/downloads
       - run: ci/test-image.sh crossbin
 
+  # Otherwise, only a release would build and start the download for this processor.
+  arm:
+    name: Linux on ARM
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked
+      - run: tools/package.sh aarch64-unknown-linux-musl
+      - name: The download has everything it needs
+        run: target/aarch64-unknown-linux-musl/dist/crossbin check --strict target/downloads
+      - name: Offer the download as if it were released
+        run: echo "CROSSBIN_DOWNLOADS=$(action/as-released.sh)" >> "$GITHUB_ENV"
+      - uses: ./
+        with:
+          path: target/downloads
+          strict: true
+      - run: crossbin --version
+
   # Crossbin runs its own tests as a Windows program.
   wine:
     name: Windows programs with Wine

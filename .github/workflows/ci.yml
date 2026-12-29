@@ -65,7 +65,7 @@ jobs:
       - run: ci/test.py
       - name: Prepare a file, and the download as if it were released
         run: |
-          mkdir target/files
+          mkdir -p target/files
           echo 'int main(void) {}' > target/files/app.c
           x86_64-w64-mingw32-gcc target/files/app.c -o target/files/app.exe
           echo "CROSSBIN_DOWNLOADS=$(action/as-released.sh)" >> "$GITHUB_ENV"

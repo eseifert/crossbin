@@ -124,7 +124,7 @@ fn believes_the_name_of_a_wheel() {
 }
 
 /// A package for Debian with these files and this list of dependencies.
-fn deb(depends: &str, files: &[(&str, File<'_>)]) -> Vec<u8> {
+fn deb(depends: &str, files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let tar = |files: &[(&str, Vec<u8>)]| {
         let mut tar = tar::Builder::new(Vec::new());
         for (name, data) in files {
@@ -135,15 +135,11 @@ fn deb(depends: &str, files: &[(&str, File<'_>)]) -> Vec<u8> {
         tar.into_inner().unwrap()
     };
     let control = format!("Package: a\n{depends}\n").into_bytes();
-    let files: Vec<_> = files
-        .iter()
-        .map(|(name, file)| (*name, file.build()))
-        .collect();
     let mut package = b"!<arch>\n".to_vec();
     for (name, data) in [
         ("debian-binary", b"2.0\n5".to_vec()),
         ("control.tar", tar(&[("./control", control)])),
-        ("data.tar", tar(&files)),
+        ("data.tar", tar(files)),
     ] {
         let size = data.len();
         package
@@ -172,8 +168,8 @@ fn believes_the_dependencies_of_a_package_for_debian() {
             ..File::default()
         };
         let files = [
-            ("./usr/bin/app", app),
-            ("./usr/lib/x86_64-linux-gnu/liba.so.1", library),
+            ("./usr/bin/app", app.build()),
+            ("./usr/lib/x86_64-linux-gnu/liba.so.1", library.build()),
         ];
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a_1.0_amd64.deb");
@@ -381,6 +377,49 @@ fn looks_into_the_folder_of_pyinstaller() {
             );
         }
     }
+}
+
+#[test]
+fn looks_for_libraries_in_programs_of_pyinstaller() {
+    let program = |name: &'static str| {
+        let loader = File {
+            interpreter: LOADER,
+            ..File::default()
+        };
+        let extension = File {
+            needed: &["liba.so.1", "libssl.so.3"],
+            wanted: &[("libc.so.6", "GLIBC_2.34")],
+            ..File::default()
+        };
+        let library = File {
+            soname: "liba.so.1",
+            ..File::default()
+        };
+        let files = [
+            (b'b', "lib-dynload/x.so", extension.build()),
+            (b'b', name, library.build()),
+        ];
+        pyinstaller(loader.build(), &files)
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let check = |name: &str, data| {
+        let path = dir.path().join(name);
+        fs::write(&path, data).unwrap();
+        check_all(&path, &Options::default())
+    };
+    let error = expect("x.so", "linux-glibc-too-new", Severity::Error);
+    let missing = expect("x.so", "linux-missing-library", Severity::Warning);
+    for (name, gaps) in [("liba.so.1", 0), ("a/liba.so.1", 1)] {
+        let checked = check("app", program(name));
+        assert_eq!(findings(&checked), [error.clone(), missing.clone()]);
+        assert_eq!(checked.reports[1].not_checked, vec![Gap::LibraryPath; gaps]);
+    }
+    // The package around it installs the others.
+    let files = [("./usr/bin/app", program("liba.so.1"))];
+    let depends = "Depends: libssl3, libc6 (>= 2.34)";
+    let checked = check("a_1.0_amd64.deb", deb(depends, &files));
+    assert_eq!(findings(&checked), []);
+    assert_eq!(checked.reports.len(), 3);
 }
 
 #[test]

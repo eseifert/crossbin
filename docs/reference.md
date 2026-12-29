@@ -50,14 +50,15 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
 - **Linux** programs and libraries, for all common processors.
 - **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, and of the `.rpm` files all but very old ones, which are packed with LZMA.
+- **Programs made with [PyInstaller](https://pyinstaller.org)**, also with `--onefile`, which puts Python and all libraries into the program.
 - **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
 Installers, disk images (`.dmg`) and other archives such as `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
-Some tools hide what a program needs. Then the report has a line `not checked`, and `needs` in the JSON output is empty:
+Sometimes, Crossbin cannot see what a program needs. Then the report has a line `not checked`, and `needs` in the JSON output is empty:
 
 - [UPX](https://upx.github.io) packs the whole program. Check it before you pack it.
-- [PyInstaller](https://pyinstaller.org) puts Python and all libraries into the program if you use `--onefile`. Check the folder that it makes with `--onedir`, which contains the same files.
+- A program made with PyInstaller can use the libraries inside of another one, if its `.spec` file has a `MERGE`. Also, its list of files can be damaged. Check the folder that PyInstaller makes with `--onedir`.
 
 Object files, static libraries and files that only contain debug symbols are skipped without a message. Files for Android and the BSD systems have the same format as those for Linux. Crossbin does not judge them, and says so with a line `not checked`.
 
@@ -68,7 +69,7 @@ All loose files of a directory count as one package, and so do the contents of e
 - Windows programs find the DLLs in their own directory. Libraries also find those next to the programs of the package, as plugins do.
 - If the manifest of a Windows program names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) of the package, the program and its libraries also find the DLLs that the assembly lists.
 - Python extensions also find the DLLs in a directory `*.libs`, where [delvewheel](https://github.com/adang1345/delvewheel) puts them.
-- Programs made with [PyInstaller](https://pyinstaller.org) tell the system to look for libraries in the folder that comes with them, which is mostly called `_internal`.
+- Programs made with PyInstaller tell the system to look for libraries in the folder that comes with them, which is mostly called `_internal`. With `--onefile`, the files inside of the program count as a package of their own, and it tells the system to look at the top of it.
 - macOS libraries can use the rpaths of the programs of the package.
 - Linux files find libraries through their rpaths that begin with `$ORIGIN`. If a library is in the package, but no file finds it that way, the report has a line `not checked`. Often, a script tells where to look, as in an AppImage.
 - Libraries such as `libX11.so.6`, which every Linux distribution offers but not every computer has, are listed after `not checked`.

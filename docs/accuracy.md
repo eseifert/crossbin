@@ -26,19 +26,18 @@ In December 2026 we searched GitHub for reports since 2020 that were solved, and
 - The problem also shows on the oldest systems that Crossbin includes by default, Windows 10 1809 and those with glibc 2.28.
 - The project has small downloads.
 
-Crossbin reports an error for the problem in 21 of these 31 releases:
+Crossbin reports an error for the problem in 22 of these 31 releases. At first, it was one less. Then it learned to look into programs made with PyInstaller, such as Duino-Coin.
 
 | System | Reports | Found | What was missing in those |
 |---|---|---|---|
-| Linux | 10 | 9 | a newer glibc: [mediasoup](https://github.com/versatica/mediasoup/issues/1089), [libxmljs](https://github.com/libxmljs/libxmljs/issues/596), [Topgrade](https://github.com/topgrade-rs/topgrade/issues/1095), [Neovim](https://github.com/neovim/neovim/issues/21261), [Algernon](https://github.com/xyproto/algernon/issues/53), [Viceroy](https://github.com/fastly/cli/issues/513), [ord](https://github.com/ordinals/ord/issues/1430), [Himalaya](https://github.com/pimalaya/himalaya/issues/356), [MuhammaraJS](https://github.com/julianhille/MuhammaraJS/issues/333) |
+| Linux | 10 | 10 | a newer glibc: [mediasoup](https://github.com/versatica/mediasoup/issues/1089), [libxmljs](https://github.com/libxmljs/libxmljs/issues/596), [Topgrade](https://github.com/topgrade-rs/topgrade/issues/1095), [Neovim](https://github.com/neovim/neovim/issues/21261), [Algernon](https://github.com/xyproto/algernon/issues/53), [Viceroy](https://github.com/fastly/cli/issues/513), [ord](https://github.com/ordinals/ord/issues/1430), [Himalaya](https://github.com/pimalaya/himalaya/issues/356), [MuhammaraJS](https://github.com/julianhille/MuhammaraJS/issues/333), [Duino-Coin](https://github.com/duino-coin/duino-coin/issues/386) |
 | macOS | 11 | 6 | a library of Homebrew: [MUSCLE](https://github.com/rcedgar/muscle/issues/21), [LabRecorder](https://github.com/labstreaminglayer/App-LabRecorder/issues/63), [SimpleX Chat](https://github.com/simplex-chat/simplex-chat/issues/1673), [ponyup](https://github.com/ponylang/ponyup/issues/117), [WABT](https://github.com/WebAssembly/wabt/issues/2413), [GitUI](https://github.com/gitui-org/gitui/issues/772) |
 | Windows | 10 | 6 | the Visual C++ runtime: [ksnip](https://github.com/ksnip/ksnip/issues/743), [AppleWin](https://github.com/AppleWin/AppleWin/issues/962), [gallery-dl](https://github.com/mikf/gallery-dl/issues/3331); libraries of MinGW: [sqlc](https://github.com/sqlc-dev/sqlc/issues/3612), [qft](https://github.com/TudbuT/qft/issues/6); functions in a DLL of the package: [rtl_433](https://github.com/merbanan/rtl_433/issues/2298) |
 
-It does not find the other ten:
+It does not find the other nine:
 
 | Report | Why the program did not start | What Crossbin says |
 |---|---|---|
-| [Duino-Coin](https://github.com/duino-coin/duino-coin/issues/386) | The Python inside needs a newer glibc | that it does not look into programs made with PyInstaller |
 | [Uni Control Hub](https://github.com/rohitsangwan01/uni_control_hub/issues/7), [Crow Translate](https://github.com/crow-translate/crow-translate/issues/209) | The installer does not bring the Visual C++ runtime | that it does not look into installers. For the unpacked files of Crow Translate, it reports the error |
 | [Alacritty](https://github.com/alacritty/alacritty/issues/7561) | The same | that it cannot open `.msi` files. For the unpacked file, it reports the error |
 | [Prophet](https://github.com/meta/prophet/issues/2255) | The program finds the `tbb.dll` of another program | a warning that `tbb.dll` is missing |

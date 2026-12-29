@@ -241,7 +241,7 @@ pub enum Gap {
     /// The program is packed with UPX, which hides what it needs. It unpacks itself when
     /// it starts.
     Upx,
-    /// The program was made with PyInstaller, and has its libraries inside.
+    /// The program was made with PyInstaller, and not all libraries inside could be read.
     PyInstaller,
     /// A Windows file is part of a macOS app. Tools for Python, for example,
     /// bring such files along, and nobody can start them there.
@@ -284,7 +284,7 @@ impl fmt::Display for Gap {
                 "what programs packed with UPX need; check them before packing, or unpack them with `upx -d`",
             ),
             Self::PyInstaller => f.write_str(
-                "the libraries inside of programs made with PyInstaller; check the folder that it makes with --onedir",
+                "some libraries inside of programs made with PyInstaller; check the folder that it makes with --onedir",
             ),
             Self::WindowsFilesInApp => {
                 f.write_str("Windows files in macOS apps, because nobody can start them there")
@@ -409,10 +409,12 @@ struct Binary {
     path: PathBuf,
     identity: Identity,
     toolchain: Option<Toolchain>,
-    /// Why the file does not show what the program needs.
-    hidden: Option<Gap>,
-    /// Where the loader of PyInstaller makes the system look for libraries, if they are
-    /// files.
+    /// UPX hides what the file needs.
+    upx: bool,
+    /// The libraries that PyInstaller has put into the program, unless they belong to
+    /// the same package.
+    inside: Option<pyinstaller::Archive>,
+    /// Where the loader of PyInstaller makes the system look for libraries.
     folder: Option<PathBuf>,
     facts: Facts,
 }
@@ -446,17 +448,19 @@ impl Binary {
             path: path.to_owned(),
             toolchain: Toolchain::of(data, identity.format),
             identity,
-            hidden: upx.then_some(Gap::Upx),
+            upx,
+            inside: None,
             folder: None,
             facts,
         };
         if let Some(archive) = pyinstaller::read(data).filter(|_| binary.is_program()) {
-            if archive.has_libraries {
-                binary.hidden = Some(Gap::PyInstaller);
-            } else {
-                let folder = archive.folder.unwrap_or_default();
-                binary.folder = Some(binary.dir().join(folder));
-            }
+            let folder = match &archive.folder {
+                _ if archive.has_files() => path.to_owned(),
+                Some(name) => binary.dir().join(name),
+                None => binary.dir().to_owned(),
+            };
+            binary.folder = Some(folder);
+            binary.inside = Some(archive).filter(pyinstaller::Archive::has_files);
         }
         Ok(binary)
     }
@@ -606,10 +610,14 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     linux::judge(facts, binary, package, libraries, options, &mut report);
                 }
             }
-            if let Some(gap) = &binary.hidden {
+            let hidden = [
+                (binary.upx, Gap::Upx),
+                (binary.inside.is_some(), Gap::PyInstaller),
+            ];
+            for (_, gap) in hidden.into_iter().filter(|(is_so, _)| *is_so) {
                 // What is left are the needs of the part that unpacks the rest.
                 report.needs.clear();
-                report.not_checked.push(gap.clone());
+                report.not_checked.push(gap);
             }
             report.findings.sort_by_key(|f| f.severity);
             reports.push(report);

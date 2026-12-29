@@ -35,7 +35,7 @@ found	fastly/cli#513	linux-glibc-too-new	722a2aaadc04eeb103b6368852f8d4da89ac26f
 found	ordinals/ord#1430	linux-glibc-too-new	833442bf84b1605b666257e1a13ab08cf799af519cb879cf20876ac14bf0fb1c	https://github.com/ordinals/ord/releases/download/0.4.2/ord-0.4.2-x86_64-unknown-linux-gnu.tar.gz
 found	pimalaya/himalaya#356	linux-glibc-too-new	c389e6804511a0ed52db3eb6d4fec80cc03d556e31653fdf77c6bbcadcf93507	https://github.com/pimalaya/himalaya/releases/download/v0.5.10/himalaya-linux.tar.gz
 solved	pimalaya/himalaya#356	-	8f5a29f59ed604efcf378c94e435cd2a4cd5984703619639022a883de4b83cd3	https://github.com/pimalaya/himalaya/releases/download/v1.0.0/himalaya.x86_64-linux.tgz
-missed	duino-coin/duino-coin#386	-	93f7a3e5a32d35a0e0f32dbfebe9fba54c5105de51b86e01c285efb6282ad39a	https://github.com/duino-coin/duino-coin/releases/download/2.4/Duino-Coin_2.4_linux.zip
+found	duino-coin/duino-coin#386	linux-glibc-too-new	93f7a3e5a32d35a0e0f32dbfebe9fba54c5105de51b86e01c285efb6282ad39a	https://github.com/duino-coin/duino-coin/releases/download/2.4/Duino-Coin_2.4_linux.zip
 found	julianhille/MuhammaraJS#333	linux-glibc-too-new	74479d27544acf03e33865709cc4688fbe4ffcf9baa990c3d7ae9cdcb099af61	https://github.com/julianhille/MuhammaraJS/releases/download/4.0.0/node-v93-linux-x64-glibc.tar.gz
 missed	nodegui/nodegui#391	-	74f877a8f4191b58221323cd57fbf96bdf8d5c627f785f2bacf1a84a24d896ec	https://github.com/nodegui/nodegui/releases/download/v0.13.3/nodegui-v0.13.3-napi-v3-darwin-x64.tar.gz
 found	rcedgar/muscle#21	mac-foreign-dylib	7c46047fffbefebfd888e47dbfccf8c3914470d31d86a34f9637d96ab5a3b339	https://github.com/rcedgar/muscle/releases/download/v5.1/muscle5.1.macos_intel64

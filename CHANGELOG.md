@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 ## Unreleased
 
+- `crossbin check` and `compare` look into programs that PyInstaller makes with `--onefile`, and check Python and all libraries inside.
 - `crossbin check` knows where Linux programs made with PyInstaller look for their libraries, and no longer lists this as not checked.
 
 ## 0.6.0 (2026-12-29)

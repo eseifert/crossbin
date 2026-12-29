@@ -959,6 +959,97 @@ fn looks_into_the_folder_of_pyinstaller() {
 }
 
 #[test]
+fn looks_into_programs_of_pyinstaller() {
+    let loader = || pe::build(&[("KERNEL32.dll", &["ExitProcess"])], (6, 0));
+    let library = || pe::library(&["VCRUNTIME140.dll"]);
+    let runtime = || (b'b', "VCRUNTIME140.dll", pe::library(&[]));
+    let extension = || (b'b', r"a\b.pyd", library());
+    let whole = pyinstaller(loader(), &[(b's', "main", vec![]), extension(), runtime()]);
+    // The files inside are only there for this program.
+    let files = [("whole.exe", whole), ("other.dll", library())];
+    let missing = |path| expect(path, "win-vc-runtime", Severity::Error);
+    assert_eq!(found(&files), [missing("other.dll")]);
+    let without = || pyinstaller(loader(), &[extension()]);
+    assert_eq!(
+        found(&[
+            ("app.exe", without()),
+            ("VCRUNTIME140.dll", pe::library(&[]))
+        ]),
+        [missing("app.exe/a/b.pyd")]
+    );
+    let packed = zip(&[("x/app.exe", without())]);
+    assert_eq!(
+        found(&[("a.zip", packed)]),
+        [missing("a.zip/x/app.exe/a/b.pyd")]
+    );
+    // Data can contain programs and packages, too.
+    let inner = zip(&[("c.pyd", library())]);
+    let program = pyinstaller(loader(), &[(b'x', "e.zip", inner), (b'x', "d", without())]);
+    assert_eq!(
+        found(&[("app.exe", program)]),
+        [missing("app.exe/e.zip/c.pyd"), missing("app.exe/d/a/b.pyd")]
+    );
+}
+
+#[test]
+fn says_which_programs_of_pyinstaller_stay_closed() {
+    let loader = || pe::build(&[("KERNEL32.dll", &["ExitProcess"])], (6, 0));
+    let gaps = |program: Vec<u8>| {
+        let dir = directory(&[("app.exe", program)]);
+        let checked = check_all(&dir.path().join("app.exe"), &Options::default());
+        let mut gaps = checked.reports.iter().flat_map(|r| &r.not_checked);
+        let is_open = !gaps.any(|gap| *gap == Gap::PyInstaller);
+        (is_open, checked.reports.len(), checked.failures.len())
+    };
+    let library = || (b'b', "a.dll", pe::library(&[]));
+    let good = pyinstaller(loader(), &[library()]);
+    assert_eq!(gaps(good.clone()), (true, 2, 0));
+    // The rest is inside of another program.
+    let other = (b'd', "other.exe:b.dll", vec![]);
+    assert_eq!(
+        gaps(pyinstaller(loader(), &[library(), other])),
+        (false, 1, 0)
+    );
+
+    let list = good.len() - 88 - 24;
+    let mut damaged = good.clone();
+    damaged[list + 3] = 9;
+    assert_eq!(gaps(damaged), (false, 1, 0));
+    let mut damaged = good.clone();
+    damaged[list + 8] = 0xff;
+    assert_eq!(gaps(damaged), (true, 1, 1));
+
+    let mut deep = good;
+    for _ in 0..5 {
+        deep = pyinstaller(loader(), &[(b'x', "deep.exe", deep)]);
+    }
+    assert!(!gaps(deep).0);
+}
+
+#[test]
+fn programs_of_pyinstaller_keep_the_promises_around_them() {
+    let cpu = ARM64;
+    let program = |oldest| macho::build(cpu, &[macho::min_version(oldest), macho::signature()]);
+    let library = macho::library(cpu, &[macho::min_version(14), macho::signature()]);
+    let app = pyinstaller(program(11), &[(b'b', "x.dylib", library)]);
+    let plist = b"<key>LSMinimumSystemVersion</key><string>12.0</string>".to_vec();
+    let files = [
+        ("A.app/Contents/MacOS/a", app),
+        ("A.app/Contents/Info.plist", plist),
+    ];
+    let expected = "A.app/Contents/MacOS/a/x.dylib";
+    let too_new = |path: String| (path, "mac-min-version", Severity::Error);
+    let errors = |files: &[File<'_>]| {
+        let mut found = found(files);
+        found.retain(|(.., severity)| *severity == Severity::Error);
+        found
+    };
+    assert_eq!(errors(&files), [too_new(expected.into())]);
+    let archive = [("a.zip", zip(&files))];
+    assert_eq!(errors(&archive), [too_new(format!("a.zip/{expected}"))]);
+}
+
+#[test]
 fn knows_that_other_wheels_bring_libraries() {
     let extension = macho::library(
         ARM64,

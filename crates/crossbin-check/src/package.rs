@@ -10,15 +10,17 @@ use std::{
     fs::{self, File},
     io::{self, Read},
     path::{Component, Path, PathBuf},
+    rc::Rc,
 };
 
 use crate::{
     Binary, Error, Options, Version,
-    archive::{Archive, Budget, CONTROL, Source},
+    archive::{Archive, Budget, CONTROL, Source, Visit},
     distributions::gcc_of,
     host::Host,
     linux::glibc_version,
     manifest::{self, Manifest},
+    pyinstaller,
 };
 
 /// Binaries that are installed together.
@@ -35,7 +37,7 @@ pub(crate) struct Package {
     /// The oldest macOS that each app asks for, by its directory.
     pub apps: BTreeMap<PathBuf, Version>,
     /// What a package for a distribution asks for. `None` for all others.
-    pub depends: Option<Depends>,
+    pub depends: Option<Rc<Depends>>,
     /// A wheel that needs other packages for Python.
     pub needs_wheels: bool,
     /// Manifests that are files of their own, by directory and lower-cased name.
@@ -44,12 +46,49 @@ pub(crate) struct Package {
 }
 
 impl Package {
+    fn of_archive(path: &Path) -> Self {
+        Self {
+            host: Host::of_package(path),
+            name: path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            root: Some(path.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    /// What `program` unpacks when it starts. What the package around it promises also
+    /// counts for the files inside.
+    fn of_program(program: Binary, around: &Self) -> Self {
+        let own = Self::of_archive(&program.path);
+        let mut package = Self {
+            name: around.name.clone().or(own.name),
+            depends: around.depends.clone(),
+            root: own.root,
+            binaries: vec![program],
+            ..Self::default()
+        };
+        package.copy_apps(around);
+        package
+    }
+
+    fn is_of_program(&self) -> bool {
+        let first = self.binaries.first();
+        first.is_some_and(|binary| Some(&binary.path) == self.root.as_ref())
+    }
+
+    /// Notes what the apps say that this package is inside of.
+    fn copy_apps(&mut self, around: &Self) {
+        let dirs = self.root.iter().flat_map(|root| root.ancestors());
+        let apps = dirs.filter_map(|dir| around.apps.get_key_value(dir));
+        let apps = apps.map(|(app, version)| (app.clone(), *version));
+        self.apps.extend(apps);
+    }
+
     /// Notes what the small files say that describe others.
     fn read_text(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
         if self.name.as_ref().is_some_and(|name| is_deb(name)) && path.ends_with(CONTROL) {
             let mut control = Vec::new();
             data.take(1 << 20).read_to_end(&mut control)?;
-            self.depends = Some(Depends::of_deb(&String::from_utf8_lossy(&control)));
+            self.depends = Some(Depends::of_deb(&String::from_utf8_lossy(&control)).into());
         }
         // No file of the package can take this place, as it comes first.
         if self.name.as_ref().is_some_and(|name| is_rpm(name))
@@ -59,7 +98,7 @@ impl Package {
             let mut requirements = Vec::new();
             data.take(1 << 20).read_to_end(&mut requirements)?;
             let requirements = String::from_utf8_lossy(&requirements);
-            self.depends = Some(Depends::of_rpm(&requirements));
+            self.depends = Some(Depends::of_rpm(&requirements).into());
         }
         if self.host == Some(Host::Python) && is_metadata(path) {
             let mut metadata = Vec::new();
@@ -312,8 +351,8 @@ pub(crate) fn find(path: &Path) -> Found {
             true => Error::Unopened,
             false => Error::Unsupported,
         };
-        match read_file(path).and_then(|binary| binary.ok_or_else(other)) {
-            Ok(binary) => loose.binaries.push(binary),
+        match read_file(path).and_then(|file| file.ok_or_else(other)) {
+            Ok(file) => found.add(Some(file), &mut loose, None, 0),
             Err(e) => found.failures.push((path.to_owned(), e)),
         }
     }
@@ -328,6 +367,21 @@ pub(crate) fn with_slashes(path: PathBuf) -> PathBuf {
     match path.to_str() {
         Some(text) if cfg!(windows) && !text.starts_with(r"\\?\") => text.replace('\\', "/").into(),
         _ => path,
+    }
+}
+
+/// A package, and where its bytes come from.
+enum Contents<'a> {
+    Archive(Archive, Source<'a>),
+    PyInstaller(pyinstaller::Archive, &'a [u8]),
+}
+
+impl Contents<'_> {
+    fn each_file(self, budget: &Budget, visit: Visit<'_>) -> Result<(), Error> {
+        match self {
+            Self::Archive(archive, source) => archive.each_file(source, budget, visit),
+            Self::PyInstaller(archive, program) => archive.each_file(program, budget, visit),
+        }
     }
 }
 
@@ -354,7 +408,7 @@ impl Found {
                         let app =
                             File::open(&path).and_then(|mut file| loose.read_app(&path, &mut file));
                         match app.map_err(Error::from).and_then(|()| read_file(&path)) {
-                            Ok(binary) => loose.binaries.extend(binary),
+                            Ok(file) => self.add(file, loose, None, 0),
                             Err(e) => self.failures.push((path, e)),
                         }
                     }
@@ -369,48 +423,74 @@ impl Found {
         let file = File::open(path).and_then(|file| Ok((file.metadata()?.len(), file)));
         match file {
             Ok((size, file)) => {
-                self.open_source(path, archive, Source::File(file), &Budget::new(size), 0);
+                let budget = Budget::new(size);
+                let contents = Contents::Archive(archive, Source::File(file));
+                self.open_package(Package::of_archive(path), contents, &budget, 0);
             }
             Err(e) => self.failures.push((path.to_owned(), e.into())),
         }
     }
 
-    /// `depth` says how many packages this one is inside of.
-    fn open_source(
+    /// Adds a file to its package, and opens it if PyInstaller has made it. Then, the
+    /// libraries inside belong to this program only. `depth` and `budget` are those of
+    /// a package in the same place.
+    fn add(
         &mut self,
-        path: &Path,
-        archive: Archive,
-        source: Source<'_>,
+        file: Option<(Binary, Vec<u8>)>,
+        package: &mut Package,
+        budget: Option<&Budget>,
+        depth: usize,
+    ) {
+        let Some((mut program, data)) = file else {
+            return;
+        };
+        let can_open = |archive: &mut pyinstaller::Archive| depth <= DEEPEST && !archive.incomplete;
+        let Some(archive) = program.inside.take_if(can_open) else {
+            return package.binaries.push(program);
+        };
+        let own = Budget::new(data.len() as u64);
+        let budget = budget.unwrap_or(&own);
+        let contents = Contents::PyInstaller(archive, &data);
+        self.open_package(
+            Package::of_program(program, package),
+            contents,
+            budget,
+            depth,
+        );
+    }
+
+    /// `depth` says how many packages this one is inside of.
+    fn open_package(
+        &mut self,
+        mut package: Package,
+        contents: Contents<'_>,
         budget: &Budget,
         depth: usize,
     ) {
         let mut files = BTreeSet::new();
-        let mut package = Package {
-            host: Host::of_package(path),
-            name: path.file_name().map(|n| n.to_string_lossy().into_owned()),
-            root: Some(path.to_owned()),
-            ..Package::default()
-        };
-        let package_path = path;
-        let result = archive.each_file(source, budget, &mut |name, data| {
+        let first = self.packages.len();
+        let package_path = &package.root.clone().unwrap_or_default();
+        let result = contents.each_file(budget, &mut |name, data| {
             let inside = name
                 .components()
                 .filter(|c| matches!(c, Component::Normal(_)));
-            let path = with_slashes(path.components().chain(inside).collect());
+            let path = with_slashes(package_path.components().chain(inside).collect());
             // The program at the beginning of an AppImage has no name of its own.
-            let is_itself = path == package_path;
+            let is_itself = path == *package_path;
             if let Some(data) = data {
                 let inner = Archive::of(&path).filter(|_| depth < DEEPEST);
                 match inner.filter(|_| !is_itself) {
                     Some(archive) => {
-                        self.open_source(&path, archive, Source::Stream(data), budget, depth + 1);
+                        let contents = Contents::Archive(archive, Source::Stream(data));
+                        let package = Package::of_archive(&path);
+                        self.open_package(package, contents, budget, depth + 1);
                     }
                     None if is_package(&path) && !is_itself => {
                         self.unopened.push(path.clone());
                     }
                     None => match package.read_text(&path, data) {
                         Ok(()) => match read(&path, data, LARGEST_IN_ARCHIVE) {
-                            Ok(binary) => package.binaries.extend(binary),
+                            Ok(file) => self.add(file, &mut package, Some(budget), depth + 1),
                             Err(e) => self.failures.push((path.clone(), e)),
                         },
                         Err(e) => self.failures.push((path.clone(), e.into())),
@@ -421,10 +501,16 @@ impl Found {
         });
         match result {
             Ok(()) => {}
-            Err(Error::Unopened) => self.unopened.push(path.to_owned()),
-            Err(e) => self.failures.push((path.to_owned(), e)),
+            Err(Error::Unopened) => self.unopened.push(package_path.clone()),
+            Err(e) => self.failures.push((package_path.clone(), e)),
         }
         package.files = Some(files);
+        // The description of an app often comes after its program.
+        for inner in self.packages.iter_mut().skip(first) {
+            if inner.is_of_program() {
+                inner.copy_apps(&package);
+            }
+        }
         self.packages.push(package);
     }
 }
@@ -436,13 +522,17 @@ const DEEPEST: usize = 3;
 /// Small archives can contain endless files.
 const LARGEST_IN_ARCHIVE: u64 = 1 << 30;
 
-fn read_file(path: &Path) -> Result<Option<Binary>, Error> {
+fn read_file(path: &Path) -> Result<Option<(Binary, Vec<u8>)>, Error> {
     read(path, &mut File::open(path)?, u64::MAX)
 }
 
 /// Returns `None` for anything but Windows, macOS and Linux binaries, after having
 /// read only the beginning of most files.
-fn read(path: &Path, data: &mut dyn Read, largest: u64) -> Result<Option<Binary>, Error> {
+fn read(
+    path: &Path,
+    data: &mut dyn Read,
+    largest: u64,
+) -> Result<Option<(Binary, Vec<u8>)>, Error> {
     let mut bytes = Vec::new();
     data.take(4).read_to_end(&mut bytes)?;
     let known = bytes.starts_with(b"MZ")
@@ -466,7 +556,7 @@ fn read(path: &Path, data: &mut dyn Read, largest: u64) -> Result<Option<Binary>
     }
     match Binary::parse(path, &bytes) {
         Err(Error::Unsupported) => Ok(None),
-        result => result.map(Some),
+        result => result.map(|binary| Some((binary, bytes))),
     }
 }
 

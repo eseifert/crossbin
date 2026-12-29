@@ -217,6 +217,7 @@ pub(crate) struct Found {
 
 /// Looks at a file, an archive, or everything in a directory.
 pub(crate) fn find(path: &Path) -> Found {
+    let path = &with_slashes(path.to_owned());
     let mut found = Found::default();
     let mut loose = Package::default();
     if path.is_dir() {
@@ -238,6 +239,16 @@ pub(crate) fn find(path: &Path) -> Found {
     found
 }
 
+/// Writes a path as in archives, so that a report is the same on every system, and
+/// does not mix both ways for files inside of packages. Windows accepts this, except
+/// in paths that begin with `\\?\`.
+pub(crate) fn with_slashes(path: PathBuf) -> PathBuf {
+    match path.to_str() {
+        Some(text) if cfg!(windows) && !text.starts_with(r"\\?\") => text.replace('\\', "/").into(),
+        _ => path,
+    }
+}
+
 impl Found {
     fn walk(&mut self, dir: &Path, loose: &mut Package) {
         let entries = fs::read_dir(dir).and_then(|entries| {
@@ -250,7 +261,7 @@ impl Found {
             Err(e) => return self.failures.push((dir.to_owned(), e.into())),
         };
         for entry in entries {
-            let path = entry.path();
+            let path = with_slashes(entry.path());
             // Does not follow links, which could lead in circles.
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => self.walk(&path, loose),
@@ -303,7 +314,7 @@ impl Found {
             let inside = name
                 .components()
                 .filter(|c| matches!(c, Component::Normal(_)));
-            let path: PathBuf = path.components().chain(inside).collect();
+            let path = with_slashes(path.components().chain(inside).collect());
             // The program at the beginning of an AppImage has no name of its own.
             let is_itself = path == package_path;
             if let Some(data) = data {

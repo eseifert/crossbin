@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
+## Unreleased
+
+- `crossbin check`, `compare` and `explain` also work on Windows and macOS. `run`, `doctor` and `stop` are still only for Linux.
+- On Windows, the library `crossbin-check` writes paths with `/` like on the other systems.
+
 ## 0.5.0 (2026-12-29)
 
 - New command `crossbin compare OLD NEW`: tells which files need newer systems than in the last release, which problems are new, and which systems, processors and packages are gone.

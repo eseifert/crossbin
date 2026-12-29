@@ -4,6 +4,8 @@
 
 //! Runs `crossbin doctor` on machines made of shell scripts.
 
+#![cfg(target_os = "linux")]
+
 use std::{fs, os::unix::fs::symlink, process::Command};
 
 use tempfile::TempDir;

@@ -13,6 +13,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test
 ```
 
+On Windows and macOS, use `--package crossbin-check --package crossbin` with these commands, instead of `--workspace`, because `crossbin run` is only for Linux.
+
 | Directory | Content |
 |---|---|
 | `crates/crossbin` | the command line program |

@@ -111,7 +111,8 @@ fn allows_versions_when_comparing() {
     let (code, out, _) = crossbin(dir.path(), &["compare", "old", "new"]);
     assert_eq!(code, Some(0));
     assert!(out.contains("  assumed: may need up to glibc 2.35 (crossbin.toml)\n"));
-    let none = ["compare", "--config", "/dev/null", "old", "new"];
+    let nothing = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let none = ["compare", "--config", nothing, "old", "new"];
     assert_eq!(crossbin(dir.path(), &none).0, Some(1));
 }
 

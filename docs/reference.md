@@ -192,7 +192,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | `assumed` | What the check took for granted, because no option says it, with the source in brackets. Empty if options name the oldest systems |
 | `missing` | [Systems](#complete-releases) that the files have to be for, but are not |
 | `accepted` | Problems that an [exception](#exceptions) of the project accepts, each with the `path`, `severity`, `rule`, `arch` and `message` as below, and the `reason`. They are not in `findings` |
-| `files[].path` | The file. For packages, the path of the package and the one inside it |
+| `files[].path` | The file. For packages, the path of the package and the one inside it. With `/`, on Windows as well |
 | `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
 | `files[].arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
 | `files[].toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
@@ -378,7 +378,7 @@ Exit code: 0, or 2 if there is no such rule.
 crossbin run [OPTIONS] <PROGRAM> [ARGS]...
 ```
 
-Runs a Windows program through Wine or a macOS program through Darling. Linux programs are started directly, so scripts need not tell them apart.
+Runs a Windows program through Wine or a macOS program through Darling. Only Crossbin for Linux has this command. Linux programs are started directly, so scripts need not tell them apart.
 
 | Argument or option | Meaning |
 |---|---|
@@ -454,7 +454,7 @@ reason = "The setup program installs the runtime"
 
 `crossbin check` and `crossbin compare` read it from the current directory, or from where `--config` says. Everything in it is optional, and options of the command line win. The report names the file behind each version that comes from there.
 
-A file `crossbin.toml` inside the directories or packages that are checked does not count, because it could hide their problems. For the same reason, do not run Crossbin inside a directory that you got from strangers. Unknown names are errors, with the number of the line. `--config /dev/null` ignores all settings.
+A file `crossbin.toml` inside the directories or packages that are checked does not count, because it could hide their problems. For the same reason, do not run Crossbin inside a directory that you got from strangers. Unknown names are errors, with the number of the line. `--config /dev/null`, or `--config NUL` on Windows, ignores all settings.
 
 | Name | Meaning |
 |---|---|
@@ -522,7 +522,7 @@ All programs except Crossbin are unchanged packages of Ubuntu. Their licences ar
 
 ## Supported systems
 
-Crossbin itself runs on Linux.
+`check`, `compare` and `explain` work on Linux, Windows and macOS, with the same results. `run`, `doctor` and `stop` are only for Linux.
 
 | Binary | `check` | `run` on x86-64 Linux |
 |---|---|---|
@@ -533,4 +533,4 @@ Crossbin itself runs on Linux.
 | macOS arm64 | yes | no |
 | Linux, all common processors | yes | started directly, if this computer can |
 
-The library [`crossbin-check`](https://docs.rs/crossbin-check) also works on Windows.
+The same goes for the library [`crossbin-check`](https://docs.rs/crossbin-check): it works on all three systems.

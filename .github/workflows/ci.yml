@@ -121,7 +121,7 @@ jobs:
         run: |
           crossbin doctor | tee doctor.txt
           test "$(grep -c 'builds and runs Windows programs' doctor.txt)" = 2
-      - run: cargo test --locked --package crossbin-check --target x86_64-pc-windows-gnu
+      - run: cargo test --locked --package crossbin-check --package crossbin --target x86_64-pc-windows-gnu
       - name: No process is left behind
         run: |
           crossbin stop
@@ -138,4 +138,4 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
-      - run: cargo test --locked --package crossbin-check
+      - run: cargo test --locked --package crossbin-check --package crossbin

@@ -125,6 +125,8 @@ fn a_single_binary_gets_its_own_report() {
     assert_eq!((code, &*out), (Some(0), result));
 }
 
+// Windows does not allow such names.
+#[cfg(unix)]
 #[test]
 fn names_cannot_control_the_terminal_or_github() {
     let dir = tempfile::tempdir().unwrap();
@@ -340,4 +342,18 @@ fn explains_its_rules() {
         assert!(!text.contains("\n## "), "{text}");
     }
     assert_eq!(explain(&["win-nonsense"]), (Some(2), String::new()));
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn says_that_only_linux_can_run_programs() {
+    for args in [&["run", "a.exe", "--help"][..], &["doctor"], &["stop"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert!(err.starts_with("crossbin: only Crossbin for Linux can run"));
+    }
 }

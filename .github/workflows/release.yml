@@ -59,9 +59,13 @@ jobs:
     name: Tests
     uses: ./.github/workflows/ci.yml
 
+  macos:
+    name: Tests
+    uses: ./.github/workflows/macos.yml
+
   downloads:
     name: Download for ${{ matrix.target }}
-    needs: [tag, tests]
+    needs: [tag, tests, macos]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:

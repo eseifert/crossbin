@@ -17,7 +17,7 @@ use crate::{
     Checked, Finding, Format, Needs, Options, Report, Severity, Version, distributions, judge,
     links::{self, Node, Shipped},
     linux, macos,
-    package::{self, Found, Package},
+    package::{self, Found, Package, with_slashes},
     similar, windows,
 };
 
@@ -300,7 +300,7 @@ fn part_of(path: &Path, program: bool, package: &Package, roots: &BTreeSet<&Path
     };
     let mut inside = path.strip_prefix(root).unwrap_or(path).components();
     match (inside.next(), inside.next()) {
-        (Some(dir), Some(_)) => root.join(dir),
+        (Some(dir), Some(_)) => with_slashes(root.join(dir)),
         _ if program => path.to_owned(),
         _ => root.clone(),
     }

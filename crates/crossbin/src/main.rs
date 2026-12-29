@@ -5,8 +5,11 @@
 mod accept;
 mod config;
 mod contains;
+#[cfg(target_os = "linux")]
 mod doctor;
 mod report;
+#[cfg(target_os = "linux")]
+mod run;
 
 use std::{
     env,
@@ -15,7 +18,6 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
-    time::Duration,
 };
 
 use accept::Exceptions;
@@ -25,9 +27,9 @@ use clap::{
 use config::Config;
 use contains::Missing;
 use crossbin_check::{Format as System, Options, Report, Severity, Version, check_all, compare};
-use crossbin_run::{Outcome, Runner};
 use report::Checked;
 
+#[cfg(target_os = "linux")]
 const MORE: &str = "\
 Examples:
   crossbin check dist             Check a program, a package or a directory
@@ -37,6 +39,20 @@ For AI agents:
   crossbin explain RULE           Tell how to solve a problem that `check` found
   crossbin run --timeout 60 ...   Never wait forever for a program
   https://github.com/eseifert/crossbin/tree/main/skills
+
+Documentation: https://github.com/eseifert/crossbin#documentation";
+
+#[cfg(not(target_os = "linux"))]
+const MORE: &str = "\
+Examples:
+  crossbin check dist             Check a program, a package or a directory
+  crossbin compare 1.0 1.1        Find out what got worse since the last release
+
+For AI agents:
+  crossbin explain RULE           Tell how to solve a problem that `check` found
+  https://github.com/eseifert/crossbin/tree/main/skills
+
+On Linux, Crossbin can also run programs for Windows and macOS.
 
 Documentation: https://github.com/eseifert/crossbin#documentation";
 
@@ -54,6 +70,7 @@ Examples:
   crossbin compare mytool-1.0.zip mytool-1.1.zip
   crossbin compare --min-glibc 2.34 last-release dist";
 
+#[cfg(target_os = "linux")]
 const RUN_EXAMPLES: &str = "\
 Examples:
   crossbin run tests.exe --verbose
@@ -157,11 +174,19 @@ enum Command {
         /// The name in brackets after a finding, such as win-vc-runtime.
         rule: Option<String>,
     },
+    /// Needs Linux.
+    #[cfg(not(target_os = "linux"))]
+    #[command(hide = true, aliases = ["doctor", "stop"], disable_help_flag = true)]
+    Run {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<OsString>,
+    },
     /// Run a binary, using Wine or Darling as needed.
     ///
     /// Exits with the program's own exit code, with 124 after a timeout, and
     /// with 125 if the program could not be started. This is not a sandbox: the
     /// program can reach all your files.
+    #[cfg(target_os = "linux")]
     #[command(after_long_help = RUN_EXAMPLES)]
     Run {
         /// Give up after this many seconds.
@@ -181,8 +206,10 @@ enum Command {
     ///
     /// Builds and runs a small program with Cargo and Go if they are installed.
     /// Exits with 1 if there is neither Wine nor Darling.
+    #[cfg(target_os = "linux")]
     Doctor,
     /// Stop emulator processes left over from earlier runs.
+    #[cfg(target_os = "linux")]
     Stop,
 }
 
@@ -205,9 +232,6 @@ enum CompareFormat {
     /// For scripts.
     Json,
 }
-
-const TIMED_OUT: u8 = 124;
-const NOT_STARTED: u8 = 125;
 
 fn main() -> ExitCode {
     let matches = Cli::command().get_matches();
@@ -398,36 +422,21 @@ fn main() -> ExitCode {
             }
         }
         Command::Explain { rule } => explain(rule.as_deref()),
+        #[cfg(not(target_os = "linux"))]
+        Command::Run { .. } => {
+            fail("only Crossbin for Linux can run programs; this one can check them")
+        }
+        #[cfg(target_os = "linux")]
         Command::Run {
             timeout,
             fresh,
             program,
             args,
-        } => match (Runner {
-            fresh,
-            ..Runner::from_env()
-        })
-        .run(&program, &args, timeout.map(Duration::from_secs))
-        {
-            Ok(Outcome::Exited(code)) => ExitCode::from(code as u8),
-            Ok(Outcome::Signaled(signal)) => ExitCode::from(128 + signal as u8),
-            Ok(Outcome::TimedOut) => {
-                eprintln!("crossbin: {} timed out", program.display());
-                ExitCode::from(TIMED_OUT)
-            }
-            Err(e) => {
-                eprintln!("crossbin: {e}");
-                ExitCode::from(NOT_STARTED)
-            }
-        },
+        } => run::run(&program, &args, timeout, fresh),
+        #[cfg(target_os = "linux")]
         Command::Doctor => doctor::run(),
-        Command::Stop => match Runner::from_env().stop() {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("crossbin: {e}");
-                ExitCode::FAILURE
-            }
-        },
+        #[cfg(target_os = "linux")]
+        Command::Stop => run::stop(),
     }
 }
 

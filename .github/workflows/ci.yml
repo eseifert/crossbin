@@ -65,17 +65,13 @@ jobs:
       - run: ci/test.py
       - name: Prepare a file, and the download as if it were released
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
-          mkdir -p "target/release-files/v$version"
-          cd "target/release-files/v$version"
-          cp ../../downloads/*.tar.gz .
-          sha256sum -- *.tar.gz > SHA256SUMS
-          echo 'int main(void) {}' > app.c
-          x86_64-w64-mingw32-gcc app.c -o app.exe
-          echo "CROSSBIN_DOWNLOADS=file://$GITHUB_WORKSPACE/target/release-files" >> "$GITHUB_ENV"
+          mkdir target/files
+          echo 'int main(void) {}' > target/files/app.c
+          x86_64-w64-mingw32-gcc target/files/app.c -o target/files/app.exe
+          echo "CROSSBIN_DOWNLOADS=$(action/as-released.sh)" >> "$GITHUB_ENV"
       - uses: ./
         with:
-          path: target/release-files
+          path: target/files
           min-windows: 10.0.17763
           strict: true
       - run: crossbin --version
@@ -144,3 +140,13 @@ jobs:
       - name: The download has everything it needs
         shell: bash
         run: target/x86_64-pc-windows-msvc/dist/crossbin check --strict target/downloads
+      - run: action/test.sh
+        shell: bash
+      - name: Offer the download as if it were released
+        shell: bash
+        run: echo "CROSSBIN_DOWNLOADS=$(action/as-released.sh)" >> "$GITHUB_ENV"
+      - uses: ./
+        with:
+          path: target/downloads
+          strict: true
+      - run: crossbin --version

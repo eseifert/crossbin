@@ -229,7 +229,7 @@ Both leave out findings of the severity `info`.
 
 ## GitHub action
 
-`uses: eseifert/crossbin@v0.5.0` downloads this version of Crossbin, compares the checksum, and runs `crossbin check --format github`. It needs a runner with Linux, on x86-64 or ARM.
+`uses: eseifert/crossbin@v0.5.0` downloads this version of Crossbin, compares the checksum, and runs `crossbin check --format github`. It works on runners with Linux, Windows and macOS. Later steps can call `crossbin`, but only on Linux can they run programs with it.
 
 | Input | Meaning | Default |
 |---|---|---|

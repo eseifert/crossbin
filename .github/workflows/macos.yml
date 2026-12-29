@@ -44,3 +44,12 @@ jobs:
       - run: tools/package.sh "$TARGET"
       - name: The download has everything it needs
         run: '"target/$TARGET/dist/crossbin" check --strict --min-macos 11.0 target/downloads'
+      - run: brew install mingw-w64
+      - run: action/test.sh
+      - name: Offer the download as if it were released
+        run: echo "CROSSBIN_DOWNLOADS=$(action/as-released.sh)" >> "$GITHUB_ENV"
+      - uses: ./
+        with:
+          path: target/downloads
+          strict: true
+      - run: crossbin --version

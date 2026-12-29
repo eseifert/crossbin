@@ -6,6 +6,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 - `crossbin check`, `compare` and `explain` also work on Windows and macOS. `run`, `doctor` and `stop` are still only for Linux.
 - There are downloads for Windows on x86-64, and for macOS on ARM and Intel processors.
+- The GitHub action also works on runners with Windows and macOS.
 - There is a flake for Nix, a live ebuild for Gentoo, and a page for everybody who wants to package Crossbin.
 - On Windows, the library `crossbin-check` writes paths with `/` like on the other systems.
 

@@ -79,7 +79,7 @@ crossbin compare --min-glibc 2.34 --min-macos 14.0 last-release dist
 
 ## Let GitHub or GitLab check every build
 
-`crossbin check` fails if there are errors, so it works in any CI system. Run it on Linux, after the jobs that build your packages, even if those run on Windows and macOS. Let the job that publishes wait for it.
+`crossbin check` fails if there are errors, so it works in any CI system. Run it after the jobs that build your packages, so that it sees all of them. Let the job that publishes wait for it. You can also check each package in the job that builds it, on Windows and macOS as well.
 
 Warnings do not make it fail. One of them matters here: `win-unknown-dll` may mean that you forgot to ship a DLL. With `--strict`, warnings count as well. If you have a good reason for something that Crossbin reports, accept it in a file `crossbin.toml` in the main directory of your project. Crossbin then still reports the same problem in other files, and new problems:
 

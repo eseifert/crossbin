@@ -11,18 +11,19 @@ fail() {
   exit 1
 }
 
-test "$(uname -s)" = Linux ||
-  fail "This action needs a Linux runner. Build on Windows and macOS as usual, and check the files in a later job."
-case $(uname -m) in
-  x86_64) target=x86_64-unknown-linux-musl ;;
-  aarch64) target=aarch64-unknown-linux-musl ;;
-  *) fail "There is no download for $(uname -m)." ;;
+case "$(uname -s) $(uname -m)" in
+  "Linux x86_64") archive=crossbin-x86_64-unknown-linux-musl.tar.gz ;;
+  "Linux aarch64") archive=crossbin-aarch64-unknown-linux-musl.tar.gz ;;
+  "Darwin x86_64") archive=crossbin-x86_64-apple-darwin.tar.gz ;;
+  "Darwin arm64") archive=crossbin-aarch64-apple-darwin.tar.gz ;;
+  # Git's shell. Windows on ARM can run this program, too.
+  MINGW* | MSYS*) archive=crossbin-x86_64-pc-windows-msvc.zip ;;
+  *) fail "There is no download for $(uname -s) on $(uname -m)." ;;
 esac
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$GITHUB_ACTION_PATH/Cargo.toml")
 # Only the tests of this action need another place.
 source=${CROSSBIN_DOWNLOADS:-https://github.com/eseifert/crossbin/releases/download}/v$version
-archive=crossbin-$target.tar.gz
 
 bin=$RUNNER_TEMP/crossbin-$version
 mkdir -p "$bin"
@@ -30,7 +31,17 @@ cd "$bin"
 curl --silent --show-error --fail --location --retry 3 --remote-name-all \
   "$source/$archive" "$source/SHA256SUMS" ||
   fail "Could not download Crossbin $version. Use a released version of this action, such as eseifert/crossbin@v$version."
-sha256sum --check --strict --ignore-missing SHA256SUMS
-tar -xzf "$archive" crossbin
+# Not every macOS has the first one, and not every Linux the second one.
+if command -v sha256sum > /dev/null; then
+  checksum=$(sha256sum "$archive")
+else
+  checksum=$(shasum -a 256 "$archive")
+fi
+grep -qxF "${checksum%% *}  $archive" SHA256SUMS ||
+  fail "$archive does not have the checksum of the release."
+case $archive in
+  *.zip) unzip -qo "$archive" crossbin.exe ;;
+  *) tar -xzf "$archive" crossbin ;;
+esac
 echo "$bin" >> "$GITHUB_PATH"
 "$bin/crossbin" --version

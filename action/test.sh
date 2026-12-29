@@ -11,11 +11,10 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 export LC_ALL=C GITHUB_ACTION_PATH=$PWD RUNNER_TEMP=$work/temp GITHUB_PATH=$work/path
-export GITHUB_STEP_SUMMARY=$work/summary CROSSBIN_DOWNLOADS=file://$work/downloads
+export GITHUB_STEP_SUMMARY=$work/summary CROSSBIN_DOWNLOADS
+CROSSBIN_DOWNLOADS=$(action/as-released.sh)
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
-mkdir -p "$RUNNER_TEMP" "$work/downloads/v$version"
-cp target/downloads/crossbin-*.tar.gz "$work/downloads/v$version"
-(cd "$work/downloads/v$version" && sha256sum crossbin-*.tar.gz > SHA256SUMS)
+mkdir -p "$RUNNER_TEMP"
 
 expect() {
   local code=$1 text=$2
@@ -45,7 +44,10 @@ printf '#include <windows.h>\nint main(void) { FILETIME t; GetSystemTimePreciseA
   x86_64-w64-mingw32-gcc app.c driver.dll -o driver.exe
   rm ./*.dll
   x86_64-w64-mingw32-gcc -D_WIN32_WINNT=0x0a00 new.c -o new.exe
-  gcc app.c one.c -o linux
+  case $(uname -s) in
+    Linux) gcc app.c one.c -o linux ;;
+    Darwin) clang -mmacosx-version-min=12.0 app.c one.c -o macos ;;
+  esac
 )
 app="$work/my app.exe"
 expect 1 "::error title=Crossbin%3A win-mingw-runtime::" INPUT_PATHS="$app" action/check.sh
@@ -56,14 +58,21 @@ expect 1 "::warning title=" INPUT_PATHS="$work/driver.exe" INPUT_STRICT=true act
 expect 1 "driver.exe" INPUT_PATHS=$'\n'"$app"$'\n'"$work/driver.exe"$'\n' action/check.sh
 expect 0 "no problems found" INPUT_PATHS="$work/new.exe" INPUT_MIN_MACOS=11.0 action/check.sh
 expect 1 "win-api-too-new" INPUT_PATHS="$work/new.exe" INPUT_MIN_WINDOWS=6.1 action/check.sh
-expect 1 "linux-glibc-too-new" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.1 action/check.sh
-expect 0 "no problems found" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.99 action/check.sh
+if [[ -f $work/linux ]]; then
+  expect 1 "linux-glibc-too-new" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.1 action/check.sh
+  expect 0 "no problems found" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.99 action/check.sh
+fi
+if [[ -f $work/macos ]]; then
+  expect 1 "mac-min-version" INPUT_PATHS="$work/macos" INPUT_MIN_MACOS=11.0 action/check.sh
+  expect 0 "no problems found" INPUT_PATHS="$work/macos" INPUT_MIN_MACOS=12.0 action/check.sh
+fi
 expect 2 "strict has to be true or false" INPUT_PATHS="$app" INPUT_STRICT=yes action/check.sh
 mkdir "$work/empty"
 expect 2 "contains no binaries" INPUT_PATHS="$work/empty" action/check.sh
+expect 2 "required arguments were not provided" INPUT_PATHS=$'\n' action/check.sh
 
 # A changed download must not run.
-echo >> "$work/downloads/v$version/crossbin-$(uname -m)-unknown-linux-musl.tar.gz"
-expect 1 "FAILED" action/install.sh
-rm -r "$work/downloads/v$version"
+for file in "target/released/v$version"/crossbin-*; do echo >> "$file"; done
+expect 1 "does not have the checksum" action/install.sh
+rm -r "target/released/v$version"
 expect 1 "Use a released version" action/install.sh

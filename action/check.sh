@@ -25,4 +25,5 @@ while IFS= read -r path; do
   if [[ -n $path ]]; then paths+=("$path"); fi
 done <<< "$INPUT_PATHS"
 
-crossbin check "${options[@]}" -- "${paths[@]}"
+# The bash of macOS takes an empty list for an unset variable.
+crossbin check "${options[@]}" -- ${paths[@]+"${paths[@]}"}

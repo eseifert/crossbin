@@ -8,7 +8,7 @@ mod binaries;
 
 use std::{fs, path::Path};
 
-use binaries::{macho, pe};
+use binaries::{elf, macho, pe};
 use crossbin_check::{Error, Finding, Gap, Options, Report, Severity, check};
 use sha2::{Digest, Sha256};
 
@@ -52,6 +52,36 @@ fn accepts_a_plain_windows_program() {
     assert_eq!(report.identity.arches, ["x86_64"]);
     // `_exit` has no documented version, and the report has to admit that.
     assert_eq!(report.not_checked, [Gap::WindowsFunctions(1)]);
+}
+
+#[test]
+fn says_what_upx_hides() {
+    // These bytes mean nothing in the headers of each format.
+    let packed = |mut file: Vec<u8>, at: usize| {
+        file[at..at + 4].copy_from_slice(b"UPX!");
+        file
+    };
+    let program = macho::build(macho::X86_64, &[macho::min_version(11)]);
+    let universal = macho::universal(&[
+        (macho::ARM64, program.clone()),
+        (macho::X86_64, packed(program.clone(), 28)),
+    ]);
+    let windows = pe::build(&[("KERNEL32.dll", &["ExitProcess"])], (6, 0));
+    let linux = elf::File {
+        interpreter: "/lib64/ld-linux-x86-64.so.2",
+        ..elf::File::default()
+    };
+    for (file, at) in [(linux.build(), 9), (program, 28), (windows, 32)] {
+        let report = check_with(&file, &[], &Options::default());
+        assert!(!report.not_checked.contains(&Gap::Upx));
+        assert!(!report.needs.is_empty());
+        let report = check_with(&packed(file, at), &[], &Options::default());
+        assert!(report.not_checked.contains(&Gap::Upx));
+        // They would only be those of the part that unpacks the program.
+        assert!(report.needs.is_empty());
+    }
+    let report = check_with(&universal, &[], &Options::default());
+    assert!(report.not_checked.contains(&Gap::Upx));
 }
 
 #[test]

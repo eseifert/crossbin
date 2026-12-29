@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - There are downloads for Windows on x86-64, and for macOS on ARM and Intel processors.
 - `crossbin check` and `compare` open `.rpm` files, and know which libraries and which glibc these ask for.
 - `crossbin check` finds programs in `.tar.gz` files that `tar` on macOS stored without their long runs of zeros. It missed them before, mostly without saying so.
+- `crossbin check` says if a program is packed with UPX, which hides what the program needs. Before, the report looked clean.
 - The GitHub action also works on runners with Windows and macOS.
 - There are manual pages for all commands and for `crossbin.toml`. The downloads for Linux and macOS contain them.
 - There is a flake for Nix, a live ebuild for Gentoo, and a page for everybody who wants to package Crossbin.

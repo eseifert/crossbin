@@ -148,10 +148,10 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     for entry in entries.clone() {
         values.entry(entry.tag(endian)).or_insert(entry.val(endian));
     }
-    let strings = match values.get(&elf::DT_STRTAB) {
-        Some(address) => table(*address)?,
-        None => &[],
-    };
+    // The loader ends without its names, for example after an old version of UPX
+    // packed the list.
+    let bad = || Error::Malformed("the list for the loader is damaged".into());
+    let strings = table(*values.get(&elf::DT_STRTAB).ok_or_else(bad)?)?;
     let strings: StringTable<'_> = StringTable::new(strings);
     let mut limit = Limit::default();
     let mut string = |offset: u64| -> Result<String, Error> {

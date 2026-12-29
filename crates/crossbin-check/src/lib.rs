@@ -235,6 +235,9 @@ pub enum Gap {
     MacFunctions,
     /// The file is an installer, or a program that unpacks itself.
     PackedFiles,
+    /// The program is packed with UPX, which hides what it needs. It unpacks itself when
+    /// it starts.
+    Upx,
     /// A Windows file is part of a macOS app. Tools for Python, for example,
     /// bring such files along, and nobody can start them there.
     WindowsFilesInApp,
@@ -271,6 +274,9 @@ impl fmt::Display for Gap {
             ),
             Self::PackedFiles => f.write_str(
                 "the files packed into an installer; unpack it first, for example with 7-Zip",
+            ),
+            Self::Upx => f.write_str(
+                "what programs packed with UPX need; check them before packing, or unpack them with `upx -d`",
             ),
             Self::WindowsFilesInApp => {
                 f.write_str("Windows files in macOS apps, because nobody can start them there")
@@ -395,6 +401,8 @@ struct Binary {
     path: PathBuf,
     identity: Identity,
     toolchain: Option<Toolchain>,
+    /// Packed with UPX.
+    upx: bool,
     facts: Facts,
 }
 
@@ -408,14 +416,15 @@ enum Facts {
 impl Binary {
     fn parse(path: &Path, data: &[u8]) -> Result<Self, Error> {
         let identity = identify(data).ok_or(Error::Unsupported)?;
+        let mut upx = is_upx(data);
         let facts = match identity.format {
             Format::Pe => Facts::Windows(windows::read(data)?),
-            Format::MachO => Facts::MacOs(
-                slices(data, FileKind::parse(data)?)?
-                    .into_iter()
-                    .map(|(arch, slice)| Ok((arch, macos::read(slice)?)))
-                    .collect::<Result<_, Error>>()?,
-            ),
+            Format::MachO => {
+                let slices = slices(data, FileKind::parse(data)?)?;
+                upx |= slices.iter().any(|(_, slice)| is_upx(slice));
+                let read = |(arch, slice)| Ok((arch, macos::read(slice)?));
+                Facts::MacOs(slices.into_iter().map(read).collect::<Result<_, Error>>()?)
+            }
             // Programs for graphics cards and the like have this format, too.
             Format::Elf if identity.arches.iter().any(|arch| arch.starts_with("elf-")) => {
                 return Err(Error::Unsupported);
@@ -426,6 +435,7 @@ impl Binary {
             path: path.to_owned(),
             toolchain: Toolchain::of(data, identity.format),
             identity,
+            upx,
             facts,
         })
     }
@@ -575,6 +585,11 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     linux::judge(facts, binary, package, libraries, options, &mut report);
                 }
             }
+            if binary.upx {
+                // What is left are the needs of the part that unpacks the rest.
+                report.needs.clear();
+                report.not_checked.push(Gap::Upx);
+            }
             report.findings.sort_by_key(|f| f.severity);
             reports.push(report);
         }
@@ -586,6 +601,12 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
         }
     }
     reports
+}
+
+/// UPX writes its name behind the headers, whatever the system.
+fn is_upx(data: &[u8]) -> bool {
+    let start = &data[..data.len().min(1024)];
+    memchr::memmem::find(start, b"UPX!").is_some()
 }
 
 /// Keeps a shell from doing anything else with a name than passing it on, as people

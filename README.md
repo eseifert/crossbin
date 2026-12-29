@@ -100,11 +100,15 @@ tar -xf crossbin-x86_64-pc-windows-msvc.zip crossbin.exe
 
 The programs are not signed with a certificate of Apple or Microsoft. If you download them with a browser, these systems may refuse to start them.
 
-The [releases](https://github.com/eseifert/crossbin/releases) also have checksums. Or compile it yourself with [Rust](https://rustup.rs) 1.89 or newer:
+The [releases](https://github.com/eseifert/crossbin/releases) also have checksums. Or use one of these:
 
-```sh
-cargo install --locked crossbin
-```
+| With | Command |
+|---|---|
+| [Rust](https://rustup.rs) 1.89 or newer | `cargo install --locked crossbin` |
+| [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), which only downloads it | `cargo binstall crossbin` |
+| Gentoo | [a live ebuild](https://github.com/eseifert/crossbin/tree/main/packaging#gentoo) |
+
+If you want to package Crossbin for others, see [what packagers need to know](https://github.com/eseifert/crossbin/tree/main/packaging).
 
 That is all for `crossbin check`. To run Windows programs on Linux, install Wine from your distribution. For macOS programs, the guide describes [a container with Darling](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-macos-programs). Then `crossbin doctor` tells you whether anything is missing.
 

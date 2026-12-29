@@ -102,6 +102,16 @@ fn the_reference_has_every_setting() {
 }
 
 #[test]
+fn the_ebuild_asks_for_the_same_rust() {
+    let manifest = read("Cargo.toml");
+    let line = |line: &&str| line.starts_with("rust-version = ");
+    let version = manifest.lines().find(line).unwrap();
+    let version = version.split('"').nth(1).unwrap();
+    let ebuild = read("packaging/gentoo/crossbin-9999.ebuild");
+    assert!(ebuild.contains(&format!("RUST_MIN_VER=\"{version}.0\"")));
+}
+
+#[test]
 fn every_rule_is_explained() {
     let mut rules = BTreeSet::new();
     for system in ["windows", "macos", "linux"] {

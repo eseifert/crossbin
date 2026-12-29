@@ -23,6 +23,7 @@ On Windows and macOS, use `--package crossbin-check --package crossbin` with the
 | `action.yml`, `action` | the GitHub action. `action/test.sh` tests it with the download that `tools/package.sh` makes |
 | `ci` | the template for GitLab CI and the container image, with a test for each |
 | `docs` | guide and reference. A test compares the reference with the options and rules |
+| `packaging` | the ebuild for Gentoo. If you change it, test it with `ebuild FILE clean test install` |
 | `skills` | the skill for AI coding agents |
 | `tools` | the container with Darling, the generators for the data about Windows and macOS, and a check of releases that did not start for their users |
 

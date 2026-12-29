@@ -11,6 +11,9 @@ cd "$(dirname "$0")/.."
 target=$1
 case $target in
   *-windows-msvc) export RUSTFLAGS="-C target-feature=+crt-static" ;;
+  *-linux-musl)
+    export RUSTFLAGS="-C link-arg=-Wl,-T,tools/no-unwind-tables.ld -C link-arg=-Wl,--no-eh-frame-hdr"
+    ;;
 esac
 cargo build --locked --package crossbin --profile dist --target "$target"
 

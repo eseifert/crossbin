@@ -40,7 +40,8 @@ fi
 grep -qxF "${checksum%% *}  $archive" SHA256SUMS ||
   fail "$archive does not have the checksum of the release."
 case $archive in
-  *.zip) unzip -qo "$archive" crossbin.exe ;;
+  # Git's shell has no unzip, and its tar cannot read this. The one of Windows can.
+  *.zip) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$archive" crossbin.exe ;;
   *) tar -xzf "$archive" crossbin ;;
 esac
 echo "$bin" >> "$GITHUB_PATH"

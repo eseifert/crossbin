@@ -5,7 +5,7 @@
 .crossbin-check:
   image: alpine:3
   variables:
-    CROSSBIN_VERSION: "0.4.0"
+    CROSSBIN_VERSION: "0.5.0"
     CROSSBIN_PATHS: dist
     CROSSBIN_OPTIONS: ""
   before_script:

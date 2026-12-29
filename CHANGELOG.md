@@ -2,18 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
-## Unreleased
+## 0.5.0 (2026-12-29)
 
+- New command `crossbin compare OLD NEW`: tells which files need newer systems than in the last release, which problems are new, and which systems, processors and packages are gone.
 - `crossbin check` and `crossbin compare` read the oldest systems that have to work from `crossbin.toml` in the current directory, or from the file that `--config` names.
 - `[[accept]]` in `crossbin.toml` accepts a known problem, everywhere or only for certain files or a library. It needs a reason, and the report still shows it.
 - `crossbin check --contains macos-arm64`, or `contains` in `crossbin.toml`, fails if there is nothing for a system.
-- New command `crossbin compare OLD NEW`: tells which files need newer systems than in the last release, which problems are new, and which systems, processors and packages are gone.
 - `crossbin check` begins with the problems of programs and of the libraries that they need, and names these programs. Libraries that no program links come last.
-- `--format json` says in `needs` what each file needs from the computer, and in `role` whether it is a program or which programs link it.
-- The library `crossbin-check` has the new function `compare`.
-- **Changed:** `Report` of the library `crossbin-check` has the new fields `needs` and `role`.
+- `--format json` says in `needs` what each file needs from the computer, in `role` whether it is a program, and in `programs` which programs link a library.
 - `crossbin check --min-windows 6.0` no longer reports functions that Windows Vista has, and neither does `5.1` for those of Windows XP.
 - `mac-missing-dylib` also finds missing libraries if a program in the package has the rpath `/usr/lib/swift`.
+- The library `crossbin-check` has the new function `compare`.
+- **Changed:** `Report` of the library `crossbin-check` has the new fields `needs` and `role`.
 
 ## 0.4.0 (2026-12-28)
 

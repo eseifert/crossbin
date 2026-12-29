@@ -1,0 +1,68 @@
+.TH crossbin.toml 5 "" "crossbin 0.5.0" "Crossbin Manual"
+.SH NAME
+crossbin.toml \- settings of a project for crossbin(1)
+.SH DESCRIPTION
+A project can keep its settings in this file, so that everybody checks in the same way, on their own computers and in the CI:
+.PP
+.RS 4
+.nf
+# The oldest systems that have to work.
+min\-windows = "10.0.19045"
+min\-macos = "11.0"
+min\-glibc = "2.31"
+
+# A release without one of these is not complete.
+contains = ["windows\-x86_64", "macos\-arm64", "linux\-x86_64"]
+
+# Problems that are known and accepted.
+[[accept]]
+rule = "win\-vc\-runtime"
+files = ["mytool\-*\-windows\-x64.zip"]
+reason = "The setup program installs the runtime"
+.fi
+.RE
+.PP
+\fBcrossbin check\fR and \fBcrossbin compare\fR read it from the current directory, or from where \fB\-\-config\fR says. Everything in it is optional, and options of the command line win. The report names the file behind each version that comes from there.
+.PP
+A file \fBcrossbin.toml\fR inside the directories or packages that are checked does not count, because it could hide their problems. For the same reason, do not run Crossbin inside a directory that you got from strangers. Unknown names are errors, with the number of the line. \fB\-\-config /dev/null\fR, or \fB\-\-config NUL\fR on Windows, ignores all settings.
+.TP
+\fBmin\-windows\fR, \fBmin\-macos\fR, \fBmin\-glibc\fR
+As the options with these names. Put the versions in quotes
+.TP
+\fBcontains\fR
+The systems for which a release has to contain something, as with \fB\-\-contains\fR\&. Only for \fBcrossbin check\fR
+.TP
+\fB[[accept]]\fR
+An exception. There can be any number of them
+.TP
+\fBaccept.rule\fR
+The rule that it is about
+.TP
+\fBaccept.files\fR
+Only accept the problem in these files. See below. Without it, all files count
+.TP
+\fBaccept.library\fR
+Only accept the problem if the message names this library. \fB*\fR stands for any text
+.TP
+\fBaccept.reason\fR
+Why this is no problem. It is required, and the report shows it
+.SS "Complete releases"
+If the job for one system fails or its files get lost, everything that is left can be without problems. With \fBcontains\fR or \fB\-\-contains\fR, \fBcrossbin check\fR fails if there is nothing for a system. All paths of the command line count together.
+.PP
+A system is \fBwindows\fR, \fBmacos\fR or \fBlinux\fR with a processor, such as \fBlinux\-arm64\fR\&. The processors have the same names as in the report. Programs count, and libraries only in packages without programs for that system, such as wheels. So an ARM library that was left in a package for Intel does not count.
+.PP
+Files that Crossbin cannot open, such as \fB\&.dmg\fR, do not count either. The message then says that some files were not checked. If a job only sees the files for one system, give it another file with \fB\-\-config\fR, or name the system with \fB\-\-contains\fR, which replaces the setting.
+.SS "Exceptions"
+An accepted problem does not change the exit code. The report still lists it, with the word \fBaccepted\fR and the reason, and so does the field \fBaccepted\fR of the JSON output. Unlike \fB\-\-ignore\fR, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
+.IP \(bu 2
+\fBfiles\fR contains names of files, directories or packages, at any depth. A directory or a package counts with everything in it. \fB*\fR stands for any text in a name, and \fB**\fR for any number of directories, as in \fBmytool\-*.zip/**/helper.exe\fR\&. Upper and lower case matter.
+.IP \(bu 2
+An exception for a rule about versions, such as \fBlinux\-glibc\-too\-new\fR, accepts any version, also one that is even newer later. If possible, change the oldest version instead.
+.IP \(bu 2
+\fBcrossbin check\fR names exceptions that nothing needs, but does not fail for them, because one job of a CI often sees only a part of the files.
+.IP \(bu 2
+For \fBcrossbin compare\fR, the exceptions count for what is new.
+.SH SEE ALSO
+crossbin-check(1), crossbin-compare(1)
+.PP
+All documentation: https://github.com/eseifert/crossbin#documentation

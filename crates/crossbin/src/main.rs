@@ -7,6 +7,9 @@ mod config;
 mod contains;
 #[cfg(target_os = "linux")]
 mod doctor;
+// The pages have all commands, and only Linux does.
+#[cfg(all(test, target_os = "linux"))]
+mod man;
 mod report;
 #[cfg(target_os = "linux")]
 mod run;

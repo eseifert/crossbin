@@ -1,0 +1,75 @@
+.TH crossbin-compare 1 "" "crossbin 0.5.0" "Crossbin Manual"
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+crossbin\-compare \- Find out what got worse since the last release
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBcrossbin compare\fR [\fB\-\-min\-windows\fR] [\fB\-\-min\-macos\fR] [\fB\-\-min\-glibc\fR] [\fB\-\-config\fR] [\fB\-\-strict\fR] [\fB\-\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIOLD\fR> <\fINEW\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Find out what got worse since the last release.
+.PP
+Tells which files need a newer Windows, macOS or glibc than before, and which problems the last release did not have. Nothing is executed. Exits with 1 for errors, and with 2 if a file could not be checked.
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-min\-windows\fR \fI<VERSION>\fR [default: 10.0.17763]
+Files may need up to this Windows version, whatever the last release needed
+.TP
+\fB\-\-min\-macos\fR \fI<VERSION>\fR
+Files may need up to this macOS version. Without it, none may need a newer one than before
+.TP
+\fB\-\-min\-glibc\fR \fI<VERSION>\fR [default: 2.28]
+Files may need up to this version of the GNU C library
+.TP
+\fB\-\-config\fR \fI<FILE>\fR
+Read the settings of the project from this file [default: crossbin.toml in the current directory, if there is one]
+.TP
+\fB\-\-strict\fR
+Exit with 1 for warnings, too
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR [default: text]
+How to report the results
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text: For people and AI agents
+.IP \(bu 2
+json: For scripts
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIOLD\fR>
+The last release: a directory with its files, a package or a binary
+.TP
+<\fINEW\fR>
+The new one
+.SH EXAMPLES
+.nf
+  crossbin compare mytool\-1.0 mytool\-1.1
+  crossbin compare mytool\-1.0.zip mytool\-1.1.zip
+  crossbin compare \-\-min\-glibc 2.34 last\-release dist
+.fi
+.SH EXIT STATUS
+.TP
+0
+No new errors
+.TP
+1
+At least one new error, or with \fB\-\-strict\fR a new warning or a package that is gone
+.TP
+2
+A file could not be read, one of the releases contains no binaries, or the command line is wrong
+.SH SEE ALSO
+crossbin(1), crossbin.toml(5)
+.PP
+All documentation: https://github.com/eseifert/crossbin#documentation

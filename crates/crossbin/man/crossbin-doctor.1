@@ -1,0 +1,27 @@
+.TH crossbin-doctor 1 "" "crossbin 0.5.0" "Crossbin Manual"
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+crossbin\-doctor \- Show what is missing to run programs and tests for Windows and macOS here
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBcrossbin doctor\fR [\fB\-h\fR|\fB\-\-help\fR] 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Show what is missing to run programs and tests for Windows and macOS here.
+.PP
+Builds and runs a small program with Cargo and Go if they are installed. Exits with 1 if there is neither Wine nor Darling.
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXIT STATUS
+0 if there is Wine or Darling, otherwise 1
+.SH SEE ALSO
+crossbin(1)
+.PP
+All documentation: https://github.com/eseifert/crossbin#documentation

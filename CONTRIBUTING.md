@@ -38,6 +38,12 @@ curl -O https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.8/libcx
 cargo run --package libcxx-versions -- CHANGELOG.TXT > crates/crossbin-check/data/libcxx-macos-versions.tsv
 ```
 
+The manual pages in `crates/crossbin/man` are made from the help of the program and from `docs/reference.md`. If a test says that they are out of date, make them again:
+
+```sh
+CROSSBIN_WRITE_MAN=1 cargo test --package crossbin man
+```
+
 Add every change that users notice to `CHANGELOG.md`. In Markdown files and commit messages, write each paragraph and list item as one line. Keep commits small enough to review, with the documentation of the change in the same commit.
 
 ## Wine and Darling
@@ -48,7 +54,7 @@ For the same reason Crossbin only looks at what a program can observe: output, e
 
 ## Releasing
 
-1. Set the new version in `Cargo.toml` (it is there three times), run `cargo check`, then `cargo test`, which names all places in the documentation with the old version, and give the version a date in `CHANGELOG.md`.
+1. Set the new version in `Cargo.toml` (it is there three times), run `cargo check`, make the manual pages again as described above, then run `cargo test`, which names all places in the documentation with the old version, and give the version a date in `CHANGELOG.md`.
 2. Push that to `main`.
 3. Push a signed tag:
 

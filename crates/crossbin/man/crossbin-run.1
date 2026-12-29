@@ -1,0 +1,94 @@
+.TH crossbin-run 1 "" "crossbin 0.5.0" "Crossbin Manual"
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+crossbin\-run \- Run a binary, using Wine or Darling as needed
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBcrossbin run\fR [\fB\-\-timeout\fR] [\fB\-\-fresh\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPROGRAM\fR> [\fIARGS\fR] 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Run a binary, using Wine or Darling as needed.
+.PP
+Exits with the program\*(Aqs own exit code, with 124 after a timeout, and with 125 if the program could not be started. This is not a sandbox: the program can reach all your files.
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-timeout\fR \fI<SECONDS>\fR
+Give up after this many seconds
+.TP
+\fB\-\-fresh\fR
+Hide the Visual C++ runtimes that Wine brings along, as a newly installed Windows does not have them. Only for Windows programs
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIPROGRAM\fR>
+A Windows, macOS or Linux program
+.TP
+[\fIARGS\fR]
+Everything after the program is passed on to it
+.SH EXAMPLES
+.nf
+  crossbin run tests.exe \-\-verbose
+  crossbin run \-\-timeout 60 \-\-fresh mytool.exe
+  CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run" \e
+    cargo test \-\-target x86_64\-pc\-windows\-gnu
+
+For Go, CMake and Meson, see
+https://github.com/eseifert/crossbin/blob/main/docs/guide.md
+.fi
+.SH EXIT STATUS
+.TP
+124
+The time was up
+.TP
+125
+The program could not be started, for example because Wine is missing
+.TP
+128 + \fIn\fR
+Signal \fIn\fR ended the program
+.TP
+2
+The command line is wrong, or the program's own exit code
+.TP
+any other
+The exit code of the program. Wine itself uses 53 if a DLL is missing
+.SH ENVIRONMENT
+.TP
+\fBCROSSBIN_HOME\fR
+Where to keep the environments, as an absolute path
+.TP
+\fBXDG_CACHE_HOME\fR
+If \fBCROSSBIN_HOME\fR is not set, they are in \fBcrossbin\fR below this directory
+.TP
+\fBPATH\fR
+Where to find \fBwine\fR and \fBdarling\fR\&. Darling is also found in \fB/opt/darling/bin\fR
+.TP
+\fBWINEPATH\fR
+Wine: more directories with Windows programs, such as \fBZ:\ehome\eme\etools\fR
+.TP
+\fBWINEDEBUG\fR
+Wine: which messages to print. Crossbin sets \fB\-all\fR, or with \fB\-\-fresh\fR \fB\-all,err+module\fR, unless you choose something else
+.TP
+\fBWINEDLLOVERRIDES\fR
+Wine: which DLLs to use. Crossbin turns off offers to install Mono and Gecko, and the debugger, unless you set this
+.TP
+\fBWINESERVER\fR
+Wine: the server, if it is in an unusual place
+.TP
+\fBDARLING_NONROOT\fR, \fBDARLING_ROOTLESS\fR
+Darling: how to work without special rights. Crossbin chooses the first if necessary
+.PP
+\fBWINEPREFIX\fR and \fBDPREFIX\fR have no effect, as Crossbin uses environments of its own.
+.SH FILES
+Everything is in \fB\(ti/.cache/crossbin\fR, unless one of the variables above says otherwise. There is one environment for each version of Wine and Darling, with a \fB\&.log\fR file about its creation. You can delete all of it after \fBcrossbin stop\fR\&.
+.PP
+\fB\(ti/.wine\fR and \fB\(ti/.darling\fR are never touched.
+.SH SEE ALSO
+crossbin(1), crossbin-doctor(1), crossbin-stop(1)
+.PP
+All documentation: https://github.com/eseifert/crossbin#documentation

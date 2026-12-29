@@ -1,0 +1,57 @@
+.TH crossbin 1 "" "crossbin 0.5.0" "Crossbin Manual"
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+crossbin \- Find out why binaries for Windows, macOS and Linux would not start elsewhere, and run them on Linux
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBcrossbin\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIsubcommands\fR>
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Find out why binaries for Windows, macOS and Linux would not start elsewhere, and run them on Linux
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SUBCOMMANDS
+.TP
+crossbin\-check(1)
+Find reasons why binaries would not start on a user\*(Aqs machine
+.TP
+crossbin\-compare(1)
+Find out what got worse since the last release
+.TP
+crossbin\-explain(1)
+Explain a rule of \fBcheck\fR and how to solve the problem
+.TP
+crossbin\-run(1)
+Run a binary, using Wine or Darling as needed
+.TP
+crossbin\-doctor(1)
+Show what is missing to run programs and tests for Windows and macOS here
+.TP
+crossbin\-stop(1)
+Stop emulator processes left over from earlier runs
+.SH EXAMPLES
+.nf
+  crossbin check dist             Check a program, a package or a directory
+  crossbin run tests.exe \-\-all    Run a Windows program with its arguments
+
+For AI agents:
+  crossbin explain RULE           Tell how to solve a problem that \(gacheck\(ga found
+  crossbin run \-\-timeout 60 ...   Never wait forever for a program
+  https://github.com/eseifert/crossbin/tree/main/skills
+.fi
+.SH SEE ALSO
+crossbin.toml(5)
+.PP
+All documentation: https://github.com/eseifert/crossbin#documentation

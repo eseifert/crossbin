@@ -1,0 +1,30 @@
+.TH crossbin-explain 1 "" "crossbin 0.5.0" "Crossbin Manual"
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+crossbin\-explain \- Explain a rule of \fBcheck\fR and how to solve the problem
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBcrossbin explain\fR [\fB\-h\fR|\fB\-\-help\fR] [\fIRULE\fR] 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Explain a rule of \fBcheck\fR and how to solve the problem.
+.PP
+Without a rule, lists all of them.
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fIRULE\fR]
+The name in brackets after a finding, such as win\-vc\-runtime
+.SH EXIT STATUS
+0, or 2 if there is no such rule
+.SH SEE ALSO
+crossbin(1)
+.PP
+All documentation: https://github.com/eseifert/crossbin#documentation

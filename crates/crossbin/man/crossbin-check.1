@@ -1,0 +1,87 @@
+.TH crossbin-check 1 "" "crossbin 0.5.0" "Crossbin Manual"
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+crossbin\-check \- Find reasons why binaries would not start on a user\*(Aqs machine
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBcrossbin check\fR [\fB\-\-min\-windows\fR] [\fB\-\-min\-macos\fR] [\fB\-\-min\-glibc\fR] [\fB\-\-config\fR] [\fB\-\-ignore\fR] [\fB\-\-contains\fR] [\fB\-\-strict\fR] [\fB\-\-format\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPATHS\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Find reasons why binaries would not start on a user\*(Aqs machine.
+.PP
+Nothing is executed. Exits with 1 if there are errors, and with 2 if a file could not be checked.
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-min\-windows\fR \fI<VERSION>\fR [default: 10.0.17763]
+Oldest Windows version that has to work, such as 8.1, 10 or 10.0.17763
+.TP
+\fB\-\-min\-macos\fR \fI<VERSION>\fR
+Oldest macOS version that has to work, such as 11.0. Without it, the version that a file asks for is accepted
+.TP
+\fB\-\-min\-glibc\fR \fI<VERSION>\fR
+Oldest version of the GNU C library that has to work on Linux, such as 2.35 [default: 2.28, or what a Python wheel or .deb file promises]
+.TP
+\fB\-\-config\fR \fI<FILE>\fR
+Read the settings of the project from this file [default: crossbin.toml in the current directory, if there is one]
+.TP
+\fB\-\-ignore\fR \fI<RULE>\fR
+Leave out what this rule finds. Can be used several times
+.TP
+\fB\-\-contains\fR \fI<SYSTEM>\fR
+Fail if there is nothing for this system, such as windows\-x86_64 or macos\-arm64. Can be used several times
+.TP
+\fB\-\-strict\fR
+Exit with 1 for warnings, too
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR [default: text]
+How to report the results
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text: For people and AI agents
+.IP \(bu 2
+json: For scripts
+.IP \(bu 2
+github: Text with notes for GitHub Actions
+.IP \(bu 2
+gitlab: A code quality report for GitLab
+.RE
+.TP
+\fB\-\-output\fR \fI<FILE>\fR
+Write the report to this file, and the text to the screen
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIPATHS\fR>
+Binaries, packages (.zip, .whl, .gem, .jar, .tar.gz, .tar.xz, ...), or directories to search for both
+.SH EXAMPLES
+.nf
+  crossbin check mytool.exe
+  crossbin check \-\-min\-windows 10.0.19045 \-\-min\-macos 11.0 dist
+  crossbin check \-\-format json mytool\-1.0\-py3\-none\-win_amd64.whl
+
+To learn more about a finding, use \(gacrossbin explain RULE\(ga.
+.fi
+.SH EXIT STATUS
+.TP
+0
+No errors. There may be warnings
+.TP
+1
+At least one error, or with \fB\-\-strict\fR a warning, or a system is missing
+.TP
+2
+A file could not be read, a path contains no binaries, or the command line is wrong
+.SH SEE ALSO
+crossbin(1), crossbin.toml(5)
+.PP
+All documentation: https://github.com/eseifert/crossbin#documentation

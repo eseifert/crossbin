@@ -13,6 +13,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - In folders that PyInstaller 6 makes for Windows, `crossbin check` no longer reports DLLs as missing that are in `_internal`.
 - `mac-missing-dylib` is only a warning if something outside of the package may have loaded the library before, as PyTorch does for its extensions.
 - The GitHub action also works on runners with Windows and macOS.
+- The guide shows how to check releases in GoReleaser, dist, cibuildwheel and maturin before they are published.
 - There are manual pages for all commands and for `crossbin.toml`. The downloads for Linux and macOS contain them.
 - There is a flake for Nix, a live ebuild for Gentoo, and a page for everybody who wants to package Crossbin.
 - On Windows, the library `crossbin-check` writes paths with `/` like on the other systems.

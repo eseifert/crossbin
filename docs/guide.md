@@ -139,6 +139,87 @@ The problems then appear in the merge request, as a code quality report. GitLab 
 
 In any other system, download Crossbin as in the [README](../README.md#installing), and run `crossbin check`.
 
+### In GoReleaser, dist, cibuildwheel and maturin
+
+These tools build and publish in one go, so the check has to run in between. If it finds an error, nothing is published.
+
+**[GoReleaser](https://goreleaser.com)** can call Crossbin for each program that it has built, in `.goreleaser.yaml`:
+
+```yaml
+builds:
+  - hooks:
+      post:
+        - cmd: crossbin check "{{ .Path }}"
+          output: true
+```
+
+In the workflow, put `- uses: eseifert/crossbin@v0.5.0` in front of GoReleaser, which installs Crossbin. `goreleaser release --snapshot --clean` tries it without publishing anything. The check does not see DLLs that you only add to the archives. If you do that, leave out the hook, and check the archives of such a snapshot before the release, for example with `crossbin check dist/*.zip`.
+
+**[dist](https://axodotdev.github.io/cargo-dist/)**, also called cargo-dist, can run a workflow of yours before it publishes. Write this to `.github/workflows/crossbin.yml`:
+
+```yaml
+name: Crossbin
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: artifacts-build-local-*
+          path: dist
+          merge-multiple: true
+      - uses: eseifert/crossbin@v0.5.0
+        with:
+          path: dist
+          min-glibc: "2.35"
+```
+
+Add the workflow to the section `[dist]` of `dist-workspace.toml`, and run `dist generate`:
+
+```toml
+global-artifacts-jobs = ["./crossbin"]
+```
+
+Do not use `host-jobs`, because dist also makes the release if one of them fails. By default, dist builds for Linux on Ubuntu 22.04, which has glibc 2.35. For older systems, build with another [runner or container](https://axodotdev.github.io/cargo-dist/book/ci/customizing.html#custom-runners) and lower `min-glibc`.
+
+**[cibuildwheel](https://cibuildwheel.pypa.io)** 4 or newer can check each wheel after repairing it, in `pyproject.toml`:
+
+```toml
+[tool.cibuildwheel]
+inherit.audit-command = "append"
+audit-command = "crossbin check {wheel}"
+```
+
+The first line keeps the check that cibuildwheel does by itself. In the workflow, put `- uses: eseifert/crossbin@v0.5.0` in front of cibuildwheel, on all systems. For Linux, Crossbin runs outside of the container, so it does not have to be installed there.
+
+**[maturin](https://www.maturin.rs)** writes a workflow with `maturin generate-ci github`. Add this job to it, and `check-wheels` to the list `needs` of the job `release`:
+
+```yaml
+  check-wheels:
+    needs: [linux, musllinux, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          path: dist
+      - uses: eseifert/crossbin@v0.5.0
+        with:
+          path: dist
+```
+
+If you let maturin write the file again, add both again.
+
+GoReleaser and cibuildwheel check one file at a time. So with them, do not write `contains` into `crossbin.toml`, or each check fails because the files for the other systems are missing.
+
 ### Run Windows tests without a Windows machine
 
 A job on Linux can also run your tests with Wine. The container image `ghcr.io/eseifert/crossbin` has Wine, the MinGW compilers for C and C++, and Crossbin. Cargo and Go use Crossbin there without any settings. This is a job for GitLab and a Rust project:

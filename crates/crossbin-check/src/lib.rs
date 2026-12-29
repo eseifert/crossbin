@@ -277,7 +277,7 @@ impl fmt::Display for Gap {
                 "whether the oldest macOS version has every system function it uses, apart from C++",
             ),
             Self::PackedFiles => f.write_str(
-                "the files packed into an installer; unpack it first, for example with 7-Zip",
+                "the files packed into an installer; check them before packing, or unpack it, for example with 7-Zip",
             ),
             Self::Upx => f.write_str(
                 "what programs packed with UPX need; check them before packing, or unpack them with `upx -d`",

@@ -301,7 +301,7 @@ fn oldest_macos(plist: &[u8]) -> Option<Version> {
 }
 
 /// Resolves `..` by name only, as there are no links to follow in a listing.
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
         match part {

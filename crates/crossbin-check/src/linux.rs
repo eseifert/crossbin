@@ -20,7 +20,7 @@ use crate::{
     distributions,
     host::Host,
     names::{Limit, check_number},
-    package::Package,
+    package::{Package, normalize},
     qt,
 };
 
@@ -317,6 +317,7 @@ fn other_system<Elf: FileHeader<Endian = Endianness>>(
 /// The libraries of a package under all their names.
 pub(crate) struct Libraries<'a> {
     files: HashMap<&'a str, Vec<&'a Binary>>,
+    paths: HashMap<PathBuf, &'a Binary>,
     /// Names of libraries that some file finds by itself. Once it has loaded one,
     /// the others can use it, too.
     found: BTreeSet<&'a str>,
@@ -330,6 +331,7 @@ impl<'a> Libraries<'a> {
     pub fn of(package: &'a Package) -> Self {
         let mut all = Self {
             files: HashMap::new(),
+            paths: HashMap::new(),
             found: BTreeSet::new(),
             needed: BTreeSet::new(),
             qt_platform: qt::has_platform(&package.binaries, Format::Elf),
@@ -339,6 +341,7 @@ impl<'a> Libraries<'a> {
         let folders: BTreeSet<&Path> = folders.collect();
         let known = (package.binaries.iter()).filter_map(|binary| Some((binary, binary.linux()?)));
         for (binary, facts) in known {
+            all.paths.insert(normalize(&binary.path), binary);
             let name = binary.path.file_name().and_then(|name| name.to_str());
             let names: BTreeSet<&str> = name.into_iter().chain(facts.soname.as_deref()).collect();
             // The system finds what a package installs there.
@@ -368,7 +371,10 @@ impl<'a> Libraries<'a> {
     }
 
     pub fn files(&self, name: &str, user: &Binary) -> impl Iterator<Item = &'a Binary> {
-        let files = self.files.get(name).into_iter().flatten().copied();
+        let path = from_origin(name, user.dir());
+        let named = path.and_then(|path| self.paths.get(&normalize(&path)));
+        let files = self.files.get(name).into_iter().flatten().chain(named);
+        let files = files.copied();
         files.filter(|file| file.identity.arches == user.identity.arches)
     }
 
@@ -383,12 +389,15 @@ impl<'a> Libraries<'a> {
 
 /// The directories where a file in `dir` looks for its libraries.
 fn places(facts: &Facts, dir: &Path) -> impl Iterator<Item = PathBuf> {
-    facts.rpaths.iter().filter_map(move |rpath| {
-        let rest = ["$ORIGIN", "${ORIGIN}"]
-            .iter()
-            .find_map(|origin| rpath.strip_prefix(origin))?;
-        Some(dir.join(rest.trim_start_matches('/')))
-    })
+    let rpaths = facts.rpaths.iter();
+    rpaths.filter_map(move |rpath| from_origin(rpath, dir))
+}
+
+/// The place of something that a file in `dir` names by its own place.
+fn from_origin(path: &str, dir: &Path) -> Option<PathBuf> {
+    let mut origins = ["$ORIGIN", "${ORIGIN}"].iter();
+    let rest = origins.find_map(|origin| path.strip_prefix(origin))?;
+    Some(dir.join(rest.trim_start_matches('/')))
 }
 
 pub(crate) fn judge(
@@ -591,7 +600,11 @@ impl File<'_> {
         let mut depends = BTreeSet::new();
         let mut hidden = false;
         for name in &self.facts.needed {
-            let is_shipped = self.libraries.has(name, self.binary)
+            // The loader does not search for it then.
+            let path = from_origin(name, self.binary.dir());
+            let is_there = path.is_some_and(|path| self.package.exists(&path));
+            let is_shipped = is_there
+                || self.libraries.has(name, self.binary)
                 || self.libraries.found.contains(name.as_str());
             if !is_shipped {
                 needs.libraries.insert(name.clone());
@@ -604,6 +617,7 @@ impl File<'_> {
                     "link the library by its name, with -L and -l, and give it a soname",
                     None,
                 ));
+            } else if is_there {
             } else if self.libraries.has(name, self.binary) {
                 hidden |= !self.libraries.found.contains(name.as_str());
             } else if is_shipped

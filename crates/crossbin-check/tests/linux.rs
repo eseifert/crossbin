@@ -439,6 +439,17 @@ fn looks_for_libraries() {
         let app = ("bin/app", program(&["liba.so.1", "libGL.so.1"], runpath));
         check_dir("a", &[app, ("lib/liba.so.1", library("liba.so.1"))], None)
     };
+    let named = |library_dir: &str| {
+        let app = ("bin/app", program(&["$ORIGIN/../lib/liba.so.1"], ""));
+        let path = format!("{library_dir}/liba.so.1");
+        check_dir("a", &[app, (&path, library("liba.so.1"))], None)
+    };
+    let checked = named("lib");
+    assert_eq!(findings(&checked), []);
+    assert_eq!(checked.reports[0].not_checked, []);
+    assert!(matches!(checked.reports[1].role, Role::Linked { .. }));
+    let checked = named("other");
+    assert_eq!(findings(&checked), from_ref(&missing));
     let graphics = Gap::SystemLibraries(BTreeSet::from(["libGL.so.1"]));
     let checked = own("$ORIGIN/../lib");
     assert_eq!(findings(&checked), []);

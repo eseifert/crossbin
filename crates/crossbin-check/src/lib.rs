@@ -20,6 +20,7 @@ mod qt;
 mod rpm;
 mod rules;
 mod similar;
+mod sparse;
 mod squashfs;
 mod toolchain;
 mod version;

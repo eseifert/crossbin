@@ -5,6 +5,7 @@
 //! Unpacks packages, one file after the other. Nothing is written to the disk.
 
 use std::{
+    borrow::Cow,
     cell::Cell,
     fs::File,
     io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom},
@@ -20,7 +21,7 @@ use ruzstd::decoding::{
     errors::{FrameDecoderError, ReadFrameHeaderError},
 };
 
-use crate::{Error, rpm, squashfs::Squashfs};
+use crate::{Error, rpm, sparse::Sparse, squashfs::Squashfs};
 
 /// Gets the name of each file and its content. Links have none.
 pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Option<&mut dyn Read>);
@@ -310,7 +311,20 @@ fn each_in_tar(data: impl Read, budget: &Budget, visit: Visit<'_>) -> Result<(),
         };
         let mut entry = entry?;
         let kind = entry.header().entry_type();
-        if !kind.is_dir() {
+        // Reading the extensions of anything else would put all of it into memory.
+        let sparse = match kind.is_file() {
+            true => Sparse::of(&mut entry)?,
+            false => None,
+        };
+        if let Some(mut sparse) = sparse {
+            let name = sparse
+                .name
+                .take()
+                .map_or_else(|| entry.path().map(Cow::into_owned), Ok)?;
+            budget.file()?;
+            visit(&name, Some(&mut sparse.content(&mut entry, budget)));
+            budget.check()?;
+        } else if !kind.is_dir() {
             let name = entry.path()?.into_owned();
             budget.file()?;
             let is_link = kind.is_symlink() || kind.is_hard_link();

@@ -9,6 +9,8 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` and `compare` open `.rpm` files, and know which libraries and which glibc these ask for.
 - `crossbin check` finds programs in `.tar.gz` files that `tar` on macOS stored without their long runs of zeros. It missed them before, mostly without saying so.
 - `crossbin check` says if a program is packed with UPX, which hides what the program needs. Before, the report looked clean.
+- `crossbin check` also says if a program made with PyInstaller has its libraries inside, which it does not look at.
+- In folders that PyInstaller 6 makes for Windows, `crossbin check` no longer reports DLLs as missing that are in `_internal`.
 - `mac-missing-dylib` is only a warning if something outside of the package may have loaded the library before, as PyTorch does for its extensions.
 - The GitHub action also works on runners with Windows and macOS.
 - There are manual pages for all commands and for `crossbin.toml`. The downloads for Linux and macOS contain them.

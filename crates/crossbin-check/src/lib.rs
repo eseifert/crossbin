@@ -16,6 +16,7 @@ mod macos;
 mod manifest;
 mod names;
 mod package;
+mod pyinstaller;
 mod qt;
 mod rpm;
 mod rules;
@@ -239,6 +240,8 @@ pub enum Gap {
     /// The program is packed with UPX, which hides what it needs. It unpacks itself when
     /// it starts.
     Upx,
+    /// The program was made with PyInstaller, and has its libraries inside.
+    PyInstaller,
     /// A Windows file is part of a macOS app. Tools for Python, for example,
     /// bring such files along, and nobody can start them there.
     WindowsFilesInApp,
@@ -278,6 +281,9 @@ impl fmt::Display for Gap {
             ),
             Self::Upx => f.write_str(
                 "what programs packed with UPX need; check them before packing, or unpack them with `upx -d`",
+            ),
+            Self::PyInstaller => f.write_str(
+                "the libraries inside of programs made with PyInstaller; check the folder that it makes with --onedir",
             ),
             Self::WindowsFilesInApp => {
                 f.write_str("Windows files in macOS apps, because nobody can start them there")
@@ -402,8 +408,10 @@ struct Binary {
     path: PathBuf,
     identity: Identity,
     toolchain: Option<Toolchain>,
-    /// Packed with UPX.
-    upx: bool,
+    /// Why the file does not show what the program needs.
+    hidden: Option<Gap>,
+    /// Where PyInstaller has put the libraries of the program, if they are files.
+    folder: Option<PathBuf>,
     facts: Facts,
 }
 
@@ -432,13 +440,21 @@ impl Binary {
             }
             Format::Elf => Facts::Linux(linux::read(data)?),
         };
-        Ok(Self {
+        let mut binary = Self {
             path: path.to_owned(),
             toolchain: Toolchain::of(data, identity.format),
             identity,
-            upx,
+            hidden: upx.then_some(Gap::Upx),
+            folder: None,
             facts,
-        })
+        };
+        if let Some(archive) = pyinstaller::read(data).filter(|_| binary.is_program()) {
+            if archive.has_libraries {
+                binary.hidden = Some(Gap::PyInstaller);
+            }
+            binary.folder = archive.folder.map(|name| binary.dir().join(name));
+        }
+        Ok(binary)
     }
 
     fn dir(&self) -> &Path {
@@ -586,10 +602,10 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
                     linux::judge(facts, binary, package, libraries, options, &mut report);
                 }
             }
-            if binary.upx {
+            if let Some(gap) = &binary.hidden {
                 // What is left are the needs of the part that unpacks the rest.
                 report.needs.clear();
-                report.not_checked.push(Gap::Upx);
+                report.not_checked.push(gap.clone());
             }
             report.findings.sort_by_key(|f| f.severity);
             reports.push(report);
@@ -632,7 +648,8 @@ fn shorten(names: &[&str]) -> String {
 struct Dlls<'a> {
     /// The files of each directory by name. Not all of them are binaries.
     dirs: BTreeMap<PathBuf, BTreeMap<String, Option<&'a Binary>>>,
-    /// Directories of programs with their assemblies, and those of delvewheel.
+    /// Directories of programs with their assemblies, and those of delvewheel and
+    /// PyInstaller.
     shared: Vec<Place>,
     /// Which of them have a file with this name.
     names: HashMap<String, Vec<usize>>,
@@ -686,6 +703,13 @@ impl<'a> Dlls<'a> {
                     }
                 }
             }
+            if let Some(folder) = &binary.folder {
+                let place = Place::of(folder);
+                dlls.list(package, &place.dir);
+                if known.insert(place.clone()) {
+                    dlls.shared.push(place);
+                }
+            }
             for place in &assemblies.places {
                 dlls.list(package, &place.dir);
             }
@@ -718,7 +742,8 @@ impl<'a> Dlls<'a> {
     /// Finds a DLL as Windows does: it looks into the assemblies that a manifest
     /// names, and into the directory of the running program, also for libraries
     /// which that program loads from elsewhere. For Python wheels, delvewheel
-    /// adds a directory `NAME.libs` and makes Python look there.
+    /// adds a directory `NAME.libs` and makes Python look there. The programs of
+    /// PyInstaller have a folder, too.
     ///
     /// Returns `None` if there is no such file. The list is empty if there is
     /// one, but nothing is known about whether it fits.

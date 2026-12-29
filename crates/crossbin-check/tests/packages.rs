@@ -937,6 +937,32 @@ fn admits_what_only_the_whole_installation_can_tell() {
 }
 
 #[test]
+fn looks_into_the_folder_of_pyinstaller() {
+    let mut program = pe::build(&[("KERNEL32.dll", &["ExitProcess"])], (6, 0));
+    let mut list = b"\0\0\0\x2b\0\0\0\0\0\0\0\0\0\0\0\0\0o".to_vec();
+    list.extend(b"pyi-contents-directory x\0");
+    program.extend(&list);
+    program.extend(b"MEI\x0c\x0b\x0a\x0b\x0e");
+    for number in [43 + 88_u32, 0, 43, 313] {
+        program.extend(number.to_be_bytes());
+    }
+    program.extend([0; 64]);
+    let library = || pe::library(&["VCRUNTIME140.dll"]);
+    let missing = |folder: &str| {
+        let runtime = format!("{folder}/VCRUNTIME140.dll");
+        let mut found = found(&[
+            ("app.exe", program.clone()),
+            ("x/a/b.pyd", library()),
+            (&runtime, pe::library(&[])),
+        ]);
+        found.retain(|(_, rule, _)| *rule == "win-vc-runtime");
+        found.len()
+    };
+    assert_eq!(missing("x"), 0);
+    assert_eq!(missing("y"), 1);
+}
+
+#[test]
 fn knows_that_other_wheels_bring_libraries() {
     let extension = macho::library(
         ARM64,

@@ -54,7 +54,10 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 Installers, disk images (`.dmg`) and other archives such as `.7z` and `.msi` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
-[UPX](https://upx.github.io) hides what a program needs, so check programs before you pack them. For one that is packed, the report has a line `not checked`, and `needs` in the JSON output is empty.
+Some tools hide what a program needs. Then the report has a line `not checked`, and `needs` in the JSON output is empty:
+
+- [UPX](https://upx.github.io) packs the whole program. Check it before you pack it.
+- [PyInstaller](https://pyinstaller.org) puts Python and all libraries into the program if you use `--onefile`. Check the folder that it makes with `--onedir`, which contains the same files.
 
 Object files, static libraries and files that only contain debug symbols are skipped without a message. Files for Android and the BSD systems have the same format as those for Linux. Crossbin does not judge them, and says so with a line `not checked`.
 

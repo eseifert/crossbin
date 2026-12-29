@@ -82,7 +82,7 @@ curl -sSfL https://github.com/eseifert/crossbin/releases/latest/download/crossbi
   tar -xz -C ~/.local/bin crossbin
 ```
 
-For ARM processors, replace `x86_64` with `aarch64`.
+For ARM processors, replace `x86_64` with `aarch64`. The download also contains manual pages. To install them, run the command again with `~/.local/share man` instead of `~/.local/bin crossbin`. Then `man crossbin` shows the first one. If your system sets `MANPATH`, as Gentoo does, add `~/.local/share/man` to it.
 
 On macOS, use `aarch64-apple-darwin`, or `x86_64-apple-darwin` for Intel, and a directory in your `PATH`:
 

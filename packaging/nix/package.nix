@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 {
   lib,
+  installShellFiles,
   rustPlatform,
   stdenv,
 }:
@@ -26,6 +27,9 @@ rustPlatform.buildRustPackage {
 
   cargoBuildFlags = [ "--package=crossbin" ];
   cargoTestFlags = packages;
+
+  nativeBuildInputs = [ installShellFiles ];
+  postInstall = "installManPage crates/crossbin/man/*";
 
   meta = {
     description = "Find out why binaries for Windows, macOS and Linux would not start elsewhere";

@@ -4,7 +4,7 @@ This is for people who want to package Crossbin for a distribution or a package 
 
 - **Source:** `https://github.com/eseifert/crossbin/archive/refs/tags/vVERSION.tar.gz`. The packages on crates.io do not contain all tests.
 - **Build:** `cargo build --locked --release --package crossbin` with Rust 1.89 or newer. No C compiler or library is necessary. A tool in the repository depends on `windows-metadata`, which asks for Rust 1.93, but this command does not build it.
-- **Install:** `target/release/crossbin` is the whole program. The documentation is in `docs`.
+- **Install:** `target/release/crossbin` is the whole program. The manual pages are in `crates/crossbin/man`, also in the package on crates.io, and the documentation is in `docs`.
 - **Test:** `cargo test --locked`. This needs neither the network nor Wine. On macOS, where there is no `crossbin run`, add `--package crossbin-check --package crossbin`.
 - **Dependencies:** none. Wine is optional, and only for `crossbin run`.
 - **Licence:** MPL-2.0. The program also contains data about Windows (MIT) and about macOS (Apache-2.0 WITH LLVM-exception), with their licences in `crates/crossbin-check/data`.

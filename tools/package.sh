@@ -28,6 +28,10 @@ case $target in
     ;;
   *)
     cp "target/$target/dist/crossbin" "$files"
+    # As in /usr/share, so that people can unpack them into ~/.local/share.
+    mkdir -p "$files/man/man1" "$files/man/man5"
+    cp crates/crossbin/man/*.1 "$files/man/man1"
+    cp crates/crossbin/man/*.5 "$files/man/man5"
     # GNU's tar and the one of macOS have different names for this.
     case $(tar --version) in
       *GNU*) owner="--owner=0 --group=0" ;;
@@ -35,6 +39,6 @@ case $target in
     esac
     # shellcheck disable=SC2086 # These are two options.
     tar -czf "$download.tar.gz" $owner -C "$files" crossbin LICENSE README.md \
-      LICENSE-LLVM LICENSE-MICROSOFT
+      LICENSE-LLVM LICENSE-MICROSOFT man
     ;;
 esac

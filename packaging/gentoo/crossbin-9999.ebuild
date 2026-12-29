@@ -32,6 +32,7 @@ src_compile() {
 
 src_install() {
 	dobin "$(cargo_target_dir)"/crossbin
+	doman crates/crossbin/man/*
 	dodoc README.md CHANGELOG.md docs/*.md
 }
 

@@ -106,6 +106,7 @@ The [releases](https://github.com/eseifert/crossbin/releases) also have checksum
 |---|---|
 | [Rust](https://rustup.rs) 1.89 or newer | `cargo install --locked crossbin` |
 | [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), which only downloads it | `cargo binstall crossbin` |
+| [Nix](https://nixos.org) with flakes | `nix profile add github:eseifert/crossbin` |
 | Gentoo | [a live ebuild](https://github.com/eseifert/crossbin/tree/main/packaging#gentoo) |
 
 If you want to package Crossbin for others, see [what packagers need to know](https://github.com/eseifert/crossbin/tree/main/packaging).

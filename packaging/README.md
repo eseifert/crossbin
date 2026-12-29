@@ -26,3 +26,14 @@ emerge --ask dev-util/crossbin
 For an ebuild of a release, add the crates with `pycargoebuild crates/crossbin`.
 
 The ebuild was written with the help of an AI model. [Gentoo does not accept this](https://wiki.gentoo.org/wiki/Project:Council/AI_policy), neither in its own repository nor in GURU, so please do not submit it there.
+
+## Nix
+
+The [flake](../flake.nix) builds the package for Linux, and for macOS on ARM processors:
+
+```sh
+nix run github:eseifert/crossbin -- check dist
+nix profile add github:eseifert/crossbin
+```
+
+For a system configuration, it has `packages.SYSTEM.default` and `overlays.default`, which adds `pkgs.crossbin`. [`nix/package.nix`](nix/package.nix) reads the version and the crates from the repository, so a release does not change it.

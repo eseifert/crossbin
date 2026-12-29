@@ -32,32 +32,44 @@ expect 0 "crossbin $version" action/install.sh
 PATH=$(cat "$GITHUB_PATH"):$PATH
 test "$(crossbin --version)" = "crossbin $version"
 
+# Homebrew has no MinGW for Intel that is ready to use.
+if [[ $(uname -s) = Darwin ]] && ! command -v x86_64-w64-mingw32-gcc > /dev/null; then
+  echo "skipped: everything about Windows programs, as there is no MinGW"
+  windows=false
+else
+  windows=true
+fi
+
 # A program that needs a library of MinGW and an unknown one.
 printf 'void one(void); int main(void) { one(); }' > "$work/app.c"
 printf 'void one(void) {}' > "$work/one.c"
 printf '#include <windows.h>\nint main(void) { FILETIME t; GetSystemTimePreciseAsFileTime(&t); }' > "$work/new.c"
 (
   cd "$work"
-  x86_64-w64-mingw32-gcc -shared one.c -o libstdc++-6.dll
-  x86_64-w64-mingw32-gcc app.c libstdc++-6.dll -o "my app.exe"
-  x86_64-w64-mingw32-gcc -shared one.c -o driver.dll
-  x86_64-w64-mingw32-gcc app.c driver.dll -o driver.exe
-  rm ./*.dll
-  x86_64-w64-mingw32-gcc -D_WIN32_WINNT=0x0a00 new.c -o new.exe
+  if $windows; then
+    x86_64-w64-mingw32-gcc -shared one.c -o libstdc++-6.dll
+    x86_64-w64-mingw32-gcc app.c libstdc++-6.dll -o "my app.exe"
+    x86_64-w64-mingw32-gcc -shared one.c -o driver.dll
+    x86_64-w64-mingw32-gcc app.c driver.dll -o driver.exe
+    rm ./*.dll
+    x86_64-w64-mingw32-gcc -D_WIN32_WINNT=0x0a00 new.c -o new.exe
+  fi
   case $(uname -s) in
     Linux) gcc app.c one.c -o linux ;;
     Darwin) clang -mmacosx-version-min=12.0 app.c one.c -o macos ;;
   esac
 )
 app="$work/my app.exe"
-expect 1 "::error title=Crossbin%3A win-mingw-runtime::" INPUT_PATHS="$app" action/check.sh
-grep -q "win-mingw-runtime" "$GITHUB_STEP_SUMMARY"
-expect 0 "no problems found" INPUT_PATHS="$app" INPUT_IGNORE="win-debug-runtime win-mingw-runtime" action/check.sh
-expect 0 "::warning title=" INPUT_PATHS="$work/driver.exe" action/check.sh
-expect 1 "::warning title=" INPUT_PATHS="$work/driver.exe" INPUT_STRICT=true action/check.sh
-expect 1 "driver.exe" INPUT_PATHS=$'\n'"$app"$'\n'"$work/driver.exe"$'\n' action/check.sh
-expect 0 "no problems found" INPUT_PATHS="$work/new.exe" INPUT_MIN_MACOS=11.0 action/check.sh
-expect 1 "win-api-too-new" INPUT_PATHS="$work/new.exe" INPUT_MIN_WINDOWS=6.1 action/check.sh
+if $windows; then
+  expect 1 "::error title=Crossbin%3A win-mingw-runtime::" INPUT_PATHS="$app" action/check.sh
+  grep -q "win-mingw-runtime" "$GITHUB_STEP_SUMMARY"
+  expect 0 "no problems found" INPUT_PATHS="$app" INPUT_IGNORE="win-debug-runtime win-mingw-runtime" action/check.sh
+  expect 0 "::warning title=" INPUT_PATHS="$work/driver.exe" action/check.sh
+  expect 1 "::warning title=" INPUT_PATHS="$work/driver.exe" INPUT_STRICT=true action/check.sh
+  expect 1 "driver.exe" INPUT_PATHS=$'\n'"$app"$'\n'"$work/driver.exe"$'\n' action/check.sh
+  expect 0 "no problems found" INPUT_PATHS="$work/new.exe" INPUT_MIN_MACOS=11.0 action/check.sh
+  expect 1 "win-api-too-new" INPUT_PATHS="$work/new.exe" INPUT_MIN_WINDOWS=6.1 action/check.sh
+fi
 if [[ -f $work/linux ]]; then
   expect 1 "linux-glibc-too-new" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.1 action/check.sh
   expect 0 "no problems found" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.99 action/check.sh

@@ -44,7 +44,9 @@ jobs:
       - run: tools/package.sh "$TARGET"
       - name: The download has everything it needs
         run: '"target/$TARGET/dist/crossbin" check --strict --min-macos 11.0 target/downloads'
-      - run: brew install mingw-w64
+      # For Intel, Homebrew has to compile it, which takes longer than all the rest.
+      - if: matrix.target == 'aarch64-apple-darwin'
+        run: brew install mingw-w64
       - run: action/test.sh
       - name: Offer the download as if it were released
         run: echo "CROSSBIN_DOWNLOADS=$(action/as-released.sh)" >> "$GITHUB_ENV"

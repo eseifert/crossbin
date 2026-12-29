@@ -18,6 +18,7 @@ use crate::{
     archive::{Archive, Budget, CONTROL, Source, Visit},
     distributions::gcc_of,
     host::Host,
+    image,
     linux::glibc_version,
     manifest::{self, Manifest},
     msi, pyinstaller,
@@ -571,7 +572,7 @@ fn read(
     if !known {
         return Ok(None);
     }
-    data.take(largest - 4).read_to_end(&mut bytes)?;
+    image::read_rest(&mut bytes, data, largest)?;
     if bytes.len() as u64 == largest {
         return Err(Error::TooLarge);
     }

@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` and `compare` look into programs that PyInstaller makes with `--onefile`, and check Python and all libraries inside.
 - `crossbin check` knows where Linux programs made with PyInstaller look for their libraries, and no longer lists this as not checked.
 - `crossbin check` no longer reports a library of the package as missing if a Linux file names it with `$ORIGIN`, as the Python in Hatch does.
+- `crossbin check` and `compare` need less memory for large programs for Windows and Linux, often less than half.
 - The downloads for Linux are smaller.
 - **Changed:** `Gap` of the library `crossbin-check` has the new variant `InstallerRuntime`.
 

@@ -11,6 +11,7 @@ mod compare;
 mod compound;
 mod distributions;
 mod host;
+mod image;
 mod libcxx;
 mod links;
 mod linux;

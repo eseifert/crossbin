@@ -49,7 +49,7 @@ jobs:
   action:
     name: GitHub action, GitLab template
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30 # the packages of Ubuntu alone have taken more than 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +57,8 @@ jobs:
       - name: Install MinGW
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends gcc-mingw-w64-x86-64
+          # Without -win32, there are two variants of the compiler, twice the download.
+          sudo apt-get install --yes --no-install-recommends gcc-mingw-w64-x86-64-win32
       - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: tools/package.sh x86_64-unknown-linux-musl

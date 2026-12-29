@@ -16,7 +16,6 @@ crossbin-run = { path = "crates/crossbin-run", version = "0.6.0" }
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "macho", "pe", "std"] }
 bzip2 = "0.6"
 flate2 = "1.1"
-lzxd = "0.2"
 miniz_oxide = "0.9"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 memchr = "2"
@@ -52,7 +51,6 @@ strip = true
 crc32fast = { opt-level = 3 }
 libbz2-rs-sys = { opt-level = 3 }
 lzma-rust2 = { opt-level = 3 }
-lzxd = { opt-level = 3 }
 memchr = { opt-level = 3 }
 miniz_oxide = { opt-level = 3 }
 ruzstd = { opt-level = 3 }

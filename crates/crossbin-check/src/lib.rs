@@ -14,6 +14,7 @@ mod host;
 mod libcxx;
 mod links;
 mod linux;
+mod lzx;
 mod macos;
 mod manifest;
 mod msi;

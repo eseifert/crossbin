@@ -15,7 +15,6 @@ license = "MPL-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception"
 bzip2.workspace = true
 flate2.workspace = true
 lzma-rust2.workspace = true
-lzxd.workspace = true
 memchr.workspace = true
 miniz_oxide.workspace = true
 object.workspace = true

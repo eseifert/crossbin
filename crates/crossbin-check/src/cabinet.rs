@@ -9,7 +9,6 @@
 
 use std::io::{self, BufRead, BufReader, Cursor, Read};
 
-use lzxd::{Lzxd, WindowSize};
 use miniz_oxide::inflate::{
     TINFLStatus,
     core::{
@@ -20,6 +19,7 @@ use miniz_oxide::inflate::{
 use crate::{
     Error,
     archive::{Budget, LARGEST_IN_MEMORY},
+    lzx::Lzx,
 };
 
 /// The most that a block unpacks to. Later blocks refer to so much before them.
@@ -103,8 +103,7 @@ pub(crate) fn each_file(
         }
         data.skip_to(folder.start)?;
         if folder.method & 0xf == LZX {
-            // The decoder clears its window first, which takes time even if nothing is in
-            // the folder.
+            // The decoder needs memory for this, even if nothing is in the folder.
             budget.spend(1 << (folder.method >> 8).min(21))?;
         }
         let mut content = Counted {
@@ -192,7 +191,7 @@ enum Method {
     Stored,
     /// The state, and what was unpacked before.
     Zip(Box<DecompressorOxide>, Vec<u8>),
-    Lzx(Box<Lzxd>),
+    Lzx(Box<Lzx>),
 }
 
 impl<'a, R: Read> Blocks<'a, R> {
@@ -200,16 +199,7 @@ impl<'a, R: Read> Blocks<'a, R> {
         let method = match (folder.method & 0xf, folder.method >> 8) {
             (0, _) => Method::Stored,
             (1, _) => Method::Zip(Box::default(), Vec::new()),
-            (LZX, window) => Method::Lzx(Box::new(Lzxd::new(match window {
-                15 => WindowSize::KB32,
-                16 => WindowSize::KB64,
-                17 => WindowSize::KB128,
-                18 => WindowSize::KB256,
-                19 => WindowSize::KB512,
-                20 => WindowSize::MB1,
-                21 => WindowSize::MB2,
-                _ => return Err(damaged()),
-            }))),
+            (LZX, window) => Method::Lzx(Box::new(Lzx::new(window).ok_or_else(damaged)?)),
             _ => return Err(Error::Unopened),
         };
         Ok(Self {
@@ -251,9 +241,8 @@ impl<'a, R: Read> Blocks<'a, R> {
                 before.drain(..before.len().saturating_sub(BLOCK));
             }
             Method::Lzx(state) => {
-                let block = state.decompress_next(&input, size);
-                self.block.clear();
-                self.block.extend(block.map_err(|_| damaged())?);
+                let result = state.unpack(&input, size, &mut self.block);
+                result.ok_or_else(damaged)?;
             }
         }
         if self.block.len() != size {

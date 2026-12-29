@@ -139,3 +139,8 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
       - run: cargo test --locked --package crossbin-check --package crossbin
+      - run: tools/package.sh x86_64-pc-windows-msvc
+        shell: bash
+      - name: The download has everything it needs
+        shell: bash
+        run: target/x86_64-pc-windows-msvc/dist/crossbin check --strict target/downloads

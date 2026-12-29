@@ -1,8 +1,8 @@
 # Crossbin
 
-**Find out on Linux what would keep your programs from starting on Windows, macOS and other people's Linux, and run their tests.**
+**Find out what would keep your programs from starting on Windows, macOS and other people's Linux, and run their tests on Linux.**
 
-You build programs, libraries or packages for others, and you work on Linux. Compiling them is only the first half. Crossbin tells you why the result would not start on somebody else's computer, and runs Windows and macOS programs, or their tests, through [Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).
+You build programs, libraries or packages for others. Compiling them is only the first half. Crossbin tells you why the result would not start on somebody else's computer. On Linux, it also runs Windows and macOS programs, or their tests, through [Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).
 
 It looks at finished files, so it does not matter whether they were written in Rust, Go, C, C++ or anything else that produces native code, or which system built them.
 
@@ -75,20 +75,38 @@ It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb` and `.AppImag
 
 ## Installing
 
-Crossbin is a single program for Linux. This downloads it to `~/.local/bin`:
+Crossbin is a single program. On Linux, this downloads it to `~/.local/bin`:
 
 ```sh
 curl -sSfL https://github.com/eseifert/crossbin/releases/latest/download/crossbin-x86_64-unknown-linux-musl.tar.gz |
   tar -xz -C ~/.local/bin crossbin
 ```
 
-For ARM processors, replace `x86_64` with `aarch64`. The [releases](https://github.com/eseifert/crossbin/releases) also have checksums. Or compile it yourself with [Rust](https://rustup.rs) 1.89 or newer:
+For ARM processors, replace `x86_64` with `aarch64`.
+
+On macOS, use `aarch64-apple-darwin`, or `x86_64-apple-darwin` for Intel, and a directory in your `PATH`:
+
+```sh
+curl -sSfL https://github.com/eseifert/crossbin/releases/latest/download/crossbin-aarch64-apple-darwin.tar.gz |
+  sudo tar -xz -C /usr/local/bin crossbin
+```
+
+On Windows, this puts `crossbin.exe` into the current directory:
+
+```powershell
+curl.exe -sSfLO https://github.com/eseifert/crossbin/releases/latest/download/crossbin-x86_64-pc-windows-msvc.zip
+tar -xf crossbin-x86_64-pc-windows-msvc.zip crossbin.exe
+```
+
+The programs are not signed with a certificate of Apple or Microsoft. If you download them with a browser, these systems may refuse to start them.
+
+The [releases](https://github.com/eseifert/crossbin/releases) also have checksums. Or compile it yourself with [Rust](https://rustup.rs) 1.89 or newer:
 
 ```sh
 cargo install --locked crossbin
 ```
 
-That is all for `crossbin check`. To run Windows programs, install Wine from your distribution. For macOS programs, the guide describes [a container with Darling](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-macos-programs). Then `crossbin doctor` tells you whether anything is missing.
+That is all for `crossbin check`. To run Windows programs on Linux, install Wine from your distribution. For macOS programs, the guide describes [a container with Darling](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#run-macos-programs). Then `crossbin doctor` tells you whether anything is missing.
 
 ## First steps
 

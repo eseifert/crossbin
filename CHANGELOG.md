@@ -5,6 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 ## Unreleased
 
 - `crossbin check`, `compare` and `explain` also work on Windows and macOS. `run`, `doctor` and `stop` are still only for Linux.
+- There are downloads for Windows on x86-64, and for macOS on ARM and Intel processors.
 - On Windows, the library `crossbin-check` writes paths with `/` like on the other systems.
 
 ## 0.5.0 (2026-12-29)

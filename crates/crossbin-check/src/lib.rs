@@ -199,7 +199,8 @@ pub enum Role {
     /// A library that no program in the package links. Often, it is a plugin that
     /// a program loads later, but it can also be left over.
     Unlinked,
-    /// A library in a package without programs.
+    /// A library in a package without programs for the same system, or with those of
+    /// PyInstaller, where Python loads the libraries.
     #[default]
     Library,
 }
@@ -410,7 +411,8 @@ struct Binary {
     toolchain: Option<Toolchain>,
     /// Why the file does not show what the program needs.
     hidden: Option<Gap>,
-    /// Where PyInstaller has put the libraries of the program, if they are files.
+    /// Where the loader of PyInstaller makes the system look for libraries, if they are
+    /// files.
     folder: Option<PathBuf>,
     facts: Facts,
 }
@@ -451,8 +453,10 @@ impl Binary {
         if let Some(archive) = pyinstaller::read(data).filter(|_| binary.is_program()) {
             if archive.has_libraries {
                 binary.hidden = Some(Gap::PyInstaller);
+            } else {
+                let folder = archive.folder.unwrap_or_default();
+                binary.folder = Some(binary.dir().join(folder));
             }
-            binary.folder = archive.folder.map(|name| binary.dir().join(name));
         }
         Ok(binary)
     }

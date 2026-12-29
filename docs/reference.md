@@ -68,6 +68,7 @@ All loose files of a directory count as one package, and so do the contents of e
 - Windows programs find the DLLs in their own directory. Libraries also find those next to the programs of the package, as plugins do.
 - If the manifest of a Windows program names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) of the package, the program and its libraries also find the DLLs that the assembly lists.
 - Python extensions also find the DLLs in a directory `*.libs`, where [delvewheel](https://github.com/adang1345/delvewheel) puts them.
+- Programs made with [PyInstaller](https://pyinstaller.org) tell the system to look for libraries in the folder that comes with them, which is mostly called `_internal`.
 - macOS libraries can use the rpaths of the programs of the package.
 - Linux files find libraries through their rpaths that begin with `$ORIGIN`. If a library is in the package, but no file finds it that way, the report has a line `not checked`. Often, a script tells where to look, as in an AppImage.
 - Libraries such as `libX11.so.6`, which every Linux distribution offers but not every computer has, are listed after `not checked`.
@@ -201,7 +202,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
 | `files[].arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
 | `files[].toolchain` | What the file was made with, if Crossbin recognises it: `rust`, `go`, `mingw` or `visual-c++` |
-| `files[].role` | `program`; `linked` for a library without which a program in the package does not start; `unlinked` for a library that no program in the package links, such as a plugin; `library` if the package has no programs for this system |
+| `files[].role` | `program`; `linked` for a library without which a program in the package does not start; `unlinked` for a library that no program in the package links, such as a plugin; `library` if the package has no programs for this system, or if PyInstaller has made them, because Python loads the libraries then |
 | `files[].programs` | The programs that link the library, directly or through others. Only for `linked` |
 | `files[].more` | `true` if there are more programs than those. Crossbin names up to 100 |
 | `files[].through` | A library that links this one, if no program does so directly |

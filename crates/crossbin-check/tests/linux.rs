@@ -7,11 +7,14 @@
 #[path = "binaries/app_image.rs"]
 mod app_image;
 mod binaries;
+#[path = "binaries/pyinstaller.rs"]
+mod pyinstaller;
 
 use std::{collections::BTreeSet, fs, io::Write, slice::from_ref};
 
 use binaries::elf::{ARM64, File};
-use crossbin_check::{Checked, Error, Gap, Options, Severity, Version, check_all};
+use crossbin_check::{Checked, Error, Gap, Options, Role, Severity, Version, check_all};
+use pyinstaller::pyinstaller;
 
 const LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
 const C_LIBRARY: &[&str] = &["libc.so.6"];
@@ -339,6 +342,45 @@ fn compares_the_cpp_library() {
     assert_eq!(with(&["GLIBCXX_3.4.30"]), []);
     let wrong = [expect("app.so", "linux-wrong-library", Severity::Error)];
     assert_eq!(with(&["GLIBCXX_3.4.29"]), wrong);
+}
+
+#[test]
+fn looks_into_the_folder_of_pyinstaller() {
+    let loader = File {
+        interpreter: LOADER,
+        ..File::default()
+    };
+    let extension = File {
+        needed: &["liba.so.1"],
+        ..File::default()
+    };
+    let library = File {
+        soname: "liba.so.1",
+        ..File::default()
+    };
+    // The program tells the system to look at the top, but only for names of files.
+    for (name, gaps) in [("liba.so.1", 0), ("other.so", 1), ("a/liba.so.1", 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("_internal");
+        fs::create_dir_all(folder.join("a")).unwrap();
+        let option = [(b'o', "pyi-contents-directory _internal", vec![])];
+        fs::write(dir.path().join("app"), pyinstaller(loader.build(), &option)).unwrap();
+        fs::write(folder.join("a/x.so"), extension.build()).unwrap();
+        fs::write(folder.join(name), library.build()).unwrap();
+        let checked = check_all(dir.path(), &Options::default());
+        assert_eq!(findings(&checked), []);
+        let gaps = vec![Gap::LibraryPath; gaps];
+        for report in &checked.reports {
+            let name = report.path.file_name().unwrap();
+            let is_program = name == "app";
+            let role = [Role::Library, Role::Program][usize::from(is_program)].clone();
+            assert_eq!(report.role, role);
+            assert_eq!(
+                report.not_checked,
+                if name == "x.so" { &gaps[..] } else { &[] }
+            );
+        }
+    }
 }
 
 #[test]

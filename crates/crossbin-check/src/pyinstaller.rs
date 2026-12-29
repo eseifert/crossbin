@@ -13,7 +13,8 @@ const COOKIE_SIZE: usize = 88;
 pub(crate) struct Archive {
     /// Libraries are inside, and not in files next to the program.
     pub has_libraries: bool,
-    /// Next to the program. The loader makes Windows look for DLLs there, too.
+    /// Next to the program, if the libraries are not directly there. The loader makes the
+    /// system look there.
     pub folder: Option<String>,
 }
 

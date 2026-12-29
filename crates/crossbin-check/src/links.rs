@@ -88,10 +88,13 @@ pub(crate) fn roles<'a>(package: &'a Package, shipped: &Shipped<'a>) -> Vec<Role
         .iter()
         .enumerate()
         .filter(|(_, file)| file.is_program());
-    let formats: BTreeSet<_> = programs
-        .clone()
-        .map(|(_, file)| file.identity.format)
-        .collect();
+    let formats = |of_pyinstaller: bool| -> BTreeSet<_> {
+        let programs = programs.clone().map(|(_, file)| file);
+        let programs = programs.filter(|file| file.folder.is_some() == of_pyinstaller);
+        programs.map(|file| file.identity.format).collect()
+    };
+    // Those of PyInstaller load Python, which then loads the others, without any links.
+    let formats = &formats(false) - &formats(true);
     let mut roles: Vec<Role> = (files.iter())
         .map(|file| match file {
             file if file.is_program() => Role::Program,

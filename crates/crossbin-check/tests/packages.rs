@@ -5,6 +5,8 @@
 //! Checks directories and archives as a whole.
 
 mod binaries;
+#[path = "binaries/pyinstaller.rs"]
+mod pyinstaller;
 
 use std::{
     fs,
@@ -19,6 +21,7 @@ use binaries::{
 };
 use crossbin_check::{Checked, Error, Gap, Needs, Options, Severity, Version, check_all};
 use flate2::{Compression, write::GzEncoder};
+use pyinstaller::pyinstaller;
 use tempfile::TempDir;
 
 type File<'a> = (&'a str, Vec<u8>);
@@ -938,15 +941,8 @@ fn admits_what_only_the_whole_installation_can_tell() {
 
 #[test]
 fn looks_into_the_folder_of_pyinstaller() {
-    let mut program = pe::build(&[("KERNEL32.dll", &["ExitProcess"])], (6, 0));
-    let mut list = b"\0\0\0\x2b\0\0\0\0\0\0\0\0\0\0\0\0\0o".to_vec();
-    list.extend(b"pyi-contents-directory x\0");
-    program.extend(&list);
-    program.extend(b"MEI\x0c\x0b\x0a\x0b\x0e");
-    for number in [43 + 88_u32, 0, 43, 313] {
-        program.extend(number.to_be_bytes());
-    }
-    program.extend([0; 64]);
+    let loader = pe::build(&[("KERNEL32.dll", &["ExitProcess"])], (6, 0));
+    let program = pyinstaller(loader, &[(b'o', "pyi-contents-directory x", vec![])]);
     let library = || pe::library(&["VCRUNTIME140.dll"]);
     let missing = |folder: &str| {
         let runtime = format!("{folder}/VCRUNTIME140.dll");

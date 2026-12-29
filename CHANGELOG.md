@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
+## Unreleased
+
+- `crossbin check` knows where Linux programs made with PyInstaller look for their libraries, and no longer lists this as not checked.
+
 ## 0.6.0 (2026-12-29)
 
 - `crossbin check`, `compare` and `explain` also work on Windows and macOS. `run`, `doctor` and `stop` are still only for Linux.

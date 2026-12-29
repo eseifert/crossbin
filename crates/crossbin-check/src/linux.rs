@@ -334,6 +334,9 @@ impl<'a> Libraries<'a> {
             needed: BTreeSet::new(),
             qt_platform: qt::has_platform(&package.binaries, Format::Elf),
         };
+        // The loader of PyInstaller tells the system to look there.
+        let folders = package.binaries.iter().filter_map(|b| b.folder.as_deref());
+        let folders: BTreeSet<&Path> = folders.collect();
         let known = (package.binaries.iter()).filter_map(|binary| Some((binary, binary.linux()?)));
         for (binary, facts) in known {
             let name = binary.path.file_name().and_then(|name| name.to_str());
@@ -343,6 +346,9 @@ impl<'a> Libraries<'a> {
                 && (package.root.as_ref())
                     .and_then(|root| binary.dir().strip_prefix(root).ok())
                     .is_some_and(is_library_dir);
+            // There, only the name of the file counts.
+            let found = name.filter(|_| folders.contains(binary.dir()));
+            all.found.extend(found);
             for name in names {
                 all.files.entry(name).or_default().push(binary);
                 if is_installed {

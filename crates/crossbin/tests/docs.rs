@@ -59,6 +59,22 @@ fn the_reference_has_every_option() {
 }
 
 #[test]
+fn the_example_of_the_settings_works() {
+    let section = section("`crossbin.toml`");
+    let example = section.split("```toml\n").nth(1).unwrap();
+    let example = example.split("```").next().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("crossbin.toml"), example).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_crossbin"))
+        .args(["check", "."])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(errors, "crossbin: .: contains no binaries\n");
+}
+
+#[test]
 fn every_rule_is_explained() {
     let mut rules = BTreeSet::new();
     for system in ["windows", "macos", "linux"] {

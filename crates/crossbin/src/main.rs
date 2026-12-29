@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod config;
 mod doctor;
 mod report;
 
@@ -18,6 +19,7 @@ use std::{
 use clap::{
     ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum, parser::ValueSource,
 };
+use config::Config;
 use crossbin_check::{Format as System, Options, Report, Severity, Version, check_all, compare};
 use crossbin_run::{Outcome, Runner};
 use report::Checked;
@@ -90,6 +92,10 @@ enum Command {
         /// 2.35 [default: 2.28, or what a Python wheel or .deb file promises]
         #[arg(long, value_name = "VERSION")]
         min_glibc: Option<Version>,
+        /// Read the settings of the project from this file [default: crossbin.toml in
+        /// the current directory, if there is one]
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
         /// Leave out what this rule finds. Can be used several times.
         #[arg(long, value_name = "RULE", value_parser = known_rule)]
         ignore: Vec<String>,
@@ -125,6 +131,10 @@ enum Command {
         /// Files may need up to this version of the GNU C library.
         #[arg(long, value_name = "VERSION", default_value_t = Options::OLDEST_GLIBC)]
         min_glibc: Version,
+        /// Read the settings of the project from this file [default: crossbin.toml in
+        /// the current directory, if there is one]
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
         /// Exit with 1 for warnings, too.
         #[arg(long)]
         strict: bool,
@@ -200,44 +210,53 @@ fn main() -> ExitCode {
             min_windows,
             min_macos,
             min_glibc,
+            config,
             ignore,
             strict,
             format,
             output,
         } => {
-            let options = Options {
-                min_windows,
-                min_macos,
-                min_glibc,
+            let config = match Config::load(config.as_deref()) {
+                Ok(config) => config,
+                Err(e) => return fail(&e),
             };
-            let mut checked = check_paths(&paths, &options, &ignore);
             let given = |option| {
                 let check = matches.subcommand_matches("check");
                 check.is_some_and(|check| is_given(check, option))
             };
+            let min_windows = given("min_windows").then_some(min_windows);
+            let options = Options {
+                min_windows: (min_windows.or(config.min_windows))
+                    .unwrap_or(Options::default().min_windows),
+                min_macos: min_macos.or(config.min_macos),
+                min_glibc: min_glibc.or(config.min_glibc),
+            };
+            let mut checked = check_paths(&paths, &options, &ignore);
             for checked in &mut checked {
-                let has = |system| {
-                    let is = |report: &Report| report.identity.format == system;
-                    checked.reports.iter().any(is)
-                };
-                let windows = has(System::Pe) && !given("min_windows");
-                let macos = has(System::MachO) && !given("min_macos");
-                if windows {
-                    checked.assumed.push(format!(
-                        "has to work on Windows {min_windows} and later (--min-windows)"
-                    ));
-                }
-                let linux = has(System::Elf) && !given("min_glibc");
-                if linux {
-                    checked.assumed.push(format!(
-                        "has to work with glibc {} and later, unless the package promises something else (--min-glibc)",
-                        Options::OLDEST_GLIBC
-                    ));
-                }
-                if macos {
-                    let text = "macOS may be as new as each file asks for (--min-macos)";
-                    checked.assumed.push(text.to_owned());
-                }
+                let assumed = [
+                    (System::Pe, config.origin(
+                        min_windows,
+                        config.min_windows,
+                        |version| format!("has to work on Windows {version} and later"),
+                        Some(&format!("has to work on Windows {} and later (--min-windows)", options.min_windows)),
+                    )),
+                    (System::Elf, config.origin(
+                        min_glibc,
+                        config.min_glibc,
+                        |version| format!("has to work with glibc {version} and later"),
+                        Some(&format!(
+                            "has to work with glibc {} and later, unless the package promises something else (--min-glibc)",
+                            Options::OLDEST_GLIBC
+                        )),
+                    )),
+                    (System::MachO, config.origin(
+                        min_macos,
+                        config.min_macos,
+                        |version| format!("has to work on macOS {version} and later"),
+                        Some("macOS may be as new as each file asks for (--min-macos)"),
+                    )),
+                ];
+                checked.assumed = relevant(assumed, &checked.reports);
             }
             if let Err(e) = write_report(&checked, format, output.as_deref()) {
                 eprintln!("crossbin: {e}");
@@ -260,32 +279,65 @@ fn main() -> ExitCode {
             min_windows,
             min_macos,
             min_glibc,
+            config,
             strict,
             format,
         } => {
-            let options = Options {
-                min_windows,
-                min_macos,
-                min_glibc: Some(min_glibc),
-            };
-            let result = compare(&old, &new, &options);
-            let has = |system| {
-                let is = |report: &Report| report.identity.format == system;
-                result.new.reports.iter().any(is)
+            let config = match Config::load(config.as_deref()) {
+                Ok(config) => config,
+                Err(e) => return fail(&e),
             };
             let given = |option| {
                 let compare = matches.subcommand_matches("compare");
                 compare.is_some_and(|compare| is_given(compare, option))
             };
-            let mut assumed = Vec::new();
-            if has(System::Pe) && !given("min_windows") {
-                assumed.push(format!(
-                    "may need up to Windows {min_windows} (--min-windows)"
-                ));
-            }
-            if has(System::Elf) && !given("min_glibc") {
-                assumed.push(format!("may need up to glibc {min_glibc} (--min-glibc)"));
-            }
+            let min_windows = given("min_windows").then_some(min_windows);
+            let min_glibc = given("min_glibc").then_some(min_glibc);
+            let options = Options {
+                min_windows: (min_windows.or(config.min_windows))
+                    .unwrap_or(Options::default().min_windows),
+                min_macos: min_macos.or(config.min_macos),
+                min_glibc: min_glibc
+                    .or(config.min_glibc)
+                    .or(Some(Options::OLDEST_GLIBC)),
+            };
+            let result = compare(&old, &new, &options);
+            let assumed = [
+                (
+                    System::Pe,
+                    config.origin(
+                        min_windows,
+                        config.min_windows,
+                        |version| format!("may need up to Windows {version}"),
+                        Some(&format!(
+                            "may need up to Windows {} (--min-windows)",
+                            options.min_windows
+                        )),
+                    ),
+                ),
+                (
+                    System::Elf,
+                    config.origin(
+                        min_glibc,
+                        config.min_glibc,
+                        |version| format!("may need up to glibc {version}"),
+                        Some(&format!(
+                            "may need up to glibc {} (--min-glibc)",
+                            Options::OLDEST_GLIBC
+                        )),
+                    ),
+                ),
+                (
+                    System::MachO,
+                    config.origin(
+                        min_macos,
+                        config.min_macos,
+                        |version| format!("may need up to macOS {version}"),
+                        None,
+                    ),
+                ),
+            ];
+            let assumed = relevant(assumed, &result.new.reports);
             let mut is_incomplete = false;
             for (path, checked) in [(&old, &result.old), (&new, &result.new)] {
                 warn(path, checked);
@@ -370,6 +422,22 @@ fn summary(rule: &str) -> String {
     let text = crossbin_check::explain(rule).unwrap_or_default();
     let text = text.replace('*', "");
     text.split(". ").nth(1).unwrap_or_default().to_owned()
+}
+
+/// What was assumed about the systems that these files are for.
+fn relevant(assumed: [(System, Option<String>); 3], reports: &[Report]) -> Vec<String> {
+    let has = |system| {
+        reports
+            .iter()
+            .any(|report| report.identity.format == system)
+    };
+    let assumed = assumed.into_iter().filter(|(system, _)| has(*system));
+    assumed.filter_map(|(_, text)| text).collect()
+}
+
+fn fail(message: &str) -> ExitCode {
+    eprintln!("crossbin: {}", report::visible(message));
+    ExitCode::from(2)
 }
 
 fn is_given(matches: &ArgMatches, option: &str) -> bool {

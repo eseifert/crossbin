@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 ## Unreleased
 
+- A project can keep the oldest systems that have to work in a file `crossbin.toml`. `crossbin check` and `crossbin compare` read it from the current directory, or from the file that the new option `--config` names.
 - New command `crossbin compare OLD NEW`: tells which files need a newer Windows, macOS, glibc or C++ library than in the last release, which errors and warnings are new, and which systems, processors and packages are gone. It recognises packages although their names contain versions, and looks at each program together with the libraries that it links. bat 0.27.0, for example, needed glibc 2.34 instead of 2.18, which its users noticed after the release. In the library `crossbin-check`, this is the function `compare`. The skill for AI agents explains the command, too.
 - `crossbin check` begins with the problems of programs and of the libraries that they need to start, and names these programs behind `needed by`. Libraries that no program links, such as plugins, come last and are marked. Of 28 files with warnings in FreeCAD for Linux, only one is a program, and it was at the end of the report. In the JSON output, this is the field `role`.
 - `--format json` says in `needs` what each file needs from the computer, even if that is no problem: the oldest Windows, macOS or glibc, the oldest GCC that has its C++ library, and the libraries that are not in the package.

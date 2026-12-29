@@ -10,6 +10,7 @@
 - [`crossbin run`](#crossbin-run)
 - [`crossbin doctor`](#crossbin-doctor)
 - [`crossbin stop`](#crossbin-stop)
+- [`crossbin.toml`](#crossbintoml)
 - [Environment variables](#environment-variables)
 - [Files](#files)
 - [Container image](#container-image)
@@ -31,6 +32,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `--min-windows <VERSION>` | The oldest [Windows version](#windows-versions) that has to work, such as `8.1`, `10` or `10.0.17763` | `10.0.17763`, Windows 10 1809. It is the oldest version that Microsoft still supports as usual ([until January 2029](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-ltsc-2019)) |
 | `--min-macos <VERSION>` | The oldest macOS that has to work, such as `11.0`. For arm64, anything older counts as `11.0`, the first version for Apple silicon | what each file asks for |
 | `--min-glibc <VERSION>` | The oldest version of the GNU C library that has to work on Linux, such as `2.35`. [Distributions and their versions](../crates/crossbin-check/RULES.md#linux-glibc-too-new) | what the name of a Python wheel or the dependencies of a `.deb` file promise, or else `2.28`, which RHEL 8 has until 2029 |
+| `--config <FILE>` | Read the [settings of the project](#crossbintoml) from this file | `crossbin.toml` in the current directory, if there is one |
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
 | `--strict` | Exit with 1 for warnings, too | |
 | `--format <FORMAT>` | `text` for people and AI agents, [`json`](#json-output) for scripts, [`github`](#reports-for-github-and-gitlab) or [`gitlab`](#reports-for-github-and-gitlab) | `text` |
@@ -184,7 +186,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | Field | Content |
 |---|---|
 | `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
-| `assumed` | What the check took for granted, because no option says it. Empty if you name the oldest systems |
+| `assumed` | What the check took for granted, because no option says it, with the source in brackets. Empty if options name the oldest systems |
 | `files[].path` | The file. For packages, the path of the package and the one inside it |
 | `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
 | `files[].arches` | Architectures, such as `x86_64`, `i386`, `arm64`. Universal binaries have several |
@@ -249,6 +251,7 @@ Finds out what got worse since the last release. Nothing is executed.
 | `--min-windows <VERSION>` | Files may need up to this [Windows version](#windows-versions), whatever the last release needed | `10.0.17763`, as in `crossbin check` |
 | `--min-macos <VERSION>` | Files may need up to this version of macOS | none may need a newer one than before |
 | `--min-glibc <VERSION>` | Files may need up to this version of the GNU C library | `2.28`, as in `crossbin check` |
+| `--config <FILE>` | Read the [settings of the project](#crossbintoml) from this file | `crossbin.toml` in the current directory, if there is one |
 | `--strict` | Exit with 1 for warnings, too | |
 | `--format <FORMAT>` | `text` for people and AI agents, or `json` for scripts | `text` |
 
@@ -421,6 +424,25 @@ Exit code: 0 if there is Wine or Darling, otherwise 1. It has no options.
 Wine and Darling keep running in the background for a while, so that the next program starts faster. This ends them in Crossbin's own environments. Your own Wine programs are not affected. It has no options.
 
 Exit code: 0, or 1 if something went wrong.
+
+## `crossbin.toml`
+
+A project can keep its settings in this file, so that everybody checks in the same way, on their own computers and in the CI:
+
+```toml
+# The oldest systems that have to work.
+min-windows = "10.0.19045"
+min-macos = "11.0"
+min-glibc = "2.31"
+```
+
+`crossbin check` and `crossbin compare` read it from the current directory, or from where `--config` says. Everything in it is optional, and options of the command line win. The report names the file behind each version that comes from there.
+
+A file `crossbin.toml` inside the directories or packages that are checked does not count, because it could hide their problems. For the same reason, do not run Crossbin inside a directory that you got from strangers. Unknown names are errors, with the number of the line. `--config /dev/null` ignores all settings.
+
+| Name | Meaning |
+|---|---|
+| `min-windows`, `min-macos`, `min-glibc` | As the options with these names. Put the versions in quotes |
 
 ## Environment variables
 

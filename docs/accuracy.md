@@ -20,21 +20,39 @@ For Linux, we compared the results with the tools that come with it. In 2338 fil
 
 ### Would it have found problems that users reported?
 
-In December 2026 we checked releases that did not start for their users, and the later ones that solved it:
+In December 2026 we searched GitHub for reports since 2020 that were solved, and have a message in the title that Windows, macOS or Linux shows if a program cannot start, such as "Library not loaded". For each system we took the ten most discussed ones, at most one for each project, and for macOS another one with as many comments as the tenth. The conditions were:
 
-| Report | What was missing | In the broken release | In the solved one |
+- The reason was a file that the project itself had released, and this file is still available.
+- The problem also shows on the oldest systems that Crossbin includes by default, Windows 10 1809 and those with glibc 2.28.
+- The project has small downloads.
+
+Crossbin reports an error for the problem in 21 of these 31 releases:
+
+| System | Reports | Found | What was missing in those |
 |---|---|---|---|
-| [uutils/coreutils](https://github.com/uutils/coreutils/issues/10929) | Visual C++ runtime | found | no errors |
-| [pnpm](https://github.com/pnpm/pnpm/issues/18983), its program `pnpr` | Visual C++ runtime | found | no errors |
-| [Typst](https://github.com/typst/typst/issues/4242) | a library of Homebrew | found | no errors |
-| [MeshPy](https://github.com/inducer/meshpy/issues/150) | libraries of MinGW | found | no errors |
-| [pico-quick-toolchain](https://github.com/earlephilhower/pico-quick-toolchain/issues/30) | libraries of MinGW | found | no errors |
-| [GHCup](https://github.com/haskell/ghcup-hs/issues/745) | library of MinGW | found | no errors |
-| [Erigon](https://github.com/erigontech/erigon/issues/9063) | libraries of MinGW | found | we know of none |
+| Linux | 10 | 9 | a newer glibc: [mediasoup](https://github.com/versatica/mediasoup/issues/1089), [libxmljs](https://github.com/libxmljs/libxmljs/issues/596), [Topgrade](https://github.com/topgrade-rs/topgrade/issues/1095), [Neovim](https://github.com/neovim/neovim/issues/21261), [Algernon](https://github.com/xyproto/algernon/issues/53), [Viceroy](https://github.com/fastly/cli/issues/513), [ord](https://github.com/ordinals/ord/issues/1430), [Himalaya](https://github.com/pimalaya/himalaya/issues/356), [MuhammaraJS](https://github.com/julianhille/MuhammaraJS/issues/333) |
+| macOS | 11 | 6 | a library of Homebrew: [MUSCLE](https://github.com/rcedgar/muscle/issues/21), [LabRecorder](https://github.com/labstreaminglayer/App-LabRecorder/issues/63), [SimpleX Chat](https://github.com/simplex-chat/simplex-chat/issues/1673), [ponyup](https://github.com/ponylang/ponyup/issues/117), [WABT](https://github.com/WebAssembly/wabt/issues/2413), [GitUI](https://github.com/gitui-org/gitui/issues/772) |
+| Windows | 10 | 6 | the Visual C++ runtime: [ksnip](https://github.com/ksnip/ksnip/issues/743), [AppleWin](https://github.com/AppleWin/AppleWin/issues/962), [gallery-dl](https://github.com/mikf/gallery-dl/issues/3331); libraries of MinGW: [sqlc](https://github.com/sqlc-dev/sqlc/issues/3612), [qft](https://github.com/TudbuT/qft/issues/6); functions in a DLL of the package: [rtl_433](https://github.com/merbanan/rtl_433/issues/2298) |
 
-These are few, none is about Linux, and we chose them because `crossbin check` is made for such problems. So they do not tell how many others it misses. Do you know a release that did not start, and Crossbin finds nothing? Please [report it](https://github.com/eseifert/crossbin/issues).
+It does not find the other ten:
 
-`tools/known-failures.sh` repeats this, so that no change to Crossbin loses one of these problems.
+| Report | Why the program did not start | What Crossbin says |
+|---|---|---|
+| [Duino-Coin](https://github.com/duino-coin/duino-coin/issues/386) | The Python inside needs a newer glibc | that it does not look into programs made with PyInstaller |
+| [Uni Control Hub](https://github.com/rohitsangwan01/uni_control_hub/issues/7), [Crow Translate](https://github.com/crow-translate/crow-translate/issues/209) | The installer does not bring the Visual C++ runtime | that it does not look into installers. For the unpacked files of Crow Translate, it reports the error |
+| [Alacritty](https://github.com/alacritty/alacritty/issues/7561) | The same | that it cannot open `.msi` files. For the unpacked file, it reports the error |
+| [Prophet](https://github.com/meta/prophet/issues/2255) | The program finds the `tbb.dll` of another program | a warning that `tbb.dll` is missing |
+| [AppleLoopEditor](https://github.com/Creme74/AppleLoopEditor/issues/1) | It is for Apple silicon, and the user had a Mac with Intel | the architecture. With `--contains macos-x64`, it reports an error |
+| [NodeGui](https://github.com/nodegui/nodegui/issues/391) | It needs macOS 10.15, and the user had 10.13 | that it needs 10.15. With `--min-macos 10.13`, it reports an error |
+| [bottom](https://github.com/ClementTsang/bottom/issues/2408) | It uses a function that the macOS it asks for does not have | that it does not check when functions of macOS appeared |
+| [node-usb](https://github.com/node-usb/node-usb/issues/857) | It calls a function of a library that it does not link | nothing about it |
+| [TorchRL](https://github.com/pytorch/rl/issues/1638) | PyTorch does not have a function that it needs | only that the libraries of PyTorch are not in the package |
+
+These numbers are only a rough guide: they are few, and people discuss some kinds of problems more than others. Before that, we had chosen seven more reports because `crossbin check` is made for such problems, and it finds all of them: [uutils coreutils](https://github.com/uutils/coreutils/issues/10929), [pnpm](https://github.com/pnpm/pnpm/issues/18983), [Typst](https://github.com/typst/typst/issues/4242), [MeshPy](https://github.com/inducer/meshpy/issues/150), [pico-quick-toolchain](https://github.com/earlephilhower/pico-quick-toolchain/issues/30), [GHCup](https://github.com/haskell/ghcup-hs/issues/745) and [Erigon](https://github.com/erigontech/erigon/issues/9063).
+
+For 16 of the 38 reports, we also checked a later release that solved the problem, and Crossbin reports no error for any of them. For the others, the later releases that we tried still have an error, often because they need a newer glibc than 2.28.
+
+Do you know a release that did not start, and Crossbin finds nothing? Please [report it](https://github.com/eseifert/crossbin/issues). `tools/known-failures.sh` repeats all this, so that no change to Crossbin loses one of these problems.
 
 ## `crossbin run`
 

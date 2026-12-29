@@ -1,16 +1,67 @@
 # Releases that did not start for their users, and those that solved it, for
-# known-failures.sh. The columns, with a tab between them: the report, the errors
-# that Crossbin has to find (- for none), the SHA-256 checksum, and the address.
-uutils/coreutils#10929	win-vc-runtime	f223058a51e8a2a4b92d9f1a1b2954f7a02b6d0f42e4a7e0413fcdb93be2e287	https://github.com/uutils/coreutils/releases/download/0.6.0/coreutils-0.6.0-x86_64-pc-windows-msvc.zip
-uutils/coreutils#10929	-	df878e29fc738bc4273e85c9d2c35ab898e31568021e6baf1c330c7961943c8f	https://github.com/uutils/coreutils/releases/download/0.7.0/coreutils-0.7.0-x86_64-pc-windows-msvc.zip
-typst/typst#4242	mac-foreign-dylib	80af70250cd48644df36c84ced8f3e66c10903ee40cf98fe42368b42bcdc8bba	https://github.com/typst/typst/releases/download/v0.11.1/typst-aarch64-apple-darwin.tar.xz
-typst/typst#4242	-	0e7e7b370b240dab104654bad1ceffdbbcb17b1c98ee8b7778360ddad479fb5d	https://github.com/typst/typst/releases/download/v0.12.0/typst-aarch64-apple-darwin.tar.xz
-inducer/meshpy#150	win-mingw-runtime	4a45fc1183c199f3aebfce99624e6c12297939bdea101f7358ac8cfd093ab0cf	https://files.pythonhosted.org/packages/f9/59/281a98f7e184ec1c0410a5e427954855c74709e06cfc11fc885f829909f3/meshpy-2025.1.1-cp313-cp313-win_amd64.whl
-inducer/meshpy#150	-	94cd31e7205577b9d6c464a94b152c4a6abefd5e6425a72c7f1632388f725c76	https://files.pythonhosted.org/packages/d0/5b/f78ef578e730c58bbd5e9025aa1ccd699dc0aa4107fb614615015881e9da/meshpy-2026.1.1-cp313-cp313-win_amd64.whl
-pnpm/pnpm#18983	win-vc-runtime	cac3c37ac0efb23c9465422664f0916be8ef3003a5fd2b3e40823e5c7db58b35	https://github.com/pnpm/pnpm/releases/download/pnpr%400.1.0-alpha.23/pnpr-win32-x64.zip
-pnpm/pnpm#18983	-	5f564e17ce657d279fa51259023cd82aa8e9190f8973beb5cd271d5553b15274	https://github.com/pnpm/pnpm/releases/download/pnpr%400.1.0-alpha.25/pnpr-win32-x64.zip
-earlephilhower/pico-quick-toolchain#30	win-mingw-runtime	1e0753f80f7db59cfba18656981d48567aa99fa2126a0b7d2f915c8637219a4d	https://github.com/earlephilhower/pico-quick-toolchain/releases/download/2.1.0-a/x86_64-w64-mingw32.arm-none-eabi-d3d2e6b.230911.zip
-earlephilhower/pico-quick-toolchain#30	-	97dda385e4c20a228bfe59b8d61ebb23f2f419e9ebd4d04fb57980a6a1e6edd2	https://github.com/earlephilhower/pico-quick-toolchain/releases/download/2.1.0-a/x86_64-w64-mingw32.arm-none-eabi-d3d2e6b.230911-v2.zip
-haskell/ghcup-hs#745	win-mingw-runtime	c80008f5d7b19770fbfbe7759136c0f6313de0cfd6d2c9b5e60438ce29d23f29	https://github.com/haskell/ghcup-hs/releases/download/v0.1.19.0/x86_64-mingw64-ghcup-0.1.19.0.exe
-haskell/ghcup-hs#745	-	8cac0e2cbd1ffe8609fc457ac491dea3b98d9332966a46b8f643a6d42ffc22b1	https://downloads.haskell.org/ghcup/0.1.19.2/x86_64-mingw64-ghcup-0.1.19.2.exe
-erigontech/erigon#9063	win-mingw-runtime	d8a09964653966172ee39f507e73a3821026efec0385d691a4966aeb9afda523	https://github.com/erigontech/erigon/releases/download/v2.55.1/erigon_2.55.1_windows_amd64.tar.gz
+# known-failures.sh. The columns, with a tab between them:
+#
+# - found if Crossbin finds what users reported, missed if not, or solved
+# - the report
+# - the errors that Crossbin reports (- for none), or "exit code 2" if it does not
+#   open the file. For missed, they are about something else.
+# - the SHA-256 checksum
+# - the address
+#
+# These were chosen because Crossbin is made for such problems.
+found	uutils/coreutils#10929	win-vc-runtime	f223058a51e8a2a4b92d9f1a1b2954f7a02b6d0f42e4a7e0413fcdb93be2e287	https://github.com/uutils/coreutils/releases/download/0.6.0/coreutils-0.6.0-x86_64-pc-windows-msvc.zip
+solved	uutils/coreutils#10929	-	df878e29fc738bc4273e85c9d2c35ab898e31568021e6baf1c330c7961943c8f	https://github.com/uutils/coreutils/releases/download/0.7.0/coreutils-0.7.0-x86_64-pc-windows-msvc.zip
+found	typst/typst#4242	mac-foreign-dylib	80af70250cd48644df36c84ced8f3e66c10903ee40cf98fe42368b42bcdc8bba	https://github.com/typst/typst/releases/download/v0.11.1/typst-aarch64-apple-darwin.tar.xz
+solved	typst/typst#4242	-	0e7e7b370b240dab104654bad1ceffdbbcb17b1c98ee8b7778360ddad479fb5d	https://github.com/typst/typst/releases/download/v0.12.0/typst-aarch64-apple-darwin.tar.xz
+found	inducer/meshpy#150	win-mingw-runtime	4a45fc1183c199f3aebfce99624e6c12297939bdea101f7358ac8cfd093ab0cf	https://files.pythonhosted.org/packages/f9/59/281a98f7e184ec1c0410a5e427954855c74709e06cfc11fc885f829909f3/meshpy-2025.1.1-cp313-cp313-win_amd64.whl
+solved	inducer/meshpy#150	-	94cd31e7205577b9d6c464a94b152c4a6abefd5e6425a72c7f1632388f725c76	https://files.pythonhosted.org/packages/d0/5b/f78ef578e730c58bbd5e9025aa1ccd699dc0aa4107fb614615015881e9da/meshpy-2026.1.1-cp313-cp313-win_amd64.whl
+found	pnpm/pnpm#18983	win-vc-runtime	cac3c37ac0efb23c9465422664f0916be8ef3003a5fd2b3e40823e5c7db58b35	https://github.com/pnpm/pnpm/releases/download/pnpr%400.1.0-alpha.23/pnpr-win32-x64.zip
+solved	pnpm/pnpm#18983	-	5f564e17ce657d279fa51259023cd82aa8e9190f8973beb5cd271d5553b15274	https://github.com/pnpm/pnpm/releases/download/pnpr%400.1.0-alpha.25/pnpr-win32-x64.zip
+found	earlephilhower/pico-quick-toolchain#30	win-mingw-runtime	1e0753f80f7db59cfba18656981d48567aa99fa2126a0b7d2f915c8637219a4d	https://github.com/earlephilhower/pico-quick-toolchain/releases/download/2.1.0-a/x86_64-w64-mingw32.arm-none-eabi-d3d2e6b.230911.zip
+solved	earlephilhower/pico-quick-toolchain#30	-	97dda385e4c20a228bfe59b8d61ebb23f2f419e9ebd4d04fb57980a6a1e6edd2	https://github.com/earlephilhower/pico-quick-toolchain/releases/download/2.1.0-a/x86_64-w64-mingw32.arm-none-eabi-d3d2e6b.230911-v2.zip
+found	haskell/ghcup-hs#745	win-mingw-runtime	c80008f5d7b19770fbfbe7759136c0f6313de0cfd6d2c9b5e60438ce29d23f29	https://github.com/haskell/ghcup-hs/releases/download/v0.1.19.0/x86_64-mingw64-ghcup-0.1.19.0.exe
+solved	haskell/ghcup-hs#745	-	8cac0e2cbd1ffe8609fc457ac491dea3b98d9332966a46b8f643a6d42ffc22b1	https://downloads.haskell.org/ghcup/0.1.19.2/x86_64-mingw64-ghcup-0.1.19.2.exe
+found	erigontech/erigon#9063	win-mingw-runtime	d8a09964653966172ee39f507e73a3821026efec0385d691a4966aeb9afda523	https://github.com/erigontech/erigon/releases/download/v2.55.1/erigon_2.55.1_windows_amd64.tar.gz
+# These are the most discussed reports for Linux, macOS and Windows, whether Crossbin
+# finds the problem or not. docs/accuracy.md says how they were chosen.
+found	versatica/mediasoup#1089	linux-glibc-too-new linux-libstdcxx-too-new	ce1cb5a50e967ba7e71eecc5021e149ba4c75d0d62125c79f87ce4e4cd7ddc1c	https://github.com/versatica/mediasoup/releases/download/3.12.0/mediasoup-worker-3.12.0-linux-x64.tgz
+found	libxmljs/libxmljs#596	linux-glibc-too-new	f837031fb1c4546cf30716267e85500f8f60023c9e8e4a91aa6d47d0e99b75a1	https://github.com/libxmljs/libxmljs/releases/download/v0.19.8/node-v83-linux-x64.tar.gz
+solved	libxmljs/libxmljs#596	-	b792a4e01b113138ecdabb0bcce380fe9072a1b768b283aee0549e8425fc0b7b	https://github.com/libxmljs/libxmljs/releases/download/v1.0.12/node-v102-linux-x64.tar.gz
+found	topgrade-rs/topgrade#1095	linux-glibc-too-new	91ebbeb69a90db9c0f41b67be8730fac93d8c09bbba88ce6da1029943216a737	https://github.com/topgrade-rs/topgrade/releases/download/v16.0.3/topgrade-v16.0.3-x86_64-unknown-linux-gnu.tar.gz
+found	neovim/neovim#21261	linux-glibc-too-new	a901b8815d1c0a26104bcbe405e1aa308f364f98d9dc7daa58c70114def60a29	https://github.com/neovim/neovim/releases/download/v0.8.1/nvim-linux64.tar.gz
+found	xyproto/algernon#53	linux-glibc-too-new	edd6e6f3469f61fb37f8d5d6c1d99a4d87c50d4ef0a8ef0f8d795f6409a07bbf	https://github.com/xyproto/algernon/releases/download/1.12.12/algernon-1.12.12-linux.tar.xz
+solved	xyproto/algernon#53	-	f9c9c4533b39194e8444b7981a76fe50a46f95ad0d4960d7da2faac4647f0e7c	https://github.com/xyproto/algernon/releases/download/1.12.12/algernon-1.12.12-linux_nocgo.tar.xz
+found	fastly/cli#513	linux-glibc-too-new	722a2aaadc04eeb103b6368852f8d4da89ac26f37a426df894b359a41bdf25a6	https://github.com/fastly/Viceroy/releases/download/v0.2.9/viceroy_v0.2.9_linux-amd64.tar.gz
+found	ordinals/ord#1430	linux-glibc-too-new	833442bf84b1605b666257e1a13ab08cf799af519cb879cf20876ac14bf0fb1c	https://github.com/ordinals/ord/releases/download/0.4.2/ord-0.4.2-x86_64-unknown-linux-gnu.tar.gz
+found	pimalaya/himalaya#356	linux-glibc-too-new	c389e6804511a0ed52db3eb6d4fec80cc03d556e31653fdf77c6bbcadcf93507	https://github.com/pimalaya/himalaya/releases/download/v0.5.10/himalaya-linux.tar.gz
+solved	pimalaya/himalaya#356	-	8f5a29f59ed604efcf378c94e435cd2a4cd5984703619639022a883de4b83cd3	https://github.com/pimalaya/himalaya/releases/download/v1.0.0/himalaya.x86_64-linux.tgz
+missed	duino-coin/duino-coin#386	-	93f7a3e5a32d35a0e0f32dbfebe9fba54c5105de51b86e01c285efb6282ad39a	https://github.com/duino-coin/duino-coin/releases/download/2.4/Duino-Coin_2.4_linux.zip
+found	julianhille/MuhammaraJS#333	linux-glibc-too-new	74479d27544acf03e33865709cc4688fbe4ffcf9baa990c3d7ae9cdcb099af61	https://github.com/julianhille/MuhammaraJS/releases/download/4.0.0/node-v93-linux-x64-glibc.tar.gz
+missed	nodegui/nodegui#391	-	74f877a8f4191b58221323cd57fbf96bdf8d5c627f785f2bacf1a84a24d896ec	https://github.com/nodegui/nodegui/releases/download/v0.13.3/nodegui-v0.13.3-napi-v3-darwin-x64.tar.gz
+found	rcedgar/muscle#21	mac-foreign-dylib	7c46047fffbefebfd888e47dbfccf8c3914470d31d86a34f9637d96ab5a3b339	https://github.com/rcedgar/muscle/releases/download/v5.1/muscle5.1.macos_intel64
+missed	node-usb/node-usb#857	-	5af739d942b61f663b08204c48697d67f14ebe916055e3de5efca32a3d17163d	https://github.com/node-usb/node-usb/releases/download/v2.14.0/darwin.tar.gz
+found	labstreaminglayer/App-LabRecorder#63	mac-foreign-dylib	9b8b4962e621e89e61c90abe62f1d8abd6c655880a6c4b22137ef5272e65078e	https://github.com/labstreaminglayer/App-LabRecorder/releases/download/v1.14.0/LabRecorder-1.14.0-MacOS_BigSur.tar.bz2
+solved	labstreaminglayer/App-LabRecorder#63	-	db1f8eeeb12a9cfab244cceb48d8452528bcc89af1187c4c5450dc7b4759a15d	https://github.com/labstreaminglayer/App-LabRecorder/releases/download/v1.16.0/LabRecorder-1.16.0-OSX_amd64.tar.bz2
+found	simplex-chat/simplex-chat#1673	mac-foreign-dylib	8b3992ad8e87878a4544a14362284eadebeff8501448b660522527eb44aeb770	https://github.com/simplex-chat/simplex-chat/releases/download/v4.4.0/simplex-chat-macos-x86-64
+missed	pytorch/rl#1638	mac-min-version	0e91b00ab75917ddd38f6471d87f902a92c4d0fd4e1922310f6bf086eab0d6bc	https://files.pythonhosted.org/packages/1d/6b/27718de069bb9c6afe218fad8c87a717fc803096ae1db06ced20bc2addc4/torchrl-0.2.0-cp310-cp310-macosx_11_0_arm64.whl
+found	ponylang/ponyup#117	mac-foreign-dylib	55f799d657175d198f00d490dcde39ccb235327701bd276aa5ab70bb7f3871a8	https://github.com/ponylang/ponyup/releases/download/0.5.1/ponyup-x86-64-apple-darwin.tar.gz
+solved	ponylang/ponyup#117	-	6d52c17b0d00c249f3161570c51de1381327bf6187ad8925e6e6ee52d1ec5756	https://github.com/ponylang/ponyup/releases/download/0.17.1/ponyup-x86-64-apple-darwin.tar.gz
+found	WebAssembly/wabt#2413	mac-foreign-dylib	b5c93c088dae1cd38a7dc94319c60d2b6653a48ddce0f5ca93c8f0858a00e714	https://github.com/WebAssembly/wabt/releases/download/1.0.34/wabt-1.0.34-macos-12.tar.gz
+missed	Creme74/AppleLoopEditor#1	-	7fdb1f20203e2d41d2dbe4f3297d7ab348f7f2295fb7539b096450be90d2f74f	https://github.com/Creme74/AppleLoopEditor/releases/download/v1.2/AppleLoopEditor-v1.2.zip
+missed	ClementTsang/bottom#2408	-	ba0f9b0b8322ea5fe0163c5007a1b267a42ad5d0b7f272513c4069a174ed5a2b	https://github.com/ClementTsang/bottom/releases/download/0.16.1/bottom_x86_64-apple-darwin.tar.gz
+found	gitui-org/gitui#772	mac-foreign-dylib	0d6389a1f565220e81ff81a2d0ef8aa35632d1979f995fdb5f97aa1f0a3bc7f5	https://github.com/gitui-org/gitui/releases/download/v0.16.0/gitui-mac.tar.gz
+solved	gitui-org/gitui#772	-	e0f9a344091300a451826240376d4728a89c95d1f0a52c9c15662e3f1324093f	https://github.com/gitui-org/gitui/releases/download/v0.16.2/gitui-mac.tar.gz
+found	ksnip/ksnip#743	win-vc-runtime	a92a64e4586382adc2ea7a05475735d9dac2d2a115c205065f27b82652f2f4ac	https://github.com/ksnip/ksnip/releases/download/v1.9.1/ksnip-1.9.1-windows.zip
+solved	ksnip/ksnip#743	-	2bfc83cd6b0960e14567d1b536ed82dc6443c609cd7bd19205505ed9584df43b	https://github.com/ksnip/ksnip/releases/download/v1.9.2/ksnip-1.9.2-windows.zip
+found	AppleWin/AppleWin#962	win-vc-runtime	3273a3f64cbe6c0ace3e45128f2ecb806d9468e9a9a687d5f9cb8d661f92d453	https://github.com/AppleWin/AppleWin/releases/download/v1.30.2.0/AppleWin1.30.2.0.zip
+solved	AppleWin/AppleWin#962	-	05a00f8d1a0437be51e35d3cd85376510822c6b9fae74cc993b87e7ffa62d45e	https://github.com/AppleWin/AppleWin/releases/download/v1.30.3.0/AppleWin1.30.3.0.zip
+missed	rohitsangwan01/uni_control_hub#7	-	65052ccad3ec08d57c7b1591ca1584172347287fac929c54a457988f935c6aa8	https://github.com/rohitsangwan01/uni_control_hub/releases/download/v0.0.2/uni_control_hub-0.0.2-windows.exe
+missed	meta/prophet#2255	-	92a7b5833e0293f877e4c8cd4b2ee172be98b01e1644703f2081eea30d8e0038	https://files.pythonhosted.org/packages/37/65/d428ba284fc8338cc66b817c923990bdf749c20430836472c55928dd62ee/prophet-1.1-cp38-cp38-win_amd64.whl
+found	sqlc-dev/sqlc#3612	win-mingw-runtime	c8cf88fea4a1e2784c6cb6ba2510c36c6f05458ea7225c3c7d36fa3716248bab	https://github.com/sqlc-dev/sqlc/releases/download/v1.27.0/sqlc_1.27.0_windows_amd64.zip
+solved	sqlc-dev/sqlc#3612	-	1f18956ac8b38740420d5ab275df3425ee62e154310aee2dc42d5457181a2c06	https://github.com/sqlc-dev/sqlc/releases/download/v1.30.0/sqlc_1.30.0_windows_amd64.zip
+missed	alacritty/alacritty#7561	exit code 2	034b61c31a64fa715caa4f0554e31249ea277f3492aa49e8b514fdc95c8cf8ff	https://github.com/alacritty/alacritty/releases/download/v0.13.0/Alacritty-v0.13.0-installer.msi
+missed	crow-translate/crow-translate#209	-	4e9f9b191f9f2956e8520a43050bfe6bd187d40861429f8efaf905329ec41d23	https://github.com/crow-translate/crow-translate/releases/download/2.6.1/crow-translate-2.6.1-win64.exe
+found	merbanan/rtl_433#2298	win-mingw-runtime win-missing-function win-vc-runtime	6f196f0b20e11493f61fb2773a27e5cfda0f000c67db2bd248eb02ccd1e0e2f6	https://github.com/merbanan/rtl_433/releases/download/22.11/rtl_433-win-x64-22.11.zip
+found	TudbuT/qft#6	win-mingw-runtime win-old-common-controls	8a7f5dbdff45592973e3a72875385abc1ef94bd066b3aa8d4f41cfb34401631e	https://github.com/TudbuT/qft/releases/download/v0.5.4/qft.exe
+found	mikf/gallery-dl#3331	win-vc-runtime	c66921965efbcd9992f546f3d9bd12aa358601621e96e3e23e6e6f90716b7255	https://github.com/mikf/gallery-dl/releases/download/v1.24.0/gallery-dl.exe
+solved	mikf/gallery-dl#3331	-	b863d09964c42359977566fa25d4418d873466ceb3c47f25b526a038f3f42f21	https://github.com/mikf/gallery-dl/releases/download/v1.30.0/gallery-dl.exe

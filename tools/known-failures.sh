@@ -7,7 +7,7 @@
 # a change cannot lose a problem that people really had. The list is in
 # known-failures.tsv. Nothing in the files is run.
 #
-# The first time, this downloads about 0.5 GB to target/known-failures. It needs
+# The first time, this downloads about 0.9 GB to target/known-failures. It needs
 # curl and jq. The argument is the program to test, target/release/crossbin
 # without one.
 set -euo pipefail
@@ -20,7 +20,7 @@ file_of() { echo "target/known-failures/${1:0:12}/${2##*/}"; }
 is_right() { echo "$1  $2" | sha256sum --check --status 2> /dev/null; }
 
 missing=()
-while IFS=$'\t' read -r _ _ sum url; do
+while IFS=$'\t' read -r _ _ _ sum url; do
   file=$(file_of "$sum" "$url")
   is_right "$sum" "$file" || missing+=(--output "$file" "$url")
 done <<< "$list"
@@ -29,26 +29,31 @@ if [ ${#missing[@]} -gt 0 ]; then
   curl --parallel --parallel-max 4 --fail --location --create-dirs "${missing[@]}" || true
 fi
 
-count=0 wrong=0
-while IFS=$'\t' read -r report expected sum url; do
+found=0 missed=0 solved=0 wrong=0
+while IFS=$'\t' read -r kind report expected sum url; do
   file=$(file_of "$sum" "$url")
   code=0
   if ! is_right "$sum" "$file"; then
-    found="no file, or a changed one, from $url"
+    errors="no file, or a changed one, from $url"
   else
     json=$("$crossbin" check --format json "$file" 2> /dev/null) || code=$?
-    found=$(jq -r '[.files[].findings[] | select(.severity == "error").rule]
+    errors=$(jq -r '[.files[].findings[] | select(.severity == "error").rule]
       | unique | join(" ") | if . == "" then "-" else . end' <<< "$json") || code=2
     # Otherwise, something was damaged or could not be opened.
-    [ $code -le 1 ] || found="exit code $code"
+    [ $code -le 1 ] || errors="exit code $code"
   fi
-  count=$((count + 1))
-  if [ "$found" = "$expected" ]; then
-    echo "ok     $report: $found"
+  case $kind in
+    found) found=$((found + 1)) ;;
+    missed) missed=$((missed + 1)) ;;
+    solved) solved=$((solved + 1)) ;;
+    *) errors="unknown first column: $kind" ;;
+  esac
+  if [ "$errors" = "$expected" ]; then
+    echo "ok     $kind   $report: $errors"
   else
-    echo "WRONG  $report: $found; expected $expected in $file"
+    echo "WRONG  $kind   $report: $errors; expected $expected in $file"
     wrong=$((wrong + 1))
   fi
 done <<< "$list"
-echo "$count releases, $wrong not as expected"
+echo "$((found + missed)) reports, $found of them found; $solved solved releases; $wrong not as expected"
 [ $wrong -eq 0 ]

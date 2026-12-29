@@ -16,7 +16,10 @@ use crossbin_check::{
 use serde::Serialize;
 use serde_json::json;
 
-use crate::accept::Accepted;
+use crate::{
+    accept::Accepted,
+    contains::{Missing, System},
+};
 
 /// What was found in one of the paths on the command line.
 pub struct Checked {
@@ -39,7 +42,7 @@ impl Checked {
     }
 
     /// The files that were not checked, and why.
-    fn not_checked(&self) -> impl Iterator<Item = (&Path, String)> {
+    pub fn not_checked(&self) -> impl Iterator<Item = (&Path, String)> {
         let failures = self.failures.iter().map(|(path, e)| (&**path, e));
         let unopened = self.unopened.iter().map(|path| (&**path, &Error::Unopened));
         let all = failures.chain(unopened);
@@ -47,8 +50,9 @@ impl Checked {
     }
 }
 
-pub fn text(checked: &[Checked]) -> String {
-    let lines = checked.iter().flat_map(text_of);
+pub fn text(checked: &[Checked], missing: &Missing) -> String {
+    let missing = missing.messages().map(|text| format!("error: {text}"));
+    let lines = checked.iter().flat_map(text_of).chain(missing);
     lines.map(|line| visible(&line) + "\n").collect()
 }
 
@@ -312,7 +316,7 @@ struct NotChecked<'a> {
 }
 
 /// Fails for names of files that are not Unicode.
-pub fn json(checked: &[Checked]) -> serde_json::Result<String> {
+pub fn json(checked: &[Checked], missing: &Missing) -> serde_json::Result<String> {
     let mut files = Vec::new();
     for checked in checked {
         files.extend(checked.reports.iter().map(Entry::Report));
@@ -327,6 +331,7 @@ pub fn json(checked: &[Checked]) -> serde_json::Result<String> {
     let all = Json {
         version: 1,
         assumed: checked.iter().flat_map(|c| &c.assumed).collect(),
+        missing: missing.systems.iter().map(System::to_string).collect(),
         accepted: checked.iter().flat_map(|c| &c.accepted).collect(),
         files,
     };
@@ -339,6 +344,7 @@ struct Json<'a> {
     version: u32,
     /// Each only once, because several paths can share them.
     assumed: BTreeSet<&'a String>,
+    missing: Vec<String>,
     accepted: Vec<&'a Accepted>,
     files: Vec<Entry<'a>>,
 }
@@ -363,8 +369,13 @@ enum Entry<'a> {
 ///
 /// GitHub shows only ten errors and ten warnings of each step. So each problem
 /// gets one note, however many files have it.
-pub fn github_notes(checked: &[Checked]) -> String {
+pub fn github_notes(checked: &[Checked], missing: &Missing) -> String {
     let mut out = String::new();
+    // First, because only the first ones are shown.
+    for message in missing.messages() {
+        let message = command_text(&visible(&message));
+        out += &format!("::error title=Crossbin::{message}\n");
+    }
     for problem in checked.iter().flat_map(problems) {
         let command = match problem.finding.severity {
             Severity::Error => "error",
@@ -385,20 +396,26 @@ pub fn github_notes(checked: &[Checked]) -> String {
                 message += &format!("\nfix{}: {}\n{line}", audience(fix), fix.how);
             }
         }
-        // As in https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
-        let message = message
-            .replace('%', "%25")
-            .replace('\r', "%0D")
-            .replace('\n', "%0A");
+        let message = command_text(&message);
         let title = format!("Crossbin%3A {}", problem.finding.rule);
         out += &format!("::{command} title={title}::{message}\n");
     }
     out
 }
 
+/// As in <https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts>.
+fn command_text(text: &str) -> String {
+    text.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
 /// Markdown for the page of a run in GitHub Actions.
-pub fn github_summary(checked: &[Checked]) -> String {
+pub fn github_summary(checked: &[Checked], missing: &Missing) -> String {
     let mut out = "### Crossbin\n".to_owned();
+    for message in missing.messages() {
+        out += &format!("\n- **error**: {}\n", markdown(&message));
+    }
     for checked in checked {
         out += &format!("\n{}\n", markdown(&headline(checked)));
         let mut advice = Advice::default();
@@ -440,8 +457,19 @@ pub fn github_summary(checked: &[Checked]) -> String {
 }
 
 /// A report for GitLab, see <https://docs.gitlab.com/ci/testing/code_quality/>.
-pub fn gitlab(checked: &[Checked]) -> String {
+pub fn gitlab(checked: &[Checked], missing: &Missing) -> String {
     let mut issues = Vec::new();
+    let path = checked.first().map(|checked| checked.path.display());
+    let path = path.map(|path| path.to_string()).unwrap_or_default();
+    for (system, message) in missing.systems.iter().zip(missing.messages()) {
+        issues.push(json!({
+            "description": message,
+            "check_name": "contains",
+            "fingerprint": fingerprint(&["contains", &system.to_string()]),
+            "severity": "critical",
+            "location": {"path": path, "lines": {"begin": 1}},
+        }));
+    }
     for report in checked.iter().flat_map(|checked| &checked.reports) {
         for finding in &report.findings {
             let severity = match finding.severity {

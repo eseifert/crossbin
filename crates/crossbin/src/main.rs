@@ -4,6 +4,7 @@
 
 mod accept;
 mod config;
+mod contains;
 mod doctor;
 mod report;
 
@@ -22,6 +23,7 @@ use clap::{
     ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum, parser::ValueSource,
 };
 use config::Config;
+use contains::Missing;
 use crossbin_check::{Format as System, Options, Report, Severity, Version, check_all, compare};
 use crossbin_run::{Outcome, Runner};
 use report::Checked;
@@ -101,6 +103,10 @@ enum Command {
         /// Leave out what this rule finds. Can be used several times.
         #[arg(long, value_name = "RULE", value_parser = known_rule)]
         ignore: Vec<String>,
+        /// Fail if there is nothing for this system, such as windows-x86_64 or
+        /// macos-arm64. Can be used several times.
+        #[arg(long, value_name = "SYSTEM")]
+        contains: Vec<contains::System>,
         /// Exit with 1 for warnings, too.
         #[arg(long)]
         strict: bool,
@@ -214,6 +220,7 @@ fn main() -> ExitCode {
             min_glibc,
             config,
             ignore,
+            contains,
             strict,
             format,
             output,
@@ -260,7 +267,13 @@ fn main() -> ExitCode {
                 ];
                 checked.assumed = relevant(assumed, &checked.reports);
             }
-            if let Err(e) = write_report(&checked, format, output.as_deref()) {
+            let missing = if contains.is_empty() {
+                let file = config.path.clone().unwrap_or_default();
+                Missing::of(&config.contains, file.display().to_string(), &checked)
+            } else {
+                Missing::of(&contains, "--contains".to_owned(), &checked)
+            };
+            if let Err(e) = write_report(&checked, &missing, format, output.as_deref()) {
                 eprintln!("crossbin: {e}");
                 return ExitCode::from(2);
             }
@@ -269,7 +282,10 @@ fn main() -> ExitCode {
             let worst = findings.map(|finding| finding.severity).min();
             if checked.iter().any(Checked::is_incomplete) {
                 ExitCode::from(2)
-            } else if worst == Some(Severity::Error) || strict && worst == Some(Severity::Warning) {
+            } else if worst == Some(Severity::Error)
+                || strict && worst == Some(Severity::Warning)
+                || !missing.systems.is_empty()
+            {
                 ExitCode::from(1)
             } else {
                 ExitCode::SUCCESS
@@ -535,26 +551,31 @@ fn warn(path: &Path, checked: &crossbin_check::Checked) {
     }
 }
 
-fn write_report(checked: &[Checked], format: Format, output: Option<&Path>) -> io::Result<()> {
+fn write_report(
+    checked: &[Checked],
+    missing: &Missing,
+    format: Format,
+    output: Option<&Path>,
+) -> io::Result<()> {
     let report = match format {
-        Format::Text => report::text(checked),
-        Format::Json => report::json(checked)?,
-        Format::Gitlab => report::gitlab(checked),
+        Format::Text => report::text(checked, missing),
+        Format::Json => report::json(checked, missing)?,
+        Format::Gitlab => report::gitlab(checked, missing),
         Format::Github => {
             if let Some(file) = env::var_os("GITHUB_STEP_SUMMARY") {
                 let mut file = fs::OpenOptions::new()
                     .append(true)
                     .create(true)
                     .open(file)?;
-                file.write_all(report::github_summary(checked).as_bytes())?;
+                file.write_all(report::github_summary(checked, missing).as_bytes())?;
             }
-            report::text(checked) + &report::github_notes(checked)
+            report::text(checked, missing) + &report::github_notes(checked, missing)
         }
     };
     let screen = if let Some(file) = output {
         fs::write(file, report)
             .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", file.display())))?;
-        report::text(checked)
+        report::text(checked, missing)
     } else {
         report
     };

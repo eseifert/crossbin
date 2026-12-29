@@ -273,3 +273,70 @@ fn exceptions_need_a_rule_and_a_reason() {
         assert!(err.contains(message), "{err}");
     }
 }
+
+#[test]
+fn fails_if_a_system_is_missing() {
+    let mac = |cpu| {
+        let commands = [macho::min_version(11), macho::signature()];
+        (cpu, macho::build(cpu, &commands))
+    };
+    let config = "contains = [\"windows-x86_64\", \"macos-arm64\", \"linux-x64\"]\n";
+    let dir = directory(&[
+        ("dist/linux/tool", for_glibc("GLIBC_2.17")),
+        ("dist/win/tool.exe", needs(&[])),
+        // A library is not enough if the others are programs.
+        ("dist/win/plugin.dll", pe::for_arm(pe::library(&[]))),
+        (
+            "dist/mac/tool",
+            macho::universal(&[mac(macho::X86_64), mac(macho::ARM64)]),
+        ),
+        ("crossbin.toml", config.into()),
+    ]);
+    let check = |args: &[&str]| crossbin(dir.path(), &[&["check"], args, &["dist"]].concat());
+    let (code, out, _) = check(&[]);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(!out.contains("there is nothing"), "{out}");
+
+    // The option replaces the setting.
+    let (code, out, _) = check(&["--contains", "windows-arm64"]);
+    assert_eq!(code, Some(1));
+    let last = "error: there is nothing for windows-arm64, which --contains asks for; \
+                found windows-x86_64, macos-arm64, macos-x86_64, linux-x86_64";
+    assert_eq!(out.lines().last(), Some(last));
+
+    fs::remove_file(dir.path().join("dist/mac/tool")).unwrap();
+    fs::write(dir.path().join("dist/tool.dmg"), "").unwrap();
+    let (code, out, _) = check(&[]);
+    assert_eq!(code, Some(1));
+    let last = "error: there is nothing for macos-arm64, which crossbin.toml asks for; \
+                found windows-x86_64, linux-x86_64, but some files were not checked";
+    assert_eq!(out.lines().last(), Some(last));
+
+    // No format hides it.
+    let (_, json, _) = check(&["--format", "json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["missing"], serde_json::json!(["macos-arm64"]));
+    let (_, notes, _) = check(&["--format", "github"]);
+    assert!(notes.contains("::error title=Crossbin::there is nothing for macos-arm64"));
+    let (_, issues, _) = check(&["--format", "gitlab"]);
+    let issues: serde_json::Value = serde_json::from_str(&issues).unwrap();
+    assert_eq!(issues[0]["check_name"], "contains");
+    assert_eq!(issues[0]["location"]["path"], "dist");
+}
+
+#[test]
+fn libraries_count_in_packages_without_programs() {
+    let dir = directory(&[("dist/module.so", {
+        let file = elf::File {
+            machine: elf::ARM64,
+            ..elf::File::default()
+        };
+        file.build()
+    })]);
+    let code = |system| crossbin(dir.path(), &["check", "--contains", system, "dist"]).0;
+    assert_eq!(code("linux-aarch64"), Some(0));
+    assert_eq!(code("linux-x86_64"), Some(1));
+    let (code, _, err) = crossbin(dir.path(), &["check", "--contains", "arm64", "dist"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("as in macos-arm64"), "{err}");
+}

@@ -14,7 +14,7 @@ use std::{
 use crossbin_check::Version;
 use serde::{Deserialize, Deserializer, de};
 
-use crate::accept::Exception;
+use crate::{accept::Exception, contains::System};
 
 const NAME: &str = "crossbin.toml";
 
@@ -33,6 +33,8 @@ pub struct Config {
     pub min_macos: Option<Version>,
     #[serde(deserialize_with = "version")]
     pub min_glibc: Option<Version>,
+    /// The systems for which a release has to have something.
+    pub contains: Vec<System>,
     pub accept: Vec<Exception>,
 }
 

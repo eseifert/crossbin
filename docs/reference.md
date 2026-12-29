@@ -34,6 +34,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `--min-glibc <VERSION>` | The oldest version of the GNU C library that has to work on Linux, such as `2.35`. [Distributions and their versions](../crates/crossbin-check/RULES.md#linux-glibc-too-new) | what the name of a Python wheel or the dependencies of a `.deb` file promise, or else `2.28`, which RHEL 8 has until 2029 |
 | `--config <FILE>` | Read the [settings of the project](#crossbintoml) from this file | `crossbin.toml` in the current directory, if there is one |
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
+| `--contains <SYSTEM>` | Fail if there is nothing for this [system](#complete-releases), such as `windows-x86_64` or `macos-arm64`. Can be used several times | `contains` in `crossbin.toml` |
 | `--strict` | Exit with 1 for warnings, too | |
 | `--format <FORMAT>` | `text` for people and AI agents, [`json`](#json-output) for scripts, [`github`](#reports-for-github-and-gitlab) or [`gitlab`](#reports-for-github-and-gitlab) | `text` |
 | `--output <FILE>` | Write the report to this file, and the text to the screen | the report goes to the screen |
@@ -41,7 +42,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | Exit code | Meaning |
 |---|---|
 | 0 | No errors. There may be [warnings](#rules) |
-| 1 | At least one error, or with `--strict` a warning |
+| 1 | At least one error, or with `--strict` a warning, or a [system](#complete-releases) is missing |
 | 2 | A file could not be read, a path contains no binaries, or the command line is wrong |
 
 ### What it reads
@@ -151,6 +152,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 {
   "version": 1,
   "assumed": ["has to work on Windows 10.0.17763 and later (--min-windows)"],
+  "missing": [],
   "accepted": [],
   "files": [
     {
@@ -188,6 +190,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 |---|---|
 | `version` | The version of this format. It rises if a change can break scripts. New fields can appear without that |
 | `assumed` | What the check took for granted, because no option says it, with the source in brackets. Empty if options name the oldest systems |
+| `missing` | [Systems](#complete-releases) that the files have to be for, but are not |
 | `accepted` | Problems that an [exception](#exceptions) of the project accepts, each with the `path`, `severity`, `rule`, `arch` and `message` as below, and the `reason`. They are not in `findings` |
 | `files[].path` | The file. For packages, the path of the package and the one inside it |
 | `files[].format` | `pe` for Windows, `macho` for macOS, `elf` for Linux. Without it, the file was not checked at all, and `not_checked` has the reason |
@@ -439,6 +442,9 @@ min-windows = "10.0.19045"
 min-macos = "11.0"
 min-glibc = "2.31"
 
+# A release without one of these is not complete.
+contains = ["windows-x86_64", "macos-arm64", "linux-x86_64"]
+
 # Problems that are known and accepted.
 [[accept]]
 rule = "win-vc-runtime"
@@ -453,11 +459,20 @@ A file `crossbin.toml` inside the directories or packages that are checked does 
 | Name | Meaning |
 |---|---|
 | `min-windows`, `min-macos`, `min-glibc` | As the options with these names. Put the versions in quotes |
+| `contains` | The [systems](#complete-releases) for which a release has to contain something, as with `--contains`. Only for `crossbin check` |
 | `[[accept]]` | An exception. There can be any number of them |
 | `accept.rule` | The [rule](#rules) that it is about |
 | `accept.files` | Only accept the problem in these files. See below. Without it, all files count |
 | `accept.library` | Only accept the problem if the message names this library. `*` stands for any text |
 | `accept.reason` | Why this is no problem. It is required, and the report shows it |
+
+### Complete releases
+
+If the job for one system fails or its files get lost, everything that is left can be without problems. With `contains` or `--contains`, `crossbin check` fails if there is nothing for a system. All paths of the command line count together.
+
+A system is `windows`, `macos` or `linux` with a processor, such as `linux-arm64`. The processors have the same names as in the report. Programs count, and libraries only in packages without programs for that system, such as wheels. So an ARM library that was left in a package for Intel does not count.
+
+Files that Crossbin cannot open, such as `.dmg`, do not count either. The message then says that some files were not checked. If a job only sees the files for one system, give it another file with `--config`, or name the system with `--contains`, which replaces the setting.
 
 ### Exceptions
 

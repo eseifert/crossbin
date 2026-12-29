@@ -92,7 +92,13 @@ files = ["mytool-*-windows-x64.zip"]
 reason = "The setup program installs the runtime"
 ```
 
-The file can also contain the oldest systems that you support, so that the CI and everybody else check in the same way. The [reference](reference.md#crossbintoml) describes it. To leave out a rule only once, use `--ignore`.
+The file can also contain the oldest systems that you support, so that the CI and everybody else check in the same way. With `contains`, Crossbin also notices if the files for a system are missing altogether:
+
+```toml
+contains = ["windows-x86_64", "macos-arm64", "linux-x86_64"]
+```
+
+The [reference](reference.md#crossbintoml) describes it. To leave out a rule only once, use `--ignore`.
 
 For GitHub Actions, add this job. `build` stands for the jobs that upload your files:
 
@@ -109,6 +115,8 @@ For GitHub Actions, add this job. `build` stands for the jobs that upload your f
           path: dist
           min-macos: "11.0"
 ```
+
+If your project has a [`crossbin.toml`](reference.md#crossbintoml), put `- uses: actions/checkout@v7` in front of the other steps, or the job does not see the file.
 
 The problems then appear on the page of the workflow run, and in the "Checks" tab of a pull request. The [reference](reference.md#github-action) lists all inputs. Without `path`, the action only installs Crossbin, so that later steps can call it.
 

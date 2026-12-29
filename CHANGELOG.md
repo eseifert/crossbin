@@ -4,14 +4,16 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 ## Unreleased
 
-- A project can keep the oldest systems that have to work, and exceptions for known problems, in a file `crossbin.toml`. An exception needs a reason and can be limited to certain files and libraries. The report still shows what is accepted, and names exceptions that nothing needs any more.
-- `crossbin check --contains macos-arm64`, or `contains` in `crossbin.toml`, fails if there is nothing for a system. Without it, a release looks good even if the files for a system got lost. `crossbin check` and `crossbin compare` read it from the current directory, or from the file that the new option `--config` names.
-- New command `crossbin compare OLD NEW`: tells which files need a newer Windows, macOS, glibc or C++ library than in the last release, which errors and warnings are new, and which systems, processors and packages are gone. It recognises packages although their names contain versions, and looks at each program together with the libraries that it links. bat 0.27.0, for example, needed glibc 2.34 instead of 2.18, which its users noticed after the release. In the library `crossbin-check`, this is the function `compare`. The skill for AI agents explains the command, too.
-- `crossbin check` begins with the problems of programs and of the libraries that they need to start, and names these programs behind `needed by`. Libraries that no program links, such as plugins, come last and are marked. Of 28 files with warnings in FreeCAD for Linux, only one is a program, and it was at the end of the report. In the JSON output, this is the field `role`.
-- `--format json` says in `needs` what each file needs from the computer, even if that is no problem: the oldest Windows, macOS or glibc, the oldest GCC that has its C++ library, and the libraries that are not in the package.
+- `crossbin check` and `crossbin compare` read the oldest systems that have to work from `crossbin.toml` in the current directory, or from the file that `--config` names.
+- `[[accept]]` in `crossbin.toml` accepts a known problem, everywhere or only for certain files or a library. It needs a reason, and the report still shows it.
+- `crossbin check --contains macos-arm64`, or `contains` in `crossbin.toml`, fails if there is nothing for a system.
+- New command `crossbin compare OLD NEW`: tells which files need newer systems than in the last release, which problems are new, and which systems, processors and packages are gone.
+- `crossbin check` begins with the problems of programs and of the libraries that they need, and names these programs. Libraries that no program links come last.
+- `--format json` says in `needs` what each file needs from the computer, and in `role` whether it is a program or which programs link it.
+- The library `crossbin-check` has the new function `compare`.
 - **Changed:** `Report` of the library `crossbin-check` has the new fields `needs` and `role`.
-- `crossbin check --min-windows 6.0` no longer reports functions that Windows Vista has, and neither does `5.1` for those of Windows XP. The documentation of Microsoft gives these versions with a build number, such as 6.0.6000, and Crossbin took that for a newer one.
-- `mac-missing-dylib` also finds missing libraries if a program in the package has the rpath `/usr/lib/swift`. Crossbin took all of them for part of macOS, but only those of Swift are there. In FreeCAD, 60 errors were hidden.
+- `crossbin check --min-windows 6.0` no longer reports functions that Windows Vista has, and neither does `5.1` for those of Windows XP.
+- `mac-missing-dylib` also finds missing libraries if a program in the package has the rpath `/usr/lib/swift`.
 
 ## 0.4.0 (2026-12-28)
 

@@ -36,6 +36,8 @@ pub(crate) struct Package {
     pub apps: BTreeMap<PathBuf, Version>,
     /// What a package for a distribution asks for. `None` for all others.
     pub depends: Option<Depends>,
+    /// A wheel that needs other packages for Python.
+    pub needs_wheels: bool,
     /// Manifests that are files of their own, by directory and lower-cased name.
     /// For archives only.
     pub manifests: BTreeMap<(PathBuf, String), Manifest>,
@@ -58,6 +60,11 @@ impl Package {
             data.take(1 << 20).read_to_end(&mut requirements)?;
             let requirements = String::from_utf8_lossy(&requirements);
             self.depends = Some(Depends::of_rpm(&requirements));
+        }
+        if self.host == Some(Host::Python) && is_metadata(path) {
+            let mut metadata = Vec::new();
+            data.take(1 << 20).read_to_end(&mut metadata)?;
+            self.needs_wheels = needs_wheels(&String::from_utf8_lossy(&metadata));
         }
         self.read_app(path, data)?;
         self.read_manifest(path, data)
@@ -269,6 +276,19 @@ fn normalize(path: &Path) -> PathBuf {
     normal
 }
 
+/// Whether the file describes a wheel.
+fn is_metadata(path: &Path) -> bool {
+    let dir = path.parent().and_then(Path::extension);
+    path.ends_with("METADATA") && dir.is_some_and(|dir| dir == "dist-info")
+}
+
+/// Whether pip installs other packages along with this one.
+fn needs_wheels(metadata: &str) -> bool {
+    // The description follows after an empty line.
+    let mut header = metadata.lines().take_while(|line| !line.is_empty());
+    header.any(|line| line.starts_with("Requires-Dist:") && !line.contains("extra =="))
+}
+
 #[derive(Default)]
 pub(crate) struct Found {
     pub packages: Vec<Package>,
@@ -465,6 +485,18 @@ fn is_package(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_whether_a_wheel_needs_others() {
+        let header = "Metadata-Version: 2.1\nName: a\n";
+        let extra = "Requires-Dist: pytest; extra == \"tests\"\n";
+        assert!(needs_wheels(&format!("{header}Requires-Dist: torch>=2\n")));
+        for text in ["", extra, "\nRequires-Dist: torch\n"] {
+            assert!(!needs_wheels(&format!("{header}{text}")), "{text:?}");
+        }
+        assert!(is_metadata(Path::new("a.whl/a-1.dist-info/METADATA")));
+        assert!(!is_metadata(Path::new("a.whl/a/METADATA")));
+    }
 
     #[test]
     fn reads_what_a_package_for_debian_asks_for() {

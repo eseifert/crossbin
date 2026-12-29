@@ -143,6 +143,9 @@ pub(crate) struct Surroundings<'a> {
     pub dir: &'a Path,
     /// Programs that may load this library.
     pub programs: Option<&'a Programs<'a>>,
+    /// Something from outside of the package loads this library, and may have loaded
+    /// others before.
+    pub foreign_loader: bool,
     pub package: &'a Package,
     pub libraries: &'a Dylibs<'a>,
     /// The version that the package promises, and where it does so.
@@ -547,6 +550,8 @@ fn judge_dylib(path: &str, facts: &Facts, around: &Surroundings<'_>) -> Option<M
             certain &= programs.search(path, around.package)?;
             tried.extend(programs.rpaths.iter().map(|(rpath, _)| *rpath));
         }
+        // macOS takes a library that is already there if it goes by the same name.
+        certain &= !around.foreign_loader;
         let tried: Vec<&str> = tried.into_iter().collect();
         return Some(Missing {
             rule: "mac-missing-dylib",

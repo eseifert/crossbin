@@ -179,6 +179,7 @@ install_name_tool -change /opt/homebrew/lib/libfoo.dylib @loader_path/libfoo.dyl
 It is only a *warning* if the package alone cannot settle it:
 
 - One of the paths leads out of the package. npm, for example, installs packages side by side, and one of them can have the library of another.
+- The file is a library, and something from outside of the package loads it: the package has no program, or is a wheel that asks for other packages. Extensions for PyTorch, for example, need its libraries, which are there as soon as Python has imported `torch`. This only applies to `@rpath`.
 - The package has a library with exactly this name (`@rpath/libfoo.dylib`), but in a place where the file does not look. This works if something else has loaded the library before.
 
 ## `mac-broken-signature`

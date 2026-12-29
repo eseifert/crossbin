@@ -40,6 +40,7 @@ pub use rules::{explain, rules};
 pub use toolchain::Toolchain;
 pub use version::Version;
 
+use host::Host;
 use links::Shipped;
 use macos::{Dylibs, Promise, Surroundings};
 use package::{Found, Package};
@@ -908,6 +909,12 @@ fn surroundings<'a>(
             }),
         usual: programs.and_then(|programs| programs.minimum).or(oldest),
         libraries,
+        foreign_loader: !is_program
+            && match package.host {
+                // Extensions of Python have none, but it can load other packages first.
+                Some(Host::Python) => package.needs_wheels,
+                _ => programs.is_none(),
+            },
         // Other programs do not help one that runs by itself.
         programs: programs.filter(|_| !is_program),
         package,

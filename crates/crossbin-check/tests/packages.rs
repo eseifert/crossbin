@@ -425,12 +425,10 @@ fn libraries_use_the_rpaths_of_the_program() {
             macho::library(X86_64, std::slice::from_ref(&system)),
         ),
     ];
-    let missing = expect(
-        "App/PlugIns/plugin.dylib",
-        "mac-missing-dylib",
-        Severity::Error,
-    );
-    assert!(found(&files).contains(&missing));
+    let missing = |severity| expect("App/PlugIns/plugin.dylib", "mac-missing-dylib", severity);
+    // Without a program, something else may have loaded it before.
+    assert!(found(&files).contains(&missing(Severity::Warning)));
+    let missing = missing(Severity::Error);
     // What a helper finds in macOS says nothing about other libraries.
     let swift = macho::path(RPATH, "/usr/lib/swift");
     let helper = macho::build(X86_64, &[system.clone(), swift]);
@@ -928,7 +926,7 @@ fn admits_what_only_the_whole_installation_can_tell() {
         [
             expect("a/j.dylib", "mac-missing-dylib", Severity::Warning),
             expect("a/more.so", "mac-missing-dylib", Severity::Warning),
-            expect("a/typo.so", "mac-missing-dylib", Severity::Error),
+            expect("a/typo.so", "mac-missing-dylib", Severity::Warning),
             expect(
                 "b.tgz/package/lib/x.node",
                 "mac-missing-dylib",
@@ -936,6 +934,33 @@ fn admits_what_only_the_whole_installation_can_tell() {
             ),
         ]
     );
+}
+
+#[test]
+fn knows_that_other_wheels_bring_libraries() {
+    let extension = macho::library(
+        ARM64,
+        &[
+            macho::min_version(11),
+            macho::signature(),
+            macho::path(LOAD_DYLIB, "@rpath/libc10.dylib"),
+        ],
+    );
+    let wheel = |requirement: &str| {
+        let metadata = format!("Name: a\n{requirement}\nThe description\n");
+        zip(&[
+            ("a/x.so", extension.clone()),
+            ("a-1.dist-info/METADATA", metadata.into_bytes()),
+        ])
+    };
+    let severity = |requirement| {
+        let mut found = found(&[("a.whl", wheel(requirement))]);
+        found.retain(|(_, rule, _)| *rule == "mac-missing-dylib");
+        found.remove(0).2
+    };
+    // PyTorch has loaded it before.
+    assert_eq!(severity("Requires-Dist: torch\n"), Severity::Warning);
+    assert_eq!(severity(""), Severity::Error);
 }
 
 #[test]

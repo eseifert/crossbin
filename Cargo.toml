@@ -15,6 +15,7 @@ crossbin-check = { path = "crates/crossbin-check", version = "0.7.0" }
 crossbin-run = { path = "crates/crossbin-run", version = "0.7.0" }
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "macho", "pe", "std"] }
 bzip2 = "0.6"
+ferrosys-lzfse = "0.10"
 flate2 = "1.1"
 miniz_oxide = "0.9"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
@@ -49,6 +50,7 @@ strip = true
 # .tar.gz file takes a fifth longer.
 [profile.dist.package]
 crc32fast = { opt-level = 3 }
+ferrosys-lzfse = { opt-level = 3 }
 libbz2-rs-sys = { opt-level = 3 }
 lzma-rust2 = { opt-level = 3 }
 memchr = { opt-level = 3 }

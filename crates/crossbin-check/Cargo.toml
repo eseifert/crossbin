@@ -13,6 +13,7 @@ license = "MPL-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception"
 
 [dependencies]
 bzip2.workspace = true
+ferrosys-lzfse.workspace = true
 flate2.workspace = true
 lzma-rust2.workspace = true
 memchr.workspace = true

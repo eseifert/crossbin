@@ -77,7 +77,13 @@ fn opens_disk_images() {
     let with_link = [files, &[link]].concat();
     for system in [dmg::hfs, dmg::apfs] {
         let disk = system(files);
-        for method in [Method::Bzip2, Method::Plain, Method::Xz, Method::Zlib] {
+        for method in [
+            Method::Bzip2,
+            Method::Lzfse,
+            Method::Plain,
+            Method::Xz,
+            Method::Zlib,
+        ] {
             assert_eq!(found(&dmg::build(&disk, method, 8)), missing, "{method:?}");
         }
         let image = dmg::build(&system(&with_link), Method::Zlib, 1000);

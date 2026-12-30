@@ -42,6 +42,6 @@ case $target in
     esac
     # shellcheck disable=SC2086 # These are two options.
     tar -czf "$download.tar.gz" $owner -C "$files" crossbin LICENSE README.md \
-      LICENSE-LLVM LICENSE-MICROSOFT man
+      LICENSE-LLVM LICENSE-LZFSE LICENSE-MICROSOFT man
     ;;
 esac

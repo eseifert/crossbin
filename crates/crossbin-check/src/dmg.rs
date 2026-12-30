@@ -78,9 +78,35 @@ enum Kind {
     /// Nothing but zeros.
     Empty,
     Plain,
-    Packed(Compression),
+    Packed(Packed),
     /// With a compression that Crossbin does not know.
     Unknown,
+}
+
+#[derive(Clone, Copy)]
+enum Packed {
+    Lzfse,
+    Other(Compression),
+}
+
+impl Packed {
+    /// Returns at most `size` bytes.
+    fn unpack(self, data: &[u8], size: u64) -> Result<Vec<u8>, Error> {
+        let mut content = Vec::new();
+        match self {
+            Self::Lzfse => {
+                content.resize(size as usize, 0);
+                let result = ferrosys_lzfse::decompress_lzfse(data, &mut content);
+                let result = result.map_err(|e| damaged(&e.to_string()))?;
+                content.truncate(result.produced);
+            }
+            Self::Other(compression) => {
+                let mut data = compression.unpack(data).take(size);
+                data.read_to_end(&mut content)?;
+            }
+        }
+        Ok(content)
+    }
 }
 
 impl<R: Read + Seek> Disk<'_, R> {
@@ -104,8 +130,8 @@ impl<R: Read + Seek> Disk<'_, R> {
                     self.image.seek(SeekFrom::Start(place))?;
                     self.image.read_exact(now)?;
                 }
-                Kind::Packed(compression) => {
-                    let content = self.unpack(number, compression)?;
+                Kind::Packed(how) => {
+                    let content = self.unpack(number, how)?;
                     let content = content.get(offset as usize..).unwrap_or_default();
                     let content = content.get(..now.len());
                     now.copy_from_slice(content.ok_or_else(|| damaged("a part is too short"))?);
@@ -118,7 +144,7 @@ impl<R: Read + Seek> Disk<'_, R> {
         Ok(())
     }
 
-    fn unpack(&mut self, number: usize, compression: Compression) -> Result<&[u8], Error> {
+    fn unpack(&mut self, number: usize, how: Packed) -> Result<&[u8], Error> {
         let is_there = matches!(&self.unpacked, Some((last, _)) if *last == number);
         if !is_there {
             let part = &self.parts[number];
@@ -130,9 +156,7 @@ impl<R: Read + Seek> Disk<'_, R> {
             (&mut self.image)
                 .take(part.packed_size)
                 .read_to_end(&mut packed)?;
-            let mut content = Vec::new();
-            let unpacked = compression.unpack(&packed[..]);
-            unpacked.take(part.size).read_to_end(&mut content)?;
+            let content = how.unpack(&packed, part.size)?;
             self.budget.spend(content.len())?;
             self.unpacked = Some((number, content));
         }
@@ -189,9 +213,10 @@ fn read_parts(table: &[u8], start: u64) -> Result<Vec<Part>, Error> {
         let kind = match u32_at(entry, 0)? {
             0 | 2 => Kind::Empty,
             1 => Kind::Plain,
-            0x8000_0005 => Kind::Packed(Compression::Zlib),
-            0x8000_0006 => Kind::Packed(Compression::Bzip2),
-            0x8000_0008 => Kind::Packed(Compression::Xz),
+            0x8000_0005 => Kind::Packed(Packed::Other(Compression::Zlib)),
+            0x8000_0006 => Kind::Packed(Packed::Other(Compression::Bzip2)),
+            0x8000_0007 => Kind::Packed(Packed::Lzfse),
+            0x8000_0008 => Kind::Packed(Packed::Other(Compression::Xz)),
             // Comments and the end.
             0x7fff_fffe | 0xffff_ffff => continue,
             _ => Kind::Unknown,

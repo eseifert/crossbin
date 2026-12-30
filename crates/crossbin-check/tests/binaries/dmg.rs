@@ -19,6 +19,8 @@ pub const LINK: u16 = 0o120_755;
 #[derive(Clone, Copy, Debug)]
 pub enum Method {
     Bzip2,
+    /// Without really making it smaller.
+    Lzfse,
     Plain,
     /// One that Crossbin does not know.
     Unknown,
@@ -45,8 +47,9 @@ pub fn build(disk: &[u8], method: Method, sectors: usize) -> Vec<u8> {
         let (kind, packed) = match method {
             _ if part.iter().all(|byte| *byte == 0) => (0, Vec::new()),
             Method::Bzip2 => (0x8000_0006, packed),
+            Method::Lzfse => (0x8000_0007, packed),
             Method::Plain => (1, packed),
-            Method::Unknown => (0x8000_0007, packed),
+            Method::Unknown => (0x8000_0004, packed),
             Method::Xz => (0x8000_0008, packed),
             Method::Zlib => (0x8000_0005, packed),
         };
@@ -76,6 +79,10 @@ fn pack(data: &[u8], method: Method) -> Vec<u8> {
         Method::Bzip2 => {
             let mut out = BzEncoder::new(Vec::new(), bzip2::Compression::fast());
             out.write_all(data).and_then(|()| out.finish())
+        }
+        Method::Lzfse => {
+            let size = (data.len() as u32).to_le_bytes();
+            Ok([b"bvx-", &size, data, b"bvx$"].concat())
         }
         Method::Plain | Method::Unknown => Ok(data.to_vec()),
         Method::Xz => {

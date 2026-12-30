@@ -663,10 +663,12 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
         ..Facts::default()
     };
     let mut symbols = Vec::new();
+    // Together for all commands, as a hostile file can have each of them endlessly.
+    let limit = &mut Limit::of(data);
     let mut commands = header.load_commands(endian, data, 0)?;
     while let Some(command) = commands.next()? {
         match command.cmd() {
-            macho::LC_CODE_SIGNATURE => {
+            macho::LC_CODE_SIGNATURE if found.signature == Signature::Missing => {
                 let place: &macho::LinkeditDataCommand<Endianness> = command.data()?;
                 found.signature = match place.code_signature(endian, data) {
                     Ok(signature) if is_outdated(&signature, data) => Signature::Outdated,
@@ -699,18 +701,20 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
                 });
             }
             LoadCommandVariant::Symtab(table) => {
-                let needed = needed_symbols::<Mach>(table, endian, data);
+                let needed = needed_symbols::<Mach>(table, endian, data, limit);
                 found.unread_names |= needed.is_err();
                 symbols = needed.unwrap_or_default();
             }
             LoadCommandVariant::DyldInfo(info) => {
-                found.exports = info.exports_trie(endian, data).ok().and_then(exports);
+                let trie = info.exports_trie(endian, data).ok();
+                found.exports = trie.and_then(|trie| exports(trie, limit));
                 found.unread_names |= found.exports.is_none();
             }
             LoadCommandVariant::LinkeditData(part)
                 if command.cmd() == macho::LC_DYLD_EXPORTS_TRIE =>
             {
-                found.exports = part.exports_trie(endian, data).ok().and_then(exports);
+                let trie = part.exports_trie(endian, data).ok();
+                found.exports = trie.and_then(|trie| exports(trie, limit));
                 found.unread_names |= found.exports.is_none();
             }
             LoadCommandVariant::Rpath(rpath) => {
@@ -746,10 +750,10 @@ fn needed_symbols<Mach: MachHeader<Endian = Endianness>>(
     table: &macho::SymtabCommand<Endianness>,
     endian: Endianness,
     data: &[u8],
+    limit: &mut Limit,
 ) -> Result<Vec<(usize, String)>, Error> {
     let table = table.symbols::<Mach, _>(endian, data)?;
     let mut needed = Vec::new();
-    let mut limit = Limit::default();
     for symbol in table.iter() {
         let library = symbol.library_ordinal(endian);
         if symbol.is_undefined()
@@ -765,16 +769,20 @@ fn needed_symbols<Mach: MachHeader<Endian = Endianness>>(
     Ok(needed)
 }
 
-fn exports(trie: ExportsTrieIterator<'_>) -> Option<Names> {
-    Names::collect(trie.map(|export| export.map(|export| export.into_name()))).ok()
+fn exports(trie: ExportsTrieIterator<'_>, limit: &mut Limit) -> Option<Names> {
+    let names = trie.map(|export| export.map(|export| export.into_name()));
+    Names::collect(names, limit).ok()
 }
 
 /// Compares the file with the hashes of its pages in the signature.
 fn is_outdated(signature: &CodeSignature<'_>, data: &[u8]) -> bool {
-    signature.blobs().flatten().any(|blob| {
-        let Ok(Some(directory)) = blob.code_directory() else {
-            return false;
-        };
+    /// Real files have two at most, one of them for old systems.
+    const MOST: usize = 4;
+    let blobs = signature.blobs().flatten();
+    let mut directories = blobs
+        .filter_map(|blob| blob.code_directory().ok()?)
+        .take(MOST);
+    directories.any(|directory| {
         let header = directory.header();
         // Only signatures for very old systems do without.
         if header.hash_type != macho::CS_HASHTYPE_SHA256 {

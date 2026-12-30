@@ -89,7 +89,8 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     let mut stack = None;
     for segment in segments {
         match segment.p_type(endian) {
-            elf::PT_INTERP => {
+            // Linux takes the first one, too.
+            elf::PT_INTERP if found.interpreter.is_none() => {
                 found.interpreter = segment.interpreter(endian, data)?.map(text);
             }
             elf::PT_DYNAMIC => dynamics = segment.dynamic(endian, data)?,
@@ -153,7 +154,7 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     let bad = || Error::Malformed("the list for the loader is damaged".into());
     let strings = table(*values.get(&elf::DT_STRTAB).ok_or_else(bad)?)?;
     let strings: StringTable<'_> = StringTable::new(strings);
-    let mut limit = Limit::default();
+    let mut limit = Limit::of(data);
     let mut string = |offset: u64| -> Result<String, Error> {
         let offset = u32::try_from(offset).unwrap_or(u32::MAX);
         let name = strings.get(offset);
@@ -188,7 +189,6 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
         let mut at = 0;
         for _ in 0..values.get(&elf::DT_VERNEEDNUM).copied().unwrap_or(0) {
             let need: &elf::Verneed<Endianness> = record(part, at)?;
-            let library = string(need.vn_file.get(endian).into())?;
             let mut other = at.saturating_add(need.vn_aux.get(endian) as usize);
             for _ in 0..need.vn_cnt.get(endian) {
                 let version: &elf::Vernaux<Endianness> = record(part, other)?;
@@ -197,7 +197,8 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
                 if version.vna_flags.get(endian).0 & elf::VER_FLG_WEAK.0 == 0 {
                     numbers.insert(version.vna_other.get(endian).0, found.wanted.len());
                     found.wanted.push(Wanted {
-                        library: library.clone(),
+                        // Read again, so that the limit counts each copy.
+                        library: string(need.vn_file.get(endian).into())?,
                         version: name,
                         functions: Vec::new(),
                         count: 0,
@@ -257,7 +258,7 @@ fn read_functions<Elf: FileHeader<Endian = Endianness>>(
         return;
     };
     let versions = sections.versions(endian, data).ok().flatten();
-    let mut limit = Limit::default();
+    let mut limit = Limit::of(data);
     for (index, symbol) in symbols.enumerate() {
         if symbol.st_shndx(endian) != elf::SHN_UNDEF {
             continue;

@@ -519,8 +519,11 @@ fn static_runtime(rule: &str, dll: &str, report: &Report) -> Option<Fix> {
 /// example, puts longer names of DLLs wherever there is space.
 fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, Error> {
     let sections = file.section_table();
-    let mut limit = Limit::default();
-    let mut name = |address: u32, start: usize| {
+    // To find a place takes longer, the more sections there are. Real files have twenty.
+    let search = sections.len() / 16;
+    let mut limit = Limit::of(file.data());
+    let name = |limit: &mut Limit, address: u32, start: usize| {
+        limit.count_work(search)?;
         let data = sections.pe_data_at(file.data(), address);
         let name = data.and_then(|data| {
             let name = data.get(start..)?;
@@ -531,7 +534,7 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
         Ok::<_, Error>(String::from_utf8_lossy(name).into_owned())
     };
     let mut add = |dll: u32, list: u32, delayed| {
-        let dll = name(dll, 0)?.to_ascii_lowercase();
+        let dll = name(&mut limit, dll, 0)?.to_ascii_lowercase();
         let mut functions = Vec::new();
         let (data, start) = sections
             .pe_data_containing(file.data(), list)
@@ -540,8 +543,11 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
         while let Some(thunk) = thunks.next::<Pe>()? {
             if !thunk.is_ordinal() {
                 // A number that helps to find the function comes first.
-                functions.push(name(thunk.address(), 2)?);
-            } else if dll == "comctl32.dll" {
+                functions.push(name(&mut limit, thunk.address(), 2)?);
+                continue;
+            }
+            limit.count(&[])?;
+            if dll == "comctl32.dll" {
                 let mut known = NEW_CONTROLS.iter();
                 let known = known.find(|(number, _)| *number == thunk.ordinal());
                 functions.extend(known.map(|(_, name)| (*name).to_owned()));
@@ -563,6 +569,7 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
                 address => address,
             };
             found.push(add(descriptor.name.get(LE), list, false)?);
+            check_number(&found, "libraries")?;
         }
     }
     if let Some(table) = file.delay_load_import_table()? {
@@ -570,9 +577,9 @@ fn imports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Vec<Imported>, E
         while let Some(descriptor) = descriptors.next()? {
             let list = descriptor.import_name_table_rva.get(LE);
             found.push(add(descriptor.dll_name_rva.get(LE), list, true)?);
+            check_number(&found, "libraries")?;
         }
     }
-    check_number(&found, "libraries")?;
     Ok(found)
 }
 
@@ -644,7 +651,7 @@ fn exports<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Names, Error> {
     let names = table
         .iter()
         .flat_map(|table| (table.name_iter()).map(|(pointer, _)| table.name_from_pointer(pointer)));
-    Names::collect(names)
+    Names::collect(names, &mut Limit::of(file.data()))
 }
 
 /// Strips `prefix`, then accepts only version digits and a known suffix, so

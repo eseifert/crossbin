@@ -445,6 +445,10 @@ impl Binary {
             Format::Pe => Facts::Windows(windows::read(data)?),
             Format::MachO => {
                 let slices = slices(data, FileKind::parse(data)?)?;
+                // Otherwise, thousands of them could be the same.
+                if slices.iter().map(|(_, slice)| slice.len()).sum::<usize>() > data.len() {
+                    return Err(Error::Malformed("its parts overlap".into()));
+                }
                 upx |= slices.iter().any(|(_, slice)| is_upx(slice));
                 let read = |(arch, slice)| Ok((arch, macos::read(slice)?));
                 Facts::MacOs(slices.into_iter().map(read).collect::<Result<_, Error>>()?)

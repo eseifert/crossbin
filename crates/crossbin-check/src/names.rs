@@ -16,8 +16,8 @@ impl Names {
     /// Stops at the first name that is not readable.
     pub fn collect<T: AsRef<[u8]>>(
         names: impl Iterator<Item = Result<T, object::Error>>,
+        limit: &mut Limit,
     ) -> Result<Self, Error> {
-        let mut limit = Limit::default();
         let hashes = names.map(|name| {
             let name = name?;
             limit.count(name.as_ref())?;
@@ -51,10 +51,21 @@ impl Default for Limit {
 }
 
 impl Limit {
+    /// For everything that is read from one file. The names in real ones are shorter than
+    /// the file, but this also counts entries without a name.
+    pub fn of(file: &[u8]) -> Self {
+        let Self(most) = Self::default();
+        Self(most.min(file.len().saturating_mul(4).saturating_add(1 << 16)))
+    }
+
     pub fn count(&mut self, name: &[u8]) -> Result<(), Error> {
         // Even empty names take time and space.
-        self.0 = (self.0.checked_sub(name.len() + 8))
-            .ok_or_else(|| Error::Malformed("too many names".into()))?;
+        self.count_work(name.len() + 8)
+    }
+
+    pub fn count_work(&mut self, work: usize) -> Result<(), Error> {
+        self.0 =
+            (self.0.checked_sub(work)).ok_or_else(|| Error::Malformed("too many names".into()))?;
         Ok(())
     }
 }
@@ -79,11 +90,13 @@ mod tests {
 
     #[test]
     fn tells_which_names_it_has() {
-        let names = Names::collect(["b", "a", ""].into_iter().map(Ok)).ok();
+        let limit = &mut Limit::default();
+        let names = Names::collect(["b", "a", ""].into_iter().map(Ok), limit).ok();
         let has = |name| names.as_ref().is_some_and(|names| names.contains(name));
         assert!(has("a") && has("b") && has("") && !has("c"));
         let damaged = object::elf::FileHeader64::<object::Endianness>::parse(&[][..]);
-        assert!(Names::collect([Ok("a"), Err(damaged.unwrap_err())].into_iter()).is_err());
+        let names = [Ok("a"), Err(damaged.unwrap_err())].into_iter();
+        assert!(Names::collect(names, limit).is_err());
     }
 
     #[test]
@@ -92,5 +105,9 @@ mod tests {
         let mut limit = Limit::default();
         let read = (0..100).take_while(|_| limit.count(&name).is_ok());
         assert_eq!(read.count(), 63);
+        // Those of a small file end earlier.
+        let mut limit = Limit::of(&name);
+        let read = (0..100).take_while(|_| limit.count(&name).is_ok());
+        assert_eq!(read.count(), 4);
     }
 }

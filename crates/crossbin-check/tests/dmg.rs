@@ -72,36 +72,45 @@ fn opens_disk_images() {
         ]
     };
     let missing = names(vec!["mac-missing-dylib"]);
-    let disk = dmg::hfs(files);
-    for method in [Method::Bzip2, Method::Plain, Method::Xz, Method::Zlib] {
-        assert_eq!(found(&dmg::build(&disk, method, 5)), missing, "{method:?}");
-    }
-
     // A link takes the place of the library.
     let link = ("A.app/Contents/Frameworks/a.dylib", LINK, &b"b.dylib"[..]);
-    let disk = dmg::hfs(&[files, &[link]].concat());
-    assert_eq!(found(&dmg::build(&disk, Method::Zlib, 1000)), names(vec![]));
+    let with_link = [files, &[link]].concat();
+    for system in [dmg::hfs, dmg::apfs] {
+        let disk = system(files);
+        for method in [Method::Bzip2, Method::Plain, Method::Xz, Method::Zlib] {
+            assert_eq!(found(&dmg::build(&disk, method, 8)), missing, "{method:?}");
+        }
+        let image = dmg::build(&system(&with_link), Method::Zlib, 1000);
+        assert_eq!(found(&image), names(vec![]));
+    }
 }
 
 #[test]
 fn reads_permissions_in_disk_images() {
     let main = program(&[]);
     let rules = |mode| {
-        let disk = dmg::hfs(&[("a", mode, &main)]);
-        let mut found = found(&dmg::build(&disk, Method::Zlib, 8));
-        found.pop().unwrap().1
+        let files: &[File<'_>] = &[("a", mode, &main)];
+        [dmg::hfs(files), dmg::apfs(files)].map(|disk| {
+            let mut found = found(&dmg::build(&disk, Method::Zlib, 8));
+            found.pop().unwrap().1
+        })
     };
-    assert_eq!(rules(PROGRAM), [""; 0]);
-    assert_eq!(rules(0o100_644), ["mac-not-executable"]);
-    // Some tools do not write any.
-    assert_eq!(rules(0), [""; 0]);
+    let fine = Vec::<&str>::new;
+    let lost = || vec!["mac-not-executable"];
+    assert_eq!(rules(PROGRAM), [fine(), fine()]);
+    assert_eq!(rules(0o100_644), [lost(), lost()]);
+    // Some tools for the older file system do not write any.
+    assert_eq!(rules(0), [fine(), lost()]);
 }
 
 #[test]
 fn says_if_a_disk_image_cannot_be_opened() {
     let main = program(&[]);
     let disk = dmg::hfs(&[("a", PROGRAM, &main)]);
+    let mut encrypted = dmg::apfs(&[("a", PROGRAM, &main)]);
+    encrypted[4 * 4096 + 264] = 0;
     let unknown = [
+        dmg::build(&encrypted, Method::Zlib, 8),
         dmg::build(&disk, Method::Unknown, 8),
         // Another file system, and no image at all.
         dmg::build(&[1; 4096], Method::Zlib, 8),
@@ -123,27 +132,35 @@ fn damage(data: &[u8], at: usize) -> Vec<u8> {
     data
 }
 
-fn two_files() -> Vec<u8> {
+fn two_files(system: fn(&[File<'_>]) -> Vec<u8>) -> Vec<u8> {
     let library = macho::library(X86_64, &[macho::versions(11, 14)]);
-    dmg::hfs(&[
+    system(&[
         ("A.app/a", PROGRAM, &library),
         ("A.app/b", 0o100_644, &library),
     ])
 }
 
-#[test]
-fn survives_damaged_disks() {
-    let disk = two_files();
+fn check_damaged(disk: &[u8]) {
     // Most of it is empty.
     let places = (0..disk.len()).filter(|at| disk[*at] != 0 || at % 61 == 0);
     for at in places {
-        check(&dmg::build(&damage(&disk, at), Method::Plain, 64));
+        check(&dmg::build(&damage(disk, at), Method::Plain, 64));
     }
 }
 
 #[test]
+fn survives_damaged_disks_with_hfs() {
+    check_damaged(&two_files(dmg::hfs));
+}
+
+#[test]
+fn survives_damaged_disks_with_apfs() {
+    check_damaged(&two_files(dmg::apfs));
+}
+
+#[test]
 fn survives_damaged_disk_images() {
-    let image = dmg::build(&two_files(), Method::Zlib, 8);
+    let image = dmg::build(&two_files(dmg::hfs), Method::Zlib, 8);
     for at in (0..image.len()).step_by(3) {
         check(&damage(&image, at));
     }

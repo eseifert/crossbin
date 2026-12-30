@@ -202,3 +202,118 @@ pub fn hfs(files: &[File<'_>]) -> Vec<u8> {
     }
     disk
 }
+
+/// The same with the file system APFS.
+pub fn apfs(files: &[File<'_>]) -> Vec<u8> {
+    const BLOCK: usize = 4096;
+    const VOLUME: u64 = 1000;
+    const TREE: u64 = 1001;
+    let (directories, numbers) = tree(files);
+    let long = |number: u32| u64::from(number).to_le_bytes();
+    let key = |number: u32, kind: u64| (u64::from(number) | kind << 60).to_le_bytes().to_vec();
+    let mut entries: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    // Blocks for the container, its table, that of the volume, and so on.
+    let mut disk = vec![0; 8 * BLOCK];
+
+    let mut add_name = |(number, around, name): Entry<'_>, kind: u16| {
+        let mut key = key(around, 9);
+        key.extend([name.len() as u8 + 1, 0, 0, 0]);
+        key.extend(name.bytes().chain([0]));
+        let value = [&long(number)[..], &[0; 8], &kind.to_le_bytes()].concat();
+        entries.push((key, value));
+    };
+    directories.iter().for_each(|entry| add_name(*entry, 4));
+    numbers.iter().for_each(|entry| add_name(*entry, 8));
+    for ((number, around, _), (_, mode, content)) in numbers.into_iter().zip(files) {
+        let content_number = number + 5000;
+        let mut inode = [long(around), long(content_number)].concat();
+        inode.resize(80, 0);
+        inode.extend(mode.to_le_bytes());
+        inode.resize(92, 0);
+        // The name with three characters, and the size.
+        inode.extend([2, 0, 48, 0, 4, 2, 3, 0, 8, 0x20, 40, 0]);
+        inode.extend(*b"abc\0\0\0\0\0");
+        inode.extend((content.len() as u64).to_le_bytes());
+        inode.resize(inode.len() + 32, 0);
+        entries.push((key(number, 3), inode));
+        let (first, second) = content.split_at(content.len().min(BLOCK));
+        // The second piece comes first on the disk, and in the list.
+        for (start, piece) in [(BLOCK, second), (0, first)] {
+            if piece.is_empty() {
+                continue;
+            }
+            let place = (disk.len() / BLOCK) as u64;
+            disk.extend(piece);
+            disk.resize(disk.len().next_multiple_of(BLOCK), 0);
+            let key = [
+                key(content_number, 8),
+                (start as u64).to_le_bytes().to_vec(),
+            ]
+            .concat();
+            let size = piece.len().next_multiple_of(BLOCK) as u64;
+            let value = [size, place, 0].map(u64::to_le_bytes);
+            entries.push((key, value.as_flattened().to_vec()));
+        }
+    }
+
+    let mut put = |number: usize, at: usize, bytes: &[u8]| {
+        disk[number * BLOCK + at..][..bytes.len()].copy_from_slice(bytes);
+    };
+    // Two versions of the container. Only the newer one knows the volume.
+    for (number, version, volume) in [(0, 1, 0), (1, 2, VOLUME)] {
+        put(number, 16, &[version]);
+        put(number, 32, b"NXSB");
+        put(number, 36, &(BLOCK as u32).to_le_bytes());
+        put(number, 104, &1_u32.to_le_bytes());
+        put(number, 112, &1_u64.to_le_bytes());
+        put(number, 160, &2_u64.to_le_bytes());
+        put(number, 184, &volume.to_le_bytes());
+    }
+    put(4, 32, b"APSB");
+    put(4, 56, &1_u64.to_le_bytes());
+    put(4, 128, &5_u64.to_le_bytes());
+    put(4, 136, &TREE.to_le_bytes());
+    put(4, 264, &1_u64.to_le_bytes());
+    // Tables with one entry, and the block of the table's only node.
+    for (table, number, place) in [(2, VOLUME, 4_u64), (5, TREE, 7)] {
+        put(table, 48, &(table as u64 + 1).to_le_bytes());
+        let key = [number, 1].map(u64::to_le_bytes).as_flattened().to_vec();
+        let value = [0, place].map(u64::to_le_bytes).as_flattened().to_vec();
+        put(table + 1, 0, &node(&[(key, value)], true));
+    }
+    put(7, 0, &node(&entries, false));
+    disk
+}
+
+/// The only block of a tree.
+fn node(entries: &[(Vec<u8>, Vec<u8>)], is_fixed: bool) -> Vec<u8> {
+    let mut list = Vec::new();
+    let mut keys: Vec<u8> = Vec::new();
+    let mut values: Vec<u8> = Vec::new();
+    for (key, value) in entries {
+        // The places of values count from the end.
+        values.splice(..0, value.iter().copied());
+        let all = [keys.len(), key.len(), values.len(), value.len()];
+        let numbers = all.map(|number| (number as u16).to_le_bytes());
+        match is_fixed {
+            true => list.extend([numbers[0], numbers[2]].concat()),
+            false => list.extend(numbers.as_flattened()),
+        }
+        keys.extend(key);
+    }
+    let mut node = vec![0; 32];
+    node.push(1 | 2 | if is_fixed { 4 } else { 0 });
+    node.resize(36, 0);
+    node.extend((entries.len() as u32).to_le_bytes());
+    node.extend([0, 0]);
+    node.extend((list.len() as u16).to_le_bytes());
+    node.resize(56, 0);
+    node.extend(list);
+    node.extend(keys);
+    let start = 4096 - 40 - values.len();
+    assert!(node.len() <= start, "too many files for one block");
+    node.resize(start, 0);
+    node.extend(values);
+    node.resize(4096, 0);
+    node
+}

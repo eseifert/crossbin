@@ -11,7 +11,7 @@ use std::io::{Read, Seek, SeekFrom};
 use memchr::memmem;
 
 use crate::{
-    Error,
+    Error, apfs,
     archive::{Budget, Compression, Visit},
     hfs,
 };
@@ -41,7 +41,11 @@ pub(crate) fn each_file(
     for partition in disk.partitions()? {
         disk.parts = partition;
         disk.unpacked = None;
-        if let Some(listing) = hfs::list(&mut disk)? {
+        let listing = match hfs::list(&mut disk)? {
+            None => apfs::list(&mut disk)?,
+            found => found,
+        };
+        if let Some(listing) = listing {
             listing.each_file(&mut disk, visit)?;
             is_known = true;
         }

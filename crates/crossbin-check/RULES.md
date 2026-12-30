@@ -220,6 +220,10 @@ Compilers build for the processor of their own computer unless you tell them oth
 
 Which names Crossbin knows, and when it reports nothing, is explained for [`win-misleading-name`](#win-misleading-name).
 
+## `mac-not-executable`
+
+*error* or *warning*. The package does not mark the program as executable, so nobody can start it after unpacking. A double click on the app fails, and in a terminal, macOS says "Permission denied". This usually happens on the way from the compiler to the package, and is solved in the same way as for [`linux-not-executable`](#linux-not-executable).
+
 ## `mac-missing-symbol`
 
 *error.* The file uses functions or data of a library in the package, but that library does not have them. macOS then stops the program with "Symbol not found". Usually, the library comes from another version than the one that the program was linked with. Copy the libraries from the installation that you build with, and all of them together.
@@ -328,6 +332,20 @@ Every AppImage begins with a small program, the runtime, and the [new one](https
 Name the target, for example with `cargo build --target aarch64-unknown-linux-gnu` or `GOARCH=arm64`, and pack the files that belong to it. With `--contains linux-arm64`, `crossbin check` reports an error if there is no program for it, whatever the name is.
 
 Which names Crossbin knows, and when it reports nothing, is explained for [`win-misleading-name`](#win-misleading-name).
+
+## `linux-not-executable`
+
+*error* or *warning*. The package does not mark the program as executable, so nobody can start it after unpacking: "Permission denied". It is an *error* if no program for the same system has the mark. Otherwise, it is a *warning*, because the other programs may add it before they start this one, and so may Python and npm. Usually, the mark got lost before packing:
+
+- [`actions/upload-artifact`](https://github.com/actions/upload-artifact#permission-loss) of GitHub does not keep it. Pack the files before you upload them, or set it again after the download.
+- Windows does not have it, so most tools there cannot write it into a package, such as `Compress-Archive` of PowerShell. Pack on Linux or macOS.
+
+```sh
+chmod +x mytool
+tar -czf mytool.tar.gz mytool
+```
+
+Crossbin looks at `.tar` and `.zip` files of all kinds, `.deb` and `.rpm`. It says nothing about packages that also contain programs for Windows, or that something else unpacks, such as `.jar` and `.nupkg`. Files that only tools open do not need the mark, such as `firmware.elf`, `mytool.debug` and `vmlinux`. It says nothing about files in directories either, as they may get the mark later.
 
 ## `linux-executable-stack`
 

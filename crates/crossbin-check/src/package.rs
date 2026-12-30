@@ -16,7 +16,7 @@ use std::{
 
 use crate::{
     Binary, Error, Options, Version,
-    archive::{Archive, Budget, CONTROL, Source, Visit},
+    archive::{Archive, Budget, CONTROL, Item, Source, Visit},
     distributions::gcc_of,
     host::Host,
     image,
@@ -116,6 +116,11 @@ impl Package {
     pub fn system_dirs(&self) -> impl Iterator<Item = PathBuf> {
         let root = self.root.iter().filter(|_| self.is_msi());
         root.flat_map(|root| msi::SYSTEM_DIRS.map(|dir| root.join(dir)))
+    }
+
+    pub fn is_npm(&self) -> bool {
+        let root = self.root.as_ref();
+        root.is_some_and(|root| self.exists(&root.join("package/package.json")))
     }
 
     fn is_of_program(&self) -> bool {
@@ -539,7 +544,7 @@ impl Found {
         let first = self.packages.len();
         let package_path = &package.root.clone().unwrap_or_default();
         let start: PathBuf = package_path.components().collect();
-        let result = contents.each_file(budget, &mut |name, data| {
+        let result = contents.each_file(budget, &mut |name, item| {
             // For the set of files and what belongs to it.
             const MORE: usize = 100;
             if !budget.keep(start.as_os_str().len() + name.as_os_str().len() + MORE) {
@@ -553,7 +558,7 @@ impl Found {
             let path = with_slashes(path);
             // The program at the beginning of an AppImage has no name of its own.
             let is_itself = path == *package_path;
-            if let Some(data) = data {
+            if let Item::File { data, executable } = item {
                 let inner = Archive::of(&path).filter(|_| depth < DEEPEST);
                 match inner.filter(|_| !is_itself) {
                     Some(archive) => {
@@ -566,7 +571,12 @@ impl Found {
                     }
                     None => match package.read_text(&path, data, budget) {
                         Ok(()) => match read(&path, data, LARGEST_IN_ARCHIVE) {
-                            Ok(file) => self.add(file, &mut package, Some(budget), depth + 1),
+                            Ok(mut file) => {
+                                if let Some((binary, _)) = &mut file {
+                                    binary.executable = executable;
+                                }
+                                self.add(file, &mut package, Some(budget), depth + 1);
+                            }
                             Err(e) => self.failures.push((path.clone(), e)),
                         },
                         Err(e) => self.failures.push((path.clone(), e.into())),

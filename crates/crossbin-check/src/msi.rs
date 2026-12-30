@@ -16,7 +16,7 @@ use std::{
 
 use crate::{
     Error,
-    archive::{Budget, Seekable, Visit},
+    archive::{Budget, Item, Seekable, Visit},
     cabinet,
     compound::Compound,
     names::Limit,
@@ -63,7 +63,7 @@ pub(crate) fn each_file(
             }
         }
     }
-    visit(Path::new(""), Some(&mut notes.as_bytes()));
+    visit(Path::new(""), Item::file(&mut notes.as_bytes()));
 
     let directories = table("Directory")?;
     let directories: HashMap<_, _> = (0..directories.rows)
@@ -107,7 +107,7 @@ pub(crate) fn each_file(
             let path = place(&directories, directory, name);
             result = limit.count(path.as_os_str().as_encoded_bytes());
             if result.is_ok() {
-                visit(&path, Some(data));
+                visit(&path, Item::file(data));
             }
         })?;
         result?;

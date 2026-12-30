@@ -137,6 +137,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`mac-foreign-dylib`](../crates/crossbin-check/RULES.md#mac-foreign-dylib) | error | A library is expected where only a package manager puts it |
 | [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error, warning | A library of the package is missing |
 | [`mac-misleading-name`](../crates/crossbin-check/RULES.md#mac-misleading-name) | warning | The name promises another processor than the program is for |
+| [`mac-not-executable`](../crates/crossbin-check/RULES.md#mac-not-executable) | error, warning | The package does not mark the program as executable |
 | [`mac-missing-symbol`](../crates/crossbin-check/RULES.md#mac-missing-symbol) | error | A library of the package lacks something that is needed |
 | [`mac-missing-qt-plugin`](../crates/crossbin-check/RULES.md#mac-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`mac-duplicate-rpath`](../crates/crossbin-check/RULES.md#mac-duplicate-rpath) | error | The same rpath twice, which newer versions of macOS refuse |
@@ -151,6 +152,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`linux-needs-musl`](../crates/crossbin-check/RULES.md#linux-needs-musl) | warning | The file only runs on Alpine Linux and similar systems |
 | [`linux-needs-fuse2`](../crates/crossbin-check/RULES.md#linux-needs-fuse2) | warning | The AppImage needs a library that new distributions do not install |
 | [`linux-misleading-name`](../crates/crossbin-check/RULES.md#linux-misleading-name) | warning | The name promises another processor than the program is for |
+| [`linux-not-executable`](../crates/crossbin-check/RULES.md#linux-not-executable) | error, warning | The package does not mark the program as executable |
 | [`linux-executable-stack`](../crates/crossbin-check/RULES.md#linux-executable-stack) | error, warning | New versions of glibc refuse to load the library |
 | [`linux-cpu-too-new`](../crates/crossbin-check/RULES.md#linux-cpu-too-new) | error, warning | glibc refuses to load the file on processors without AVX2, for example |
 | [`linux-page-size`](../crates/crossbin-check/RULES.md#linux-page-size) | error | An arm64 file does not work with large memory pages |

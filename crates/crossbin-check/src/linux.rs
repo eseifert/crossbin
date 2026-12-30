@@ -84,6 +84,7 @@ impl Facts {
 const NAMED: usize = 3;
 
 pub(crate) const MISLEADING_NAME: &str = "linux-misleading-name";
+pub(crate) const NOT_EXECUTABLE: &str = "linux-not-executable";
 
 pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
     match FileKind::parse(data)? {

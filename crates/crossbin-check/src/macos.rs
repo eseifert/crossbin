@@ -54,6 +54,7 @@ pub(crate) struct Facts {
 }
 
 pub(crate) const MISLEADING_NAME: &str = "mac-misleading-name";
+pub(crate) const NOT_EXECUTABLE: &str = "mac-not-executable";
 
 impl Facts {
     /// About how much memory it needs.

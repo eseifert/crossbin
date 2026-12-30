@@ -163,7 +163,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::archive::{Archive, Compression, Source};
+    use crate::archive::{Archive, Compression, Item, Source};
 
     /// Name and content of the only file in an archive.
     fn unpack(name: &str, extensions: &[(&str, &str)], data: &[u8]) -> (PathBuf, Option<Vec<u8>>) {
@@ -179,9 +179,12 @@ mod tests {
         let _ = Archive::Tar(Compression::None).each_file(
             source,
             &Budget::new(0),
-            &mut |name, data| {
+            &mut |name, item| {
                 let mut content = Vec::new();
-                let result = data.unwrap().read_to_end(&mut content);
+                let Item::File { data, .. } = item else {
+                    panic!("a link");
+                };
+                let result = data.read_to_end(&mut content);
                 found = Some((name.to_owned(), result.ok().map(|_| content)));
             },
         );

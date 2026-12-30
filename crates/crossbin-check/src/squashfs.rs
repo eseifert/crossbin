@@ -17,7 +17,7 @@ use std::{
 
 use crate::{
     Error,
-    archive::{Budget, Compression, Visit},
+    archive::{Budget, Compression, Item, Visit},
 };
 
 /// Names and places are in blocks of this size.
@@ -168,13 +168,13 @@ impl<'a, R: Read + Seek> Squashfs<'a, R> {
                                 at: 0,
                                 squashfs: self,
                             };
-                            visit(&path, Some(&mut content));
+                            visit(&path, Item::file(&mut content));
                             self.budget.check()?;
                         }
                         _ => return Err(damaged("something else instead of a file")),
                     },
                     // Links and devices.
-                    _ => visit(&path, None),
+                    _ => visit(&path, Item::Link),
                 }
             }
         }

@@ -36,20 +36,34 @@ fn directory(files: &[File<'_>]) -> TempDir {
     dir
 }
 
-fn zip(files: &[File<'_>]) -> Vec<u8> {
+/// A ZIP file. People can start those that `executable` picks by name.
+fn zip_with(files: &[File<'_>], executable: impl Fn(&str) -> bool) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, data) in files {
-        let options = zip::write::SimpleFileOptions::default();
+        let mode = if executable(name) { 0o755 } else { 0o644 };
+        // Also if the test runs on Windows, where the permissions would not count.
+        let options = zip::write::SimpleFileOptions::default()
+            .system(zip::System::Unix)
+            .unix_permissions(mode);
         zip.start_file(*name, options).unwrap();
         zip.write_all(data).unwrap();
     }
     zip.finish().unwrap().into_inner()
 }
 
+fn zip(files: &[File<'_>]) -> Vec<u8> {
+    zip_with(files, |_| true)
+}
+
 fn tar(files: &[File<'_>]) -> Vec<u8> {
+    tar_with(files, 0o755)
+}
+
+fn tar_with(files: &[File<'_>], mode: u32) -> Vec<u8> {
     let mut tar = tar::Builder::new(Vec::new());
     for (name, data) in files {
         let mut header = tar::Header::new_gnu();
+        header.set_mode(mode);
         header.set_size(data.len() as u64);
         tar.append_data(&mut header, name, &data[..]).unwrap();
     }
@@ -112,6 +126,57 @@ fn linux_program(machine: u16) -> Vec<u8> {
         ..Default::default()
     };
     file.build()
+}
+
+#[test]
+fn notices_programs_that_nobody_can_start() {
+    let linux = || linux_program(elf::X86_64);
+    let mac = || macho::build(X86_64, &[]);
+    let library = || elf::File::default().build();
+    let error = |path, rule| expect(path, rule, Severity::Error);
+    let warning = |path, rule| expect(path, rule, Severity::Warning);
+    let check = |name, package| {
+        let mut found = found(&[(name, package)]);
+        found.retain(|(_, rule, _)| rule.ends_with("-not-executable"));
+        found
+    };
+
+    let files = [("bin/a", linux()), ("lib/a.so", library())];
+    assert_eq!(check("a.tar", tar(&files)), []);
+    let lost = check("a.tar", tar_with(&files, 0o644));
+    assert_eq!(lost, [error("a.tar/bin/a", "linux-not-executable")]);
+    let files = [("A.app/Contents/MacOS/a", mac())];
+    let lost = check("a.zip", zip_with(&files, |_| false));
+    let path = "a.zip/A.app/Contents/MacOS/a";
+    assert_eq!(lost, [error(path, "mac-not-executable")]);
+
+    // The other one may add the permission before it starts this one.
+    let files = [("a", linux()), ("helper", linux())];
+    let lost = check("a.zip", zip_with(&files, |name| name == "a"));
+    assert_eq!(lost, [warning("a.zip/helper", "linux-not-executable")]);
+    // A program for another system cannot.
+    let files = [("linux/a", linux()), ("mac/a", mac())];
+    let lost = check("a.zip", zip_with(&files, |name| name == "mac/a"));
+    assert_eq!(lost, [error("a.zip/linux/a", "linux-not-executable")]);
+
+    // So may Python and npm.
+    let lost = check("a.whl", zip_with(&[("a", linux())], |_| false));
+    assert_eq!(lost, [warning("a.whl/a", "linux-not-executable")]);
+    let files = [
+        ("package/a", linux()),
+        ("package/package.json", b"{}".into()),
+    ];
+    let lost = check("a.tar", tar_with(&files, 0o644));
+    assert_eq!(lost, [warning("a.tar/package/a", "linux-not-executable")]);
+
+    // Only tools open firmware, kernels and debug symbols.
+    let files = ["a.elf", "a.debug", "vmlinux-7.4"].map(|name| (name, linux()));
+    assert_eq!(check("a.tar", tar_with(&files, 0o644)), []);
+
+    // Java unpacks files by itself, and Windows starts everything.
+    assert_eq!(check("a.jar", zip_with(&[("a", linux())], |_| false)), []);
+    let files = [("a.exe", pe::build(&[], (6, 0))), ("a", linux())];
+    assert_eq!(check("a.zip", zip_with(&files, |_| false)), []);
 }
 
 #[test]

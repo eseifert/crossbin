@@ -21,6 +21,7 @@ mod manifest;
 mod msi;
 mod names;
 mod package;
+mod permissions;
 mod processors;
 mod pyinstaller;
 mod qt;
@@ -51,6 +52,7 @@ use host::Host;
 use links::Shipped;
 use macos::{Dylibs, Promise, Surroundings};
 use package::{Found, Package};
+use permissions::Permissions;
 use processors::Misleading;
 
 /// Which systems the binary is supposed to run on.
@@ -435,6 +437,8 @@ struct Binary {
     /// Where the loader of PyInstaller makes the system look for libraries.
     folder: Option<PathBuf>,
     facts: Facts,
+    /// Whether people can start it after unpacking its package, if that is known.
+    executable: Option<bool>,
 }
 
 enum Facts {
@@ -484,6 +488,7 @@ impl Binary {
             inside: None,
             folder: None,
             facts,
+            executable: None,
         };
         if let Some(archive) = pyinstaller::read(data).filter(|_| binary.is_program()) {
             let folder = match &archive.folder {
@@ -595,6 +600,7 @@ fn judge(
         let shipped = Shipped::of(package);
         let (dlls, dylibs, libraries) = (&shipped.dlls, &shipped.dylibs, &shipped.libraries);
         let misleading = Misleading::of(package);
+        let permissions = Permissions::of(package);
         for binary in &package.binaries {
             if package.is_endless() {
                 break;
@@ -668,6 +674,7 @@ fn judge(
                 report.not_checked.push(gap);
             }
             report.findings.extend(misleading.check(binary));
+            report.findings.extend(permissions.check(binary));
             report.findings.sort_by_key(|f| f.severity);
             reports.push(report);
         }

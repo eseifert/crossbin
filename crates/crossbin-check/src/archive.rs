@@ -23,8 +23,32 @@ use ruzstd::decoding::{
 
 use crate::{Error, msi, rpm, sparse::Sparse, squashfs::Squashfs};
 
-/// Gets the name of each file and its content. Links have none.
-pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Option<&mut dyn Read>);
+/// Gets the name of each file, and what the package has of it.
+pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Item<'_>);
+
+pub(crate) enum Item<'a> {
+    File {
+        data: &'a mut dyn Read,
+        /// Whether people can start it after unpacking. `None` if that is not known, or
+        /// not up to the package.
+        executable: Option<bool>,
+    },
+    Link,
+}
+
+impl<'a> Item<'a> {
+    pub fn file(data: &'a mut dyn Read) -> Self {
+        Self::File {
+            data,
+            executable: None,
+        }
+    }
+}
+
+/// Whether anybody may start a file with these permissions.
+pub(crate) fn is_executable(mode: u32) -> bool {
+    mode & 0o111 != 0
+}
 
 /// What has to be in memory as a whole must not be larger.
 pub(crate) const LARGEST_IN_MEMORY: u64 = 1 << 28;
@@ -217,7 +241,16 @@ impl Archive {
                     if !entry.is_dir() {
                         let name = PathBuf::from(entry.name()?.into_owned());
                         budget.file()?;
-                        visit(&name, Some(&mut budget.meter(entry)));
+                        // Those from Windows have no permissions. Nobody can start them
+                        // after unpacking, either.
+                        let executable = entry.unix_mode().is_some_and(is_executable);
+                        visit(
+                            &name,
+                            Item::File {
+                                data: &mut budget.meter(entry),
+                                executable: Some(executable),
+                            },
+                        );
                         budget.check()?;
                     }
                 }
@@ -245,7 +278,7 @@ fn each_in_app_image(
     data.seek(SeekFrom::Start(0))?;
     visit(
         Path::new(""),
-        Some(&mut budget.meter((&mut data).take(end))),
+        Item::file(&mut budget.meter((&mut data).take(end))),
     );
     budget.check()?;
     // The report about the program says if there is another kind of image.
@@ -314,6 +347,7 @@ fn each_in_tar(data: impl Read, budget: &Budget, visit: Visit<'_>) -> Result<(),
         };
         let mut entry = entry?;
         let kind = entry.header().entry_type();
+        let executable = entry.header().mode().ok().map(is_executable);
         // Reading the extensions of anything else would put all of it into memory.
         let sparse = match kind.is_file() {
             true => Sparse::of(&mut entry)?,
@@ -325,13 +359,20 @@ fn each_in_tar(data: impl Read, budget: &Budget, visit: Visit<'_>) -> Result<(),
                 .take()
                 .map_or_else(|| entry.path().map(Cow::into_owned), Ok)?;
             budget.file()?;
-            visit(&name, Some(&mut sparse.content(&mut entry, budget)));
+            let data = &mut sparse.content(&mut entry, budget);
+            visit(&name, Item::File { data, executable });
             budget.check()?;
         } else if !kind.is_dir() {
             let name = entry.path()?.into_owned();
             budget.file()?;
-            let is_link = kind.is_symlink() || kind.is_hard_link();
-            visit(&name, (!is_link).then_some(&mut entry));
+            let data = &mut entry;
+            visit(
+                &name,
+                match kind.is_symlink() || kind.is_hard_link() {
+                    true => Item::Link,
+                    false => Item::File { data, executable },
+                },
+            );
         }
         io::copy(&mut entry, &mut io::sink())?;
     }
@@ -531,11 +572,12 @@ mod tests {
         let budget = Budget::new(0);
         budget.bytes.set(12_000);
         let mut read = 0;
-        let result = Archive::Zip.each_file(
-            Source::Stream(&mut &data[..]),
-            &budget,
-            &mut |_, content| read += io::copy(content.unwrap(), &mut io::sink()).unwrap_or(0),
-        );
+        let result =
+            Archive::Zip.each_file(Source::Stream(&mut &data[..]), &budget, &mut |_, item| {
+                if let Item::File { data, .. } = item {
+                    read += io::copy(data, &mut io::sink()).unwrap_or(0);
+                }
+            });
         assert_eq!(read, 10_000);
         assert!(matches!(result, Err(Error::Malformed(_))));
     }

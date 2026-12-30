@@ -15,7 +15,7 @@ use std::{
 
 use crate::{
     Error,
-    archive::{Budget, Compression, Visit},
+    archive::{Budget, Compression, Item, Visit, is_executable},
 };
 
 /// The flag of requirements such as `foo < 3`.
@@ -49,7 +49,7 @@ pub(crate) fn each_file(
     skip(&mut package, padding(signature.data.len() as u64, 8))?;
     let header = Header::read(&mut package)?;
     let requirements = requirements(&header);
-    visit(Path::new(""), Some(&mut requirements.as_bytes()));
+    visit(Path::new(""), Item::file(&mut requirements.as_bytes()));
 
     let mut magic = [0; 6];
     package.read_exact(&mut magic)?;
@@ -183,11 +183,13 @@ fn each_in_cpio(
         match entry.mode & 0o170_000 {
             0o100_000 => {
                 budget.file()?;
-                visit(name, Some(&mut content));
+                let executable = Some(is_executable(entry.mode as u32));
+                let data = &mut content;
+                visit(name, Item::File { data, executable });
             }
             0o120_000 => {
                 budget.file()?;
-                visit(name, None);
+                visit(name, Item::Link);
             }
             _ => {}
         }

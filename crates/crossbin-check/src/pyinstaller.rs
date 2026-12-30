@@ -10,7 +10,7 @@ use std::{ffi::CStr, ops::Range, path::Path};
 
 use crate::{
     Error,
-    archive::{Budget, Compression, Visit},
+    archive::{Budget, Compression, Item, Visit},
 };
 
 const COOKIE: &[u8] = b"MEI\x0c\x0b\x0a\x0b\x0e";
@@ -52,10 +52,8 @@ impl Archive {
             })?;
             let content = file.compression.map(|how| how.unpack(content));
             let mut content = content.map(|content| budget.meter(content));
-            visit(
-                Path::new(&file.name),
-                content.as_mut().map(|content| content as _),
-            );
+            let item = content.as_mut().map_or(Item::Link, |data| Item::file(data));
+            visit(Path::new(&file.name), item);
             budget.check()?;
         }
         Ok(())

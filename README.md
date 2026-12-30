@@ -163,6 +163,8 @@ The guide has complete examples for each:
 
 ## Documentation
 
+[crossbin.org](https://crossbin.org) shows the documentation of the last release, with a page for each problem that Crossbin finds. The files on GitHub may already describe the next one:
+
 - [Guide](https://github.com/eseifert/crossbin/blob/main/docs/guide.md): how to do common tasks, and what to do when something goes wrong
 - [Reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md): all commands, options, rules, exit codes, environment variables and the JSON output
 - [For AI coding agents](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#use-crossbin-with-an-ai-coding-agent): a skill that you can install with `npx skills add eseifert/crossbin`

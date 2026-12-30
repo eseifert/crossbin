@@ -97,6 +97,7 @@ enum Signature {
 /// The libraries of a package by the name of the file, and by the one that they
 /// give themselves, as some projects rename them.
 pub(crate) struct Dylibs<'a> {
+    package: &'a Package,
     files: HashMap<&'a OsStr, Vec<&'a Binary>>,
     /// The package has a plugin that Qt needs for windows.
     qt_platform: bool,
@@ -115,6 +116,7 @@ impl<'a> Dylibs<'a> {
             }
         }
         Self {
+            package,
             files,
             qt_platform: qt::has_platform(&package.binaries, Format::MachO),
         }
@@ -125,6 +127,7 @@ impl<'a> Dylibs<'a> {
             .file_name()
             .and_then(|name| self.files.get(name));
         (files.into_iter().flatten().copied())
+            .take_while(|_| self.package.may_search(1))
             .filter(move |file| file.macos(arch).is_some_and(|facts| !facts.program))
     }
 
@@ -207,6 +210,9 @@ impl<'a> Programs<'a> {
 /// Looks for a library that a binary in `dir` names, or one of its rpaths. Returns
 /// `None` if it is there, and otherwise whether Crossbin would have seen it.
 fn look(path: &str, dir: &Path, program: &Path, package: &Package) -> Option<bool> {
+    if !package.may_search(1) {
+        return None;
+    }
     // Only an rpath leads to such a path. Programs with parts in Swift have this
     // one, where macOS has nothing else.
     let swift = path.strip_prefix("/usr/lib/swift/");

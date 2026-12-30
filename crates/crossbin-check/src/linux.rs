@@ -332,6 +332,7 @@ fn other_system<Elf: FileHeader<Endian = Endianness>>(
 
 /// The libraries of a package under all their names.
 pub(crate) struct Libraries<'a> {
+    package: &'a Package,
     files: HashMap<&'a str, Vec<&'a Binary>>,
     paths: HashMap<PathBuf, &'a Binary>,
     /// Names of libraries that some file finds by itself. Once it has loaded one,
@@ -346,6 +347,7 @@ pub(crate) struct Libraries<'a> {
 impl<'a> Libraries<'a> {
     pub fn of(package: &'a Package) -> Self {
         let mut all = Self {
+            package,
             files: HashMap::new(),
             paths: HashMap::new(),
             found: BTreeSet::new(),
@@ -377,7 +379,9 @@ impl<'a> Libraries<'a> {
             for name in &facts.needed {
                 all.needed.insert(name);
                 if !all.found.contains(name.as_str())
-                    && places(facts, binary.dir()).any(|dir| package.exists(&dir.join(name)))
+                    && places(facts, binary.dir())
+                        .take_while(|_| package.may_search(1))
+                        .any(|dir| dir.is_some_and(|dir| package.exists(&dir.join(name))))
                 {
                     all.found.insert(name);
                 }
@@ -390,7 +394,7 @@ impl<'a> Libraries<'a> {
         let path = from_origin(name, user.dir());
         let named = path.and_then(|path| self.paths.get(&normalize(&path)));
         let files = self.files.get(name).into_iter().flatten().chain(named);
-        let files = files.copied();
+        let files = files.copied().take_while(|_| self.package.may_search(1));
         files.filter(|file| file.identity.arches == user.identity.arches)
     }
 
@@ -403,10 +407,11 @@ impl<'a> Libraries<'a> {
     }
 }
 
-/// The directories where a file in `dir` looks for its libraries.
-fn places(facts: &Facts, dir: &Path) -> impl Iterator<Item = PathBuf> {
+/// The directories where a file in `dir` looks for its libraries. Those that have nothing
+/// to do with the package are `None`.
+fn places(facts: &Facts, dir: &Path) -> impl Iterator<Item = Option<PathBuf>> {
     let rpaths = facts.rpaths.iter();
-    rpaths.filter_map(move |rpath| from_origin(rpath, dir))
+    rpaths.map(move |rpath| from_origin(rpath, dir))
 }
 
 /// The place of something that a file in `dir` names by its own place.

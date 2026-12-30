@@ -535,11 +535,10 @@ impl Binary {
 
 /// Checks one binary. Neighbouring files count as shipped along with it.
 pub fn check(path: &Path, options: &Options) -> Result<Report, Error> {
-    let package = Package {
-        binaries: vec![Binary::parse(path, &fs::read(path)?)?],
-        ..Package::default()
-    };
-    Ok(judge(&[package], options).remove(0))
+    let package = Package::of_file(Binary::parse(path, &fs::read(path)?)?);
+    let mut failures = Vec::new();
+    let report = judge(&mut [package], &mut failures, options).pop();
+    report.ok_or_else(|| failures.pop().map_or(Error::Unsupported, |(_, e)| e))
 }
 
 /// The result of [`check_all`].
@@ -563,26 +562,35 @@ pub struct Checked {
 /// Files in packages have the path of the package and the one inside it.
 pub fn check_all(path: &Path, options: &Options) -> Checked {
     let Found {
-        packages,
-        failures,
+        mut packages,
+        mut failures,
         unopened,
     } = package::find(path);
     Checked {
-        reports: judge(&packages, options),
+        reports: judge(&mut packages, &mut failures, options),
         failures,
         unopened,
     }
 }
 
-fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
+/// Returns one report for each binary. Takes all binaries out of a package that only
+/// makes this slow, and adds it to the failures.
+fn judge(
+    packages: &mut [Package],
+    failures: &mut Vec<(PathBuf, Error)>,
+    options: &Options,
+) -> Vec<Report> {
     let mut reports = Vec::new();
     let oldest = oldest_macos(packages);
-    for package in packages {
+    for package in &*packages {
         let first = reports.len();
         let programs = Programs::of(package);
         let shipped = Shipped::of(package);
         let (dlls, dylibs, libraries) = (&shipped.dlls, &shipped.dylibs, &shipped.libraries);
         for binary in &package.binaries {
+            if package.is_endless() {
+                break;
+            }
             let mut report = Report {
                 path: binary.path.clone(),
                 identity: binary.identity.clone(),
@@ -660,8 +668,25 @@ fn judge(packages: &[Package], options: &Options) -> Vec<Report> {
         {
             report.role = role;
         }
+        if package.is_endless() {
+            reports.truncate(first);
+        }
+    }
+    for package in packages {
+        if package.is_endless() {
+            let first = package.binaries.first().map(|binary| binary.path.clone());
+            let path = package.root.clone().or(first).unwrap_or_default();
+            failures.push((path, too_many_searches()));
+            package.binaries.clear();
+        }
+        package.forget_steps();
     }
     reports
+}
+
+fn too_many_searches() -> Error {
+    let message = "its files look for many more libraries than those of real packages do";
+    Error::Malformed(message.into())
 }
 
 /// UPX writes its name behind the headers, whatever the system.
@@ -690,6 +715,7 @@ fn shorten(names: &[&str]) -> String {
 
 /// The DLLs of a package, or whatever has the name of one.
 struct Dlls<'a> {
+    package: &'a Package,
     /// The files of each directory by name. Not all of them are binaries.
     dirs: BTreeMap<PathBuf, BTreeMap<String, Option<&'a Binary>>>,
     /// Directories of programs with their assemblies, and those of delvewheel and
@@ -721,14 +747,17 @@ impl Place {
         }
     }
 
-    fn may_have(&self, name: &str) -> bool {
-        (self.only.as_ref()).is_none_or(|names| names.iter().any(|other| other == name))
+    fn may_have(&self, name: &str, package: &Package) -> bool {
+        self.only.as_ref().is_none_or(|names| {
+            package.may_search(names.len()) && names.iter().any(|other| other == name)
+        })
     }
 }
 
 impl<'a> Dlls<'a> {
     fn of(package: &'a Package) -> Self {
         let mut dlls = Self {
+            package,
             dirs: BTreeMap::new(),
             shared: Vec::new(),
             system: package.system_dirs().collect(),
@@ -776,7 +805,8 @@ impl<'a> Dlls<'a> {
                 .get(&place.dir)
                 .into_iter()
                 .flat_map(BTreeMap::keys);
-            for name in names.filter(|name| place.may_have(name)) {
+            let names = names.take_while(|_| package.may_search(1));
+            for name in names.filter(|name| place.may_have(name, package)) {
                 dlls.names.entry(name.clone()).or_default().push(index);
             }
         }
@@ -802,9 +832,10 @@ impl<'a> Dlls<'a> {
         let own = Place::of(user.dir());
         let assemblies = self.assemblies.get(&*user.path);
         let assemblies = assemblies.into_iter().flat_map(|all| &all.places);
-        let assemblies = assemblies.filter(|place| place.may_have(name));
+        let assemblies = assemblies.filter(|place| place.may_have(name, self.package));
         let shared = self.names.get(name).into_iter().flatten();
         let shared = shared
+            .take_while(|_| self.package.may_search(1))
             .filter_map(|index| self.shared.get(*index))
             .filter(|place| !program || self.system.contains(&place.dir));
         let mut known = HashSet::new();
@@ -914,11 +945,14 @@ fn used_arches(package: &Package, library: &Binary) -> Option<BTreeSet<String>> 
     {
         return None;
     }
+    // Each step is a short one.
+    package.may_search(package.binaries.len() / 16);
+    let programs = app.map(|app| app.join("Contents/MacOS"));
     let used: BTreeSet<String> = package
         .binaries
         .iter()
         // An app may contain helpers for more systems than it runs on itself.
-        .filter(|other| app.is_none_or(|app| other.dir() == app.join("Contents/MacOS")))
+        .filter(|other| programs.as_ref().is_none_or(|dir| other.dir() == dir))
         .flat_map(Binary::macos_slices)
         .filter(|(_, facts)| facts.program)
         .map(|(arch, _)| arch.clone())
@@ -1049,6 +1083,28 @@ fn elf_arch(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn leaves_out_packages_that_would_take_days() {
+        let mut elf = [0; 64];
+        elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        (elf[16], elf[18], elf[20], elf[52]) = (3, 62, 1, 64);
+        let package = |name| Package::of_file(Binary::parse(Path::new(name), &elf).unwrap());
+        let mut packages = [package("a.so"), package("b.so"), package("c.so")];
+        assert!(packages[0].may_search(5_000_000));
+        assert!(!packages[1].may_search(6_000_000));
+        let mut failures = Vec::new();
+        let reports = judge(&mut packages, &mut failures, &Options::default());
+        let paths: Vec<_> = reports.iter().map(|report| &*report.path).collect();
+        assert_eq!(paths, [Path::new("a.so"), Path::new("c.so")]);
+        assert!(
+            matches!(&failures[..], [(path, Error::Malformed(_))] if path == Path::new("b.so"))
+        );
+        // Those who compare the results with the files find the same number.
+        assert_eq!(packages.map(|package| package.binaries.len()), [1, 0, 1]);
+    }
+
     #[test]
     fn names_stay_one_word_in_a_shell() {
         let word = super::shell_word;

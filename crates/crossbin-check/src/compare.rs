@@ -185,10 +185,11 @@ struct Program {
 impl Release {
     fn read(path: &Path, options: &Options) -> Self {
         let Found {
-            packages,
-            failures,
+            mut packages,
+            mut failures,
             unopened,
         } = package::find(path);
+        let reports = judge(&mut packages, &mut failures, options);
         let mut parts: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         let owners = packages.iter().flat_map(|package| {
             let binaries = package.binaries.iter();
@@ -201,7 +202,6 @@ impl Release {
             let part = part_of(&binary.path, program, package, &roots);
             parts.entry(part).or_default().push(index);
         }
-        let reports = judge(&packages, options);
         let mut programs = needs_of_programs(&packages, &reports);
         let inside = |path: &Path, root: &Path| {
             let inside = path.strip_prefix(root).unwrap_or(path);

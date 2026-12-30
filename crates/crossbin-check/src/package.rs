@@ -5,6 +5,7 @@
 //! Finds the binaries in directories and packages, and what comes with them.
 
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fs::{self, File},
@@ -47,9 +48,41 @@ pub(crate) struct Package {
     /// Manifests that are files of their own, by directory and lower-cased name.
     /// For archives only.
     pub manifests: BTreeMap<(PathBuf, String), Manifest>,
+    /// How often its files looked for others.
+    steps: Cell<u64>,
 }
 
 impl Package {
+    /// Counts steps of a search, and says whether it may go on. Thousands of files that
+    /// look for thousands of others in thousands of places would take days. After that,
+    /// the results are wrong, so ask [`Self::is_endless`] before using them.
+    pub fn may_search(&self, steps: usize) -> bool {
+        self.steps
+            .set(self.steps.get().saturating_add(steps as u64));
+        !self.is_endless()
+    }
+
+    /// Before searching the same once more.
+    pub fn forget_steps(&self) {
+        self.steps.set(0);
+    }
+
+    pub fn is_endless(&self) -> bool {
+        /// Real packages need a hundredth of it, and a directory with a hundred unpacked
+        /// ones a quarter.
+        const MOST: u64 = 5_000_000;
+        /// More for each file.
+        const EACH: u64 = 200;
+        self.steps.get() > MOST + EACH * self.binaries.len() as u64
+    }
+
+    pub fn of_file(binary: Binary) -> Self {
+        Self {
+            binaries: vec![binary],
+            ..Self::default()
+        }
+    }
+
     fn of_archive(path: &Path) -> Self {
         Self {
             host: Host::of_package(path),
@@ -187,6 +220,7 @@ impl Package {
 
     pub fn exists(&self, path: &Path) -> bool {
         match &self.files {
+            _ if !self.may_search(1) => true,
             Some(files) => files.contains(&normalize(path)),
             None => path.exists(),
         }
@@ -197,7 +231,7 @@ impl Package {
         match &self.files {
             // Everything in a directory follows its name.
             Some(files) => (files.range(dir.to_owned()..))
-                .take_while(|file| file.starts_with(dir))
+                .take_while(|file| self.may_search(1) && file.starts_with(dir))
                 .filter(|file| file.parent() == Some(dir))
                 .filter_map(|file| file.file_name().map(lower))
                 .collect(),

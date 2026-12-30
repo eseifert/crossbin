@@ -3,8 +3,9 @@
 #
 # - found if Crossbin finds what users reported, missed if not, or solved
 # - the report
-# - the errors that Crossbin reports (- for none), or "exit code 2" if it does not
-#   open the file. For missed, they are about something else.
+# - the errors that Crossbin reports (- for none), and the warning about a misleading
+#   name, or "exit code 2" if it does not open the file. For missed, they are about
+#   something else.
 # - the SHA-256 checksum
 # - the address
 #
@@ -65,3 +66,12 @@ found	merbanan/rtl_433#2298	win-mingw-runtime win-missing-function win-vc-runtim
 found	TudbuT/qft#6	win-mingw-runtime win-old-common-controls	8a7f5dbdff45592973e3a72875385abc1ef94bd066b3aa8d4f41cfb34401631e	https://github.com/TudbuT/qft/releases/download/v0.5.4/qft.exe
 found	mikf/gallery-dl#3331	win-vc-runtime	c66921965efbcd9992f546f3d9bd12aa358601621e96e3e23e6e6f90716b7255	https://github.com/mikf/gallery-dl/releases/download/v1.24.0/gallery-dl.exe
 solved	mikf/gallery-dl#3331	-	b863d09964c42359977566fa25d4418d873466ceb3c47f25b526a038f3f42f21	https://github.com/mikf/gallery-dl/releases/download/v1.30.0/gallery-dl.exe
+found	str4d/age-plugin-yubikey#246	mac-misleading-name	857a120837f60f5c02018466f57e90718857686b31d56d319ae10c737835b52a	https://github.com/str4d/age-plugin-yubikey/releases/download/v0.5.1/age-plugin-yubikey-v0.5.1-x86_64-darwin.tar.gz
+solved	str4d/age-plugin-yubikey#246	-	35f71a97fbcbb10d406ca750b439f67614afd5107afdd7fc64a60fcde3e5eefa	https://github.com/str4d/age-plugin-yubikey/releases/download/v0.6.0/age-plugin-yubikey-v0.6.0-x86_64-darwin.tar.gz
+found	p00ya/chrome-discord-bridge#1	mac-misleading-name	3596260487e75c577c1f5670503401bb1dc290bcef287391808e8fd63165a8f2	https://github.com/p00ya/chrome-discord-bridge/releases/download/v1.0.2/chrome-discord-bridge_1.0.2_windows_amd64.tar.xz
+found	getkimchi/kimchi#240	mac-misleading-name	5751d940b6b4dab504ae7864d3cff71d3c44d29d879afdb43632aa9d9f5d193b	https://github.com/getkimchi/kimchi/releases/download/v0.0.38/kimchi_darwin_amd64.tar.gz
+found	tauri-apps/tauri#15193	mac-misleading-name	5e37b09604cf4d16dc6e83423e728e10f376b737f6443d1dd3121b9f8f050a1b	https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.10.1/cargo-tauri-x86_64-apple-darwin.zip
+found	agavra/tuicr#361	mac-misleading-name	e373e8d476d336e5b66e79c584279a26267c37568bf274979453e44d2fd9bfa7	https://github.com/agavra/tuicr/releases/download/v0.16.0/tuicr-0.16.0-x86_64-apple-darwin.tar.gz
+solved	agavra/tuicr#361	-	e185cf1c38088446234b6601192605ab3c72b063ed4554797bef79393f5a91f8	https://github.com/agavra/tuicr/releases/download/v0.16.1/tuicr-0.16.1-x86_64-apple-darwin.tar.gz
+found	GreptimeTeam/gtctl#48	linux-glibc-too-new linux-misleading-name	d7df610d76fa1c9587bc1961fb02501100f4d7d98067900ef728f7e0669026d4	https://github.com/GreptimeTeam/gtctl/releases/download/v0.1.0-alpha.7/gtctl-linux-arm64.tgz
+solved	GreptimeTeam/gtctl#48	-	75819ec4ebc525b8e4cafd4c2f9060a076abee7d4fb704fb4c0cef381bc493be	https://github.com/GreptimeTeam/gtctl/releases/download/v0.1.0-alpha.8/gtctl-linux-arm64.tgz

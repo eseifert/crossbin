@@ -50,6 +50,8 @@ These numbers are only a rough guide: they are few, and people discuss some kind
 
 For 16 of the 38 reports, we also checked a later release that solved the problem, and Crossbin reports no error for any of them. For the others, the later releases that we tried still have an error, often because they need a newer glibc than 2.28.
 
+Later, we tried the warning about [names that promise another processor](../crates/crossbin-check/RULES.md#mac-misleading-name) on eight releases that users had reported for this: [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey/issues/246), [chrome-discord-bridge](https://github.com/p00ya/chrome-discord-bridge/issues/1), [gtctl](https://github.com/GreptimeTeam/gtctl/issues/48), [kimchi](https://github.com/getkimchi/kimchi/issues/240), [Odin](https://github.com/odin-lang/Odin/issues/5845), [Piper](https://github.com/phyce/rl-natural-speech/issues/70), [Tauri](https://github.com/tauri-apps/tauri/issues/15193) and [tuicr](https://github.com/agavra/tuicr/issues/361). Crossbin gives it for all of them, after we had changed the rule for Odin. It does not give it for later releases of age-plugin-yubikey, gtctl and tuicr, which solved the problem. Of about 1300 other packages, programs and directories, only one got the warning, and its name is indeed wrong.
+
 Do you know a release that did not start, and Crossbin finds nothing? Please [report it](https://github.com/eseifert/crossbin/issues). `tools/known-failures.sh` repeats all this, so that no change to Crossbin loses one of these problems.
 
 ## `crossbin run`

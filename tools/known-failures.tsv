@@ -3,9 +3,9 @@
 #
 # - found if Crossbin finds what users reported, missed if not, or solved
 # - the report
-# - the errors that Crossbin reports (- for none), and the warning about a misleading
-#   name, or "exit code 2" if it does not open the file. For missed, they are about
-#   something else.
+# - the errors that Crossbin reports (- for none), and the warnings about a misleading
+#   name or an unsealed app, or "exit code 2" if it does not open the file. For missed,
+#   they are about something else.
 # - the SHA-256 checksum
 # - the address
 #
@@ -76,3 +76,9 @@ solved	agavra/tuicr#361	-	e185cf1c38088446234b6601192605ab3c72b063ed4554797bef79
 found	GreptimeTeam/gtctl#48	linux-glibc-too-new linux-misleading-name	d7df610d76fa1c9587bc1961fb02501100f4d7d98067900ef728f7e0669026d4	https://github.com/GreptimeTeam/gtctl/releases/download/v0.1.0-alpha.7/gtctl-linux-arm64.tgz
 solved	GreptimeTeam/gtctl#48	-	75819ec4ebc525b8e4cafd4c2f9060a076abee7d4fb704fb4c0cef381bc493be	https://github.com/GreptimeTeam/gtctl/releases/download/v0.1.0-alpha.8/gtctl-linux-arm64.tgz
 found	odin-lang/Odin#5845	linux-glibc-too-new mac-foreign-dylib mac-misleading-name	578adfe7ae50b628c0352511d85a23db7b6f91500ef565925e54f093cf1619b0	https://github.com/odin-lang/Odin/releases/download/dev-2025-10/odin-macos-amd64-dev-2025-10-05.tar.gz
+found	openclaw/wacli#581	linux-cpu-too-new linux-glibc-too-new	515405c5a33c7f651a368484740db662736f50c275be5a0504fb0a84dce47013	https://github.com/openclaw/wacli/releases/download/v0.26.1/wacli_0.26.1_linux_amd64.tar.gz
+found	microsoft/DirectXShaderCompiler#5075	linux-glibc-too-new linux-libstdcxx-too-new linux-not-executable	bfb453bd844d52575d2fe0db477701c33db4507e14a89e85128aca8608b5c359	https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.7.2212/linux_dxc_2022_12_16.tar.gz
+found	PolyMeilex/Neothesia#507	mac-unsealed-app	3674a20d9655c49fe525d86f63ac61887f1cc13ff756595a7a98e8a71251438b	https://github.com/PolyMeilex/Neothesia/releases/download/v0.5.1/neothesia-macos.zip
+found	LinYuwei82/fenestra#32	mac-foreign-dylib	e4ba1e072310476dc5687936acfa22f60c6f975d00b258eb48a1a7ffc21b53a5	https://github.com/LinYuwei82/fenestra/releases/download/v0.2.1/Fenestra-0.2.1-macos.zip
+found	joexk1/JoeBro#5	mac-library-validation	97bc638577533f46d64dd08d03c50e2ac3124e3857399748b7b955fb417902f0	https://github.com/joexk1/JoeBro/releases/download/v1.5.0/JoeBro-1.5.0.dmg
+found	frostney/GocciaScript#1898	linux-glibc-too-new linux-not-executable	574ee23bceb5c24b548a4934c20e06150e2e81ec0160024a8ffbbad42cb0d31d	https://github.com/frostney/GocciaScript/releases/download/0.15.1/gocciascript-0.15.1-linux-x64.tar.gz

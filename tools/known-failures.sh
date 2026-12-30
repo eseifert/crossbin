@@ -7,7 +7,7 @@
 # a change cannot lose a problem that people really had. The list is in
 # known-failures.tsv. Nothing in the files is run.
 #
-# The first time, this downloads about 1.1 GB to target/known-failures. It needs
+# The first time, this downloads about 1.2 GB to target/known-failures. It needs
 # curl and jq. The argument is the program to test, target/release/crossbin
 # without one.
 set -euo pipefail
@@ -38,7 +38,8 @@ while IFS=$'\t' read -r kind report expected sum url; do
   else
     json=$("$crossbin" check --format json "$file" 2> /dev/null) || code=$?
     errors=$(jq -r '[.files[].findings[]
-        | select(.severity == "error" or (.rule | endswith("-misleading-name"))).rule]
+        | select(.severity == "error" or (.rule | test("-misleading-name$|^mac-unsealed-app$")))
+        | .rule]
       | unique | join(" ") | if . == "" then "-" else . end' <<< "$json") || code=2
     # Otherwise, something was damaged or could not be opened.
     [ $code -le 1 ] || errors="exit code $code"

@@ -13,7 +13,7 @@ It does not see:
 - which instructions of the processor a program uses. Crossbin only notices if a file for Linux says that it needs a newer processor
 - the libraries of Linux that a program loads by itself, and whether those that every distribution offers, such as `libX11.so.6`, are installed. The report lists them as "not checked"
 - whether a script tells a Linux program where its libraries are. The report says so if it matters
-- who has signed a macOS file. Crossbin only notices if there is no signature, or if the file was changed afterwards
+- who has signed a macOS file. Crossbin only notices if there is no signature, if the file was changed afterwards, if only a part of an app is signed, or if a program may not load a library because somebody else has signed it
 - whether Windows and macOS trust the program after a download. For macOS, Apple has to notarise it
 - mistakes in the program itself
 
@@ -52,6 +52,8 @@ These numbers are only a rough guide: they are few, and people discuss some kind
 For 16 of the 38 reports, we also checked a later release that solved the problem, and Crossbin reports no error for any of them. For the others, the later releases that we tried still have an error, often because they need a newer glibc than 2.28.
 
 Later, we tried the warning about [names that promise another processor](../crates/crossbin-check/RULES.md#mac-misleading-name) on eight releases that users had reported for this: [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey/issues/246), [chrome-discord-bridge](https://github.com/p00ya/chrome-discord-bridge/issues/1), [gtctl](https://github.com/GreptimeTeam/gtctl/issues/48), [kimchi](https://github.com/getkimchi/kimchi/issues/240), [Odin](https://github.com/odin-lang/Odin/issues/5845), [Piper](https://github.com/phyce/rl-natural-speech/issues/70), [Tauri](https://github.com/tauri-apps/tauri/issues/15193) and [tuicr](https://github.com/agavra/tuicr/issues/361). Crossbin gives it for all of them, after we had changed the rule for Odin. It does not give it for later releases of age-plugin-yubikey, gtctl and tuicr, which solved the problem. Of about 1300 other packages, programs and directories, only one got the warning, and its name is indeed wrong.
+
+For the newer rules, about processors, permissions and signatures, we looked for more reports. Crossbin finds what was wrong in these six releases: [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/issues/5075) and [GocciaScript](https://github.com/frostney/GocciaScript/issues/1898) could not be started after unpacking, [wacli](https://github.com/openclaw/wacli/issues/581) needs a newer processor, macOS calls [Neothesia](https://github.com/PolyMeilex/Neothesia/issues/507) damaged, [JoeBro](https://github.com/joexk1/JoeBro/issues/5) must not load one of its libraries, and [Fenestra](https://github.com/LinYuwei82/fenestra/issues/32) needs a library of Homebrew. For JoeBro, we had to correct the rule first.
 
 Do you know a release that did not start, and Crossbin finds nothing? Please [report it](https://github.com/eseifert/crossbin/issues). `tools/known-failures.sh` repeats all this, so that no change to Crossbin loses one of these problems.
 

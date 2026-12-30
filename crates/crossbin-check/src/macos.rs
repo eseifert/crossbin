@@ -53,6 +53,8 @@ pub(crate) struct Facts {
     pub program: bool,
 }
 
+pub(crate) const MISLEADING_NAME: &str = "mac-misleading-name";
+
 impl Facts {
     /// About how much memory it needs.
     pub fn size(&self) -> usize {

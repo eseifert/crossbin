@@ -124,6 +124,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`win-unknown-dll`](../crates/crossbin-check/RULES.md#win-unknown-dll) | warning | A DLL is neither in the package nor known as part of Windows |
 | [`win-missing-function`](../crates/crossbin-check/RULES.md#win-missing-function) | error | A DLL of the package lacks a function that is needed |
 | [`win-wrong-architecture`](../crates/crossbin-check/RULES.md#win-wrong-architecture) | error | A DLL of the package is for another processor |
+| [`win-misleading-name`](../crates/crossbin-check/RULES.md#win-misleading-name) | warning | The name promises another processor than the program is for |
 | [`win-old-vc-runtime`](../crates/crossbin-check/RULES.md#win-old-vc-runtime) | warning | The Visual C++ runtime of the package is older than the compiler |
 | [`win-missing-assembly`](../crates/crossbin-check/RULES.md#win-missing-assembly) | error | The manifest asks for a side-by-side assembly that is missing |
 | [`win-old-common-controls`](../crates/crossbin-check/RULES.md#win-old-common-controls) | error | The manifest does not ask for the version of `comctl32.dll` that is needed |
@@ -135,6 +136,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`mac-no-version`](../crates/crossbin-check/RULES.md#mac-no-version) | warning | The file does not say which macOS it needs |
 | [`mac-foreign-dylib`](../crates/crossbin-check/RULES.md#mac-foreign-dylib) | error | A library is expected where only a package manager puts it |
 | [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error, warning | A library of the package is missing |
+| [`mac-misleading-name`](../crates/crossbin-check/RULES.md#mac-misleading-name) | warning | The name promises another processor than the program is for |
 | [`mac-missing-symbol`](../crates/crossbin-check/RULES.md#mac-missing-symbol) | error | A library of the package lacks something that is needed |
 | [`mac-missing-qt-plugin`](../crates/crossbin-check/RULES.md#mac-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`mac-duplicate-rpath`](../crates/crossbin-check/RULES.md#mac-duplicate-rpath) | error | The same rpath twice, which newer versions of macOS refuse |
@@ -148,6 +150,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`linux-foreign-interpreter`](../crates/crossbin-check/RULES.md#linux-foreign-interpreter) | error, warning | The program is started through a file that other computers do not have |
 | [`linux-needs-musl`](../crates/crossbin-check/RULES.md#linux-needs-musl) | warning | The file only runs on Alpine Linux and similar systems |
 | [`linux-needs-fuse2`](../crates/crossbin-check/RULES.md#linux-needs-fuse2) | warning | The AppImage needs a library that new distributions do not install |
+| [`linux-misleading-name`](../crates/crossbin-check/RULES.md#linux-misleading-name) | warning | The name promises another processor than the program is for |
 | [`linux-executable-stack`](../crates/crossbin-check/RULES.md#linux-executable-stack) | error, warning | New versions of glibc refuse to load the library |
 | [`linux-page-size`](../crates/crossbin-check/RULES.md#linux-page-size) | error | An arm64 file does not work with large memory pages |
 | [`linux-missing-qt-plugin`](../crates/crossbin-check/RULES.md#linux-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |

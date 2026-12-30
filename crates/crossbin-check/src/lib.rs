@@ -21,6 +21,7 @@ mod manifest;
 mod msi;
 mod names;
 mod package;
+mod processors;
 mod pyinstaller;
 mod qt;
 mod rpm;
@@ -50,6 +51,7 @@ use host::Host;
 use links::Shipped;
 use macos::{Dylibs, Promise, Surroundings};
 use package::{Found, Package};
+use processors::Misleading;
 
 /// Which systems the binary is supposed to run on.
 #[derive(Debug, Clone)]
@@ -587,6 +589,7 @@ fn judge(
         let programs = Programs::of(package);
         let shipped = Shipped::of(package);
         let (dlls, dylibs, libraries) = (&shipped.dlls, &shipped.dylibs, &shipped.libraries);
+        let misleading = Misleading::of(package);
         for binary in &package.binaries {
             if package.is_endless() {
                 break;
@@ -659,6 +662,7 @@ fn judge(
                 report.needs.clear();
                 report.not_checked.push(gap);
             }
+            report.findings.extend(misleading.check(binary));
             report.findings.sort_by_key(|f| f.severity);
             reports.push(report);
         }

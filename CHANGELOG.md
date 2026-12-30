@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
+## Unreleased
+
+- `crossbin check` warns if a name promises another processor than the program is for, as in `tool-linux-arm64.tar.gz` with a program for x86-64.
+
 ## 0.7.0 (2026-12-30)
 
 - `crossbin check` and `compare` open `.msi` installers, and know which DLLs these put into the system directories of Windows.

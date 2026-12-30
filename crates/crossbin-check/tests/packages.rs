@@ -94,6 +94,112 @@ fn expect(path: &str, rule: &'static str, severity: Severity) -> (String, &'stat
     (path.to_owned(), rule, severity)
 }
 
+/// Rule and message of what is wrong with names.
+fn misleading(files: &[File<'_>]) -> Vec<(&'static str, String)> {
+    let dir = directory(files);
+    let checked = check_all(dir.path(), &Options::default());
+    let findings = checked.reports.into_iter().flat_map(|r| r.findings);
+    findings
+        .filter(|f| f.rule.ends_with("-misleading-name"))
+        .map(|f| (f.rule, f.message))
+        .collect()
+}
+
+fn linux_program(machine: u16) -> Vec<u8> {
+    let file = elf::File {
+        machine,
+        interpreter: "/lib/ld-linux.so.1",
+        ..Default::default()
+    };
+    file.build()
+}
+
+#[test]
+fn compares_names_with_processors() {
+    let linux = || linux_program(elf::X86_64);
+    let found = misleading(&[("tool-linux-arm64.tgz", tar_gz(&[("tool", linux())]))]);
+    let message = "is for x86_64, but the name promises arm64: tool-linux-arm64.tgz";
+    assert_eq!(found, [("linux-misleading-name", message.to_owned())]);
+
+    let mac = macho::build(ARM64, &[]);
+    let found = misleading(&[("tool-macos-intel.zip", zip(&[("tool", mac.clone())]))]);
+    let message = "is for arm64, but the name promises i386 or x86_64: tool-macos-intel.zip";
+    assert_eq!(found, [("mac-misleading-name", message.to_owned())]);
+
+    let windows = pe::build(&[], (6, 0));
+    let found = misleading(&[("tool-aarch64.exe", windows)]);
+    let message = "is for x86_64, but the name promises arm64: tool-aarch64.exe";
+    assert_eq!(found, [("win-misleading-name", message.to_owned())]);
+
+    let wrong = |name| misleading(&[(name, zip(&[("tool", linux())]))]).len() == 1;
+    for name in [
+        "tool-1.0-py3-none-manylinux_2_28_aarch64.whl",
+        "tool_linux_armv7l.zip",
+        "Tool-Linux-ARM64.zip",
+        "tool.i686.zip",
+        "tool-linux-aarch_64.jar",
+    ] {
+        assert!(wrong(name), "{name}");
+    }
+    for name in [
+        "tool-linux-x86.zip",
+        "tool-linux-x86-64.zip",
+        "tool-linux64.zip",
+        "tool-linux-arm.zip",
+        "tool-amd64-arm64.zip",
+        "aarch64-linux-gnu-tools.zip",
+        "gcc-aarch64-linux-gnu.zip",
+        "warm64.zip",
+    ] {
+        assert!(!wrong(name), "{name}");
+    }
+}
+
+#[test]
+fn a_name_is_right_if_one_program_fits() {
+    let name = "tool-arm64.zip";
+    let program = || ("tool", linux_program(elf::X86_64));
+    let library = |machine| {
+        let file = elf::File {
+            machine,
+            soname: "libtool.so",
+            ..Default::default()
+        };
+        ("libtool.so", file.build())
+    };
+    let count = |files: &[File<'_>]| misleading(&[(name, zip(files))]).len();
+    assert_eq!(count(&[program()]), 1);
+    let other = ("tool-for-arm", linux_program(elf::ARM64));
+    assert_eq!(count(&[program(), other]), 0);
+    // A library does not make the program work, and is not wrong itself.
+    assert_eq!(count(&[program(), library(elf::ARM64)]), 1);
+    assert_eq!(count(&[program(), library(elf::X86_64)]), 1);
+    assert_eq!(count(&[library(elf::X86_64)]), 1);
+    assert_eq!(count(&[library(elf::ARM64)]), 0);
+
+    let universal = [ARM64, X86_64].map(|cpu| (cpu, macho::build(cpu, &[])));
+    assert_eq!(count(&[("tool", macho::universal(&universal))]), 0);
+    // A driver for the graphics of Intel, which also exists for ARM.
+    let driver = ("libvulkan_intel.so", library(elf::ARM64).1);
+    assert_eq!(misleading(&[driver]), []);
+}
+
+#[test]
+fn windows_programs_can_work_with_other_processors() {
+    let with_machine = |machine: u16| {
+        let mut file = pe::build(&[], (6, 0));
+        file[0x44..0x46].copy_from_slice(&machine.to_le_bytes());
+        file
+    };
+    let count = |file| misleading(&[("tool-arm64.zip", zip(&[("tool.exe", file)]))]).len();
+    assert_eq!(count(with_machine(0x8664)), 1);
+    assert_eq!(count(with_machine(0xaa64)), 0);
+    // For 32 bits, and what .NET writes into libraries for Linux on x86-64.
+    assert_eq!(count(with_machine(0x014c)), 0);
+    assert_eq!(count(with_machine(0xfd1d)), 0);
+    assert_eq!(count(pe::hybrid(pe::build(&[], (6, 0)))), 0);
+}
+
 #[test]
 fn plugins_use_the_dlls_next_to_the_program() {
     let program = pe::build(&[("Qt6Core.dll", &[]), ("VCRUNTIME140.dll", &[])], (6, 0));

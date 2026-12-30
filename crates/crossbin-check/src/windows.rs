@@ -63,6 +63,8 @@ struct Imported {
     delayed: bool,
 }
 
+pub(crate) const MISLEADING_NAME: &str = "win-misleading-name";
+
 impl Facts {
     /// About how much memory it needs.
     pub fn size(&self) -> usize {

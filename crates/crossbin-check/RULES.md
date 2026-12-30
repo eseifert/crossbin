@@ -72,6 +72,18 @@ Ship the DLLs that come with your compiler, from its directory `VC\Redist`. The 
 
 *error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture. Hybrid files (ARM64EC and ARM64X), which work for arm64 and x86-64, are not reported.
 
+## `win-misleading-name`
+
+*warning.* The name of a package or a file promises another processor than the program is for, such as `tool-windows-arm64.zip` with a program for x86-64. Usually, the build compiled for its own processor, or packed the wrong file. A program for ARM does not run on other computers. Windows 11 on ARM runs those for x86-64, but slower, and Windows 10 does not.
+
+Publish what was built for the promised processor, or correct the name. With `--contains windows-arm64`, `crossbin check` reports an error if there is no program for it, whatever the name is.
+
+Crossbin only knows clear names of processors, such as `x86_64`, `amd64`, `x64`, `arm64`, `aarch64` and `i686`. `x86` can mean 32 or 64 bits, and `win64` any processor. It reports nothing in these cases:
+
+- At least one program of the package fits the name.
+- A program is for 32 bits, because Windows runs these on all processors, or it is an installer.
+- The name starts with the processor or contains a word such as `cross` or `gcc`, because tools that build for another processor have such names.
+
 ## `win-missing-assembly`
 
 *error* for programs, *warning* for libraries. The manifest of the file names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) that is neither in the package nor a part of Windows. Windows then says that "the side-by-side configuration is incorrect" and does not start the program. Wine starts it anyway.
@@ -200,6 +212,14 @@ Often one rpath comes from the build system and the other from a variable such a
 install_name_tool -delete_rpath @loader_path/../lib FILE
 ```
 
+## `mac-misleading-name`
+
+*warning.* The name of a package or a file promises another processor than the program is for, such as `tool-macos-x86_64.tar.gz` with a program for arm64. Macs with Intel processors stop it with "Bad CPU type in executable". Macs with Apple silicon run programs for Intel, but only with Rosetta.
+
+Compilers build for the processor of their own computer unless you tell them otherwise, and `macos-latest` of GitHub Actions is a Mac with Apple silicon. Name the target, for example with `cargo build --target x86_64-apple-darwin`, `GOARCH=amd64` or `clang -arch x86_64`, and pack the files that belong to it. With `--contains macos-x86_64`, `crossbin check` reports an error if there is no program for it, whatever the name is.
+
+Which names Crossbin knows, and when it reports nothing, is explained for [`win-misleading-name`](#win-misleading-name).
+
 ## `mac-missing-symbol`
 
 *error.* The file uses functions or data of a library in the package, but that library does not have them. macOS then stops the program with "Symbol not found". Usually, the library comes from another version than the one that the program was linked with. Copy the libraries from the installation that you build with, and all of them together.
@@ -300,6 +320,14 @@ A program that is linked statically with musl runs everywhere. Rust does this fo
 *warning.* The AppImage needs the library `libfuse.so.2`, which many new distributions no longer install, such as Ubuntu since 22.04. There, the AppImage only says "AppImages require FUSE to run".
 
 Every AppImage begins with a small program, the runtime, and the [new one](https://github.com/AppImage/type2-runtime) needs no library. The current [appimagetool](https://github.com/AppImage/appimagetool) uses it by itself. It replaces the one from AppImageKit, which is no longer developed. With the old one, users can install `libfuse2` (`libfuse2t64` since Ubuntu 24.04), or start the AppImage with `--appimage-extract-and-run`.
+
+## `linux-misleading-name`
+
+*warning.* The name of a package or a file promises another processor than the program is for, such as `tool-linux-arm64.tar.gz` with a program for x86-64. It stops with "Exec format error" on the computers that the package is meant for. Usually, the build compiled for its own processor, or packed the wrong file.
+
+Name the target, for example with `cargo build --target aarch64-unknown-linux-gnu` or `GOARCH=arm64`, and pack the files that belong to it. With `--contains linux-arm64`, `crossbin check` reports an error if there is no program for it, whatever the name is.
+
+Which names Crossbin knows, and when it reports nothing, is explained for [`win-misleading-name`](#win-misleading-name).
 
 ## `linux-executable-stack`
 

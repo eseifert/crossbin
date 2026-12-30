@@ -81,6 +81,8 @@ impl Facts {
 
 const NAMED: usize = 3;
 
+pub(crate) const MISLEADING_NAME: &str = "linux-misleading-name";
+
 pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
     match FileKind::parse(data)? {
         FileKind::Elf32 => read_file::<elf::FileHeader32<Endianness>>(data),

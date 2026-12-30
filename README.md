@@ -57,6 +57,7 @@ Crossbin recognises programs made with Rust, Go, Visual C++ and MinGW, and print
 - programs for Linux that need a newer C or C++ library than older distributions have, or a system with musl or Nix
 - macOS and Linux libraries that exist only on the build machine, for example from Homebrew
 - libraries in the package that do not fit: for another processor, from another version, or older than the compiler
+- packages and programs whose name promises another processor than they are for, as a warning
 - Qt programs without the plugin that they need to start
 - macOS files without a signature, or changed after they were signed, which Macs with Apple silicon refuse to run
 - Linux libraries that new versions of glibc, or ARM systems with large memory pages, refuse to load

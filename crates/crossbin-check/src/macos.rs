@@ -937,10 +937,8 @@ fn read_signer(signature: &CodeSignature<'_>, found: &mut Facts) {
     let rights = blobs.find(|blob| blob.slot() == macho::CSSLOT_ENTITLEMENTS);
     let rights = rights.map_or(&[][..], |blob| blob.contents());
     let may = |right: &str| memmem::find(rights, right.as_bytes()).is_some();
-    // The second one is only in programs that developers want to look into.
     found.own_team_only = flags.intersects(macho::CS_RUNTIME | macho::CS_REQUIRE_LV)
-        && !may("com.apple.security.cs.disable-library-validation")
-        && !may("com.apple.security.get-task-allow");
+        && !may("com.apple.security.cs.disable-library-validation");
 }
 
 /// Compares the file with the hashes of its pages in the signature.

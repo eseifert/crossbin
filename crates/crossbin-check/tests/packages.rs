@@ -243,6 +243,10 @@ fn notices_libraries_of_another_team() {
     // Nobody signed any of them with a certificate.
     let nobody = ("main", main((RUNTIME, "", "")));
     assert_eq!(check(&[nobody, a("")]), refused());
+    // Xcode adds this for debuggers, which changes nothing.
+    let debug = "<key>com.apple.security.get-task-allow</key><true/>";
+    let nobody = ("main", main((RUNTIME, "", debug)));
+    assert_eq!(check(&[nobody, a("")]), refused());
     // Through another library.
     let through = library("a.dylib", "ONE", &["@loader_path/b.dylib"]);
     let b = ("b.dylib", library("b.dylib", "TWO", &[]));

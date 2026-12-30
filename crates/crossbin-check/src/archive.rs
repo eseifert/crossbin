@@ -340,11 +340,17 @@ fn each_in_deb(mut data: impl BufRead, budget: &Budget, visit: Visit<'_>) -> Res
 }
 
 fn each_in_tar(data: impl Read, budget: &Budget, visit: Visit<'_>) -> Result<(), Error> {
-    let mut tar = tar::Archive::new(budget.meter(data));
+    let left = Cell::new(u64::MAX);
+    let mut tar = tar::Archive::new(Limited {
+        data: budget.meter(data),
+        left: &left,
+    });
     let mut entries = tar.entries()?;
     loop {
         // A name can be as long as a file, and would be in memory as a whole.
-        let entry = budget.for_name(|| entries.next());
+        left.set(1 << 20);
+        let entry = entries.next();
+        left.set(u64::MAX);
         let Some(entry) = entry else {
             return Ok(());
         };
@@ -381,12 +387,28 @@ fn each_in_tar(data: impl Read, budget: &Budget, visit: Visit<'_>) -> Result<(),
     }
 }
 
+/// Data of which only a part may be read. The budget cannot do this for names, as it also
+/// counts packed data: Zstandard reads megabytes before it returns the first byte.
+struct Limited<'a, R> {
+    data: R,
+    left: &'a Cell<u64>,
+}
+
+impl<R: Read> Read for Limited<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.data.read(buffer)?;
+        self.left.set(self.left.get().saturating_sub(count as u64));
+        match self.left.get() {
+            0 => Err(io::Error::other(too_much())),
+            _ => Ok(count),
+        }
+    }
+}
+
 /// How much a package may contain, together with all packages inside. Some
 /// kilobytes can unpack to more than any computer can hold.
 pub(crate) struct Budget {
     bytes: Cell<u64>,
-    /// What is left for the name that is being read.
-    name: Cell<Option<u64>>,
     files: Cell<u32>,
     /// What is left for everything that stays in memory until the end.
     memory: Cell<u64>,
@@ -398,7 +420,6 @@ impl Budget {
     pub fn new(size: u64) -> Self {
         Self {
             bytes: Cell::new((1 << 30) + size.saturating_mul(100)),
-            name: Cell::new(None),
             files: Cell::new(1_000_000),
             memory: Cell::new(1 << 28),
         }
@@ -406,13 +427,6 @@ impl Budget {
 
     pub fn meter<R: Read>(&self, data: R) -> Metered<'_, R> {
         Metered { data, budget: self }
-    }
-
-    fn for_name<T>(&self, read: impl FnOnce() -> T) -> T {
-        self.name.set(Some(1 << 20));
-        let result = read();
-        self.name.set(None);
-        result
     }
 
     pub fn file(&self) -> Result<(), Error> {
@@ -435,10 +449,9 @@ impl Budget {
 
     /// Counts what was unpacked, whether somebody reads it or not.
     pub fn spend(&self, count: usize) -> Result<(), Error> {
-        let after = |left: u64| left.saturating_sub(count as u64);
-        self.bytes.set(after(self.bytes.get()));
-        self.name.set(self.name.get().map(after));
-        if self.bytes.get() == 0 || self.name.get() == Some(0) || self.memory.get() == 0 {
+        self.bytes
+            .set(self.bytes.get().saturating_sub(count as u64));
+        if self.bytes.get() == 0 || self.memory.get() == 0 {
             return Err(too_much());
         }
         Ok(())
@@ -560,6 +573,35 @@ mod tests {
             1 << 23,
         );
         assert_eq!((names.len(), complete), (0, false));
+    }
+
+    #[test]
+    fn reads_packages_that_are_unpacked_far_ahead() {
+        let content = vec![0; 3 << 20];
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        tar.append_data(&mut header, "a", &content[..]).unwrap();
+        let tar = tar.into_inner().unwrap();
+        // Not compressed at all. The last byte stands for a window of 4 MB.
+        let mut data = b"\x28\xb5\x2f\xfd\0\x60".to_vec();
+        for block in tar.chunks(1 << 17) {
+            data.extend(&((block.len() as u32) << 3).to_le_bytes()[..3]);
+            data.extend(block);
+        }
+        data.extend([1, 0, 0]);
+
+        // It is in another package, which counts what is read from it.
+        let budget = Budget::new(0);
+        let mut names = 0;
+        Archive::Tar(Compression::Zstd)
+            .each_file(
+                Source::Stream(&mut budget.meter(&data[..])),
+                &budget,
+                &mut |_, _| names += 1,
+            )
+            .unwrap();
+        assert_eq!(names, 1);
     }
 
     #[test]

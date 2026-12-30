@@ -21,7 +21,7 @@ use crate::{
     image,
     linux::glibc_version,
     manifest::{self, Manifest},
-    msi, pyinstaller,
+    msi, names, pyinstaller,
 };
 
 /// Binaries that are installed together.
@@ -99,7 +99,7 @@ impl Package {
     }
 
     /// Notes what the small files say that describe others.
-    fn read_text(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
+    fn read_text(&mut self, path: &Path, data: &mut dyn Read, budget: &Budget) -> io::Result<()> {
         if self.name.as_ref().is_some_and(|name| is_deb(name)) && path.ends_with(CONTROL) {
             let mut control = Vec::new();
             data.take(1 << 20).read_to_end(&mut control)?;
@@ -128,7 +128,7 @@ impl Package {
             self.needs_wheels = needs_wheels(&String::from_utf8_lossy(&metadata));
         }
         self.read_app(path, data)?;
-        self.read_manifest(path, data)
+        self.read_manifest(path, data, budget)
     }
 
     /// Notes what `Info.plist` says, if `path` is that of an app.
@@ -147,13 +147,22 @@ impl Package {
     }
 
     /// Notes what a manifest of Windows says, if `path` is one.
-    fn read_manifest(&mut self, path: &Path, data: &mut dyn Read) -> io::Result<()> {
+    fn read_manifest(
+        &mut self,
+        path: &Path,
+        data: &mut dyn Read,
+        budget: &Budget,
+    ) -> io::Result<()> {
         if is_manifest(path) {
             let mut xml = Vec::new();
             data.take(manifest::LARGEST).read_to_end(&mut xml)?;
-            if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+            let manifest = Manifest::parse(&xml);
+            let size = names::size(manifest.needs.iter().chain(&manifest.files));
+            if let (Some(dir), Some(name)) = (path.parent(), path.file_name())
+                && budget.keep(size)
+            {
                 let place = (dir.to_owned(), lower(name));
-                self.manifests.insert(place, Manifest::parse(&xml));
+                self.manifests.insert(place, manifest);
             }
         }
         Ok(())
@@ -466,6 +475,9 @@ impl Found {
         let Some((mut program, data)) = file else {
             return;
         };
+        if budget.is_some_and(|budget| !budget.keep(program.size())) {
+            return;
+        }
         let can_open = |archive: &mut pyinstaller::Archive| depth <= DEEPEST && !archive.incomplete;
         let Some(archive) = program.inside.take_if(can_open) else {
             return package.binaries.push(program);
@@ -492,11 +504,19 @@ impl Found {
         let mut files = BTreeSet::new();
         let first = self.packages.len();
         let package_path = &package.root.clone().unwrap_or_default();
+        let start: PathBuf = package_path.components().collect();
         let result = contents.each_file(budget, &mut |name, data| {
+            // For the set of files and what belongs to it.
+            const MORE: usize = 100;
+            if !budget.keep(start.as_os_str().len() + name.as_os_str().len() + MORE) {
+                return;
+            }
             let inside = name
                 .components()
                 .filter(|c| matches!(c, Component::Normal(_)));
-            let path = with_slashes(package_path.components().chain(inside).collect());
+            let mut path = start.clone();
+            path.extend(inside);
+            let path = with_slashes(path);
             // The program at the beginning of an AppImage has no name of its own.
             let is_itself = path == *package_path;
             if let Some(data) = data {
@@ -510,7 +530,7 @@ impl Found {
                     None if is_package(&path) && !is_itself => {
                         self.unopened.push(path.clone());
                     }
-                    None => match package.read_text(&path, data) {
+                    None => match package.read_text(&path, data, budget) {
                         Ok(()) => match read(&path, data, LARGEST_IN_ARCHIVE) {
                             Ok(file) => self.add(file, &mut package, Some(budget), depth + 1),
                             Err(e) => self.failures.push((path.clone(), e)),
@@ -521,7 +541,7 @@ impl Found {
             }
             files.insert(path);
         });
-        match result {
+        match result.and_then(|()| budget.check()) {
             Ok(()) => {}
             Err(Error::Unopened) => self.unopened.push(package_path.clone()),
             Err(e) => self.failures.push((package_path.clone(), e)),
@@ -597,6 +617,39 @@ fn is_package(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_if_a_package_needs_too_much_memory() {
+        let mut tar = tar::Builder::new(Vec::new());
+        for name in ["a", "b"] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(0);
+            tar.append_data(&mut header, name, io::empty()).unwrap();
+        }
+        let tar = tar.into_inner().unwrap();
+        // What is left is enough for no file, for one, and for both.
+        for (left, files) in [(50, 0), (150, 1), (1000, 2)] {
+            let budget = Budget::new(0);
+            assert!(budget.keep((1 << 28) - left));
+            let mut found = Found::default();
+            let mut data = &tar[..];
+            let contents = Contents::Archive(
+                Archive::Tar(crate::archive::Compression::None),
+                Source::Stream(&mut data),
+            );
+            found.open_package(
+                Package::of_archive(Path::new("a.tar")),
+                contents,
+                &budget,
+                0,
+            );
+            assert_eq!(
+                found.packages[0].files.as_ref().map(BTreeSet::len),
+                Some(files)
+            );
+            assert_eq!(found.failures.len(), usize::from(files < 2));
+        }
+    }
 
     #[test]
     fn knows_whether_a_wheel_needs_others() {

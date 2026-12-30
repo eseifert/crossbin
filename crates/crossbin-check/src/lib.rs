@@ -438,6 +438,16 @@ enum Facts {
 }
 
 impl Binary {
+    /// About how much memory it needs, without its path.
+    fn size(&self) -> usize {
+        size_of::<Self>()
+            + match &self.facts {
+                Facts::Windows(facts) => facts.size(),
+                Facts::MacOs(parts) => parts.iter().map(|(_, facts)| facts.size()).sum(),
+                Facts::Linux(facts) => facts.size(),
+            }
+    }
+
     fn parse(path: &Path, data: &[u8]) -> Result<Self, Error> {
         let identity = identify(data).ok_or(Error::Unsupported)?;
         let mut upx = is_upx(data);

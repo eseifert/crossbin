@@ -90,7 +90,7 @@ Errors come before warnings. Among them, problems of programs come first, along 
 
 `crossbin check` never runs the files that it checks, and writes nothing but its report. It is meant to survive files that somebody damaged or built to do harm:
 
-- It unpacks only into memory, and gives up if a package grows to more than a hundred times its size and 1 GB. It needs little more than the size of the largest program or library as memory, at most about 1 GB for files in packages.
+- It unpacks only into memory, and gives up if a package grows to more than a hundred times its size and 1 GB. It needs little more than the size of the largest program or library as memory, at most about 1 GB for files in packages. It also gives up if the names of all files, and what they name themselves, need more than 256 MB. LibreOffice, one of the largest packages, needs 34 MB.
 - It gives up on files that name more than 2,000 libraries, for example, or whose names are much longer than the file because many entries share them, and says so.
 - Names of files, libraries and functions can contain anything. The text shows control characters as `\u{1b}`, for example, and lines to copy have quotes where a shell needs them. The JSON output has the exact names.
 

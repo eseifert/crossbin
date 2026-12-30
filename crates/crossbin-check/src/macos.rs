@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     Binary, Error, Finding, Fix, Format, Needs, Options, Report, Severity, Toolchain, Version,
     arch_name, libcxx,
-    names::{Limit, Names, check_number},
+    names::{self, Limit, Names, check_number},
     package::Package,
     qt, shell_word, shorten,
 };
@@ -54,6 +54,18 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
+    /// About how much memory it needs.
+    pub fn size(&self) -> usize {
+        let dylibs = self.dylibs.iter().map(|dylib| {
+            size_of::<Dylib>() + names::size(&dylib.symbols) + names::size([&dylib.path])
+        });
+        size_of::<Self>()
+            + dylibs.sum::<usize>()
+            + self.exports.as_ref().map_or(0, Names::size)
+            + names::size(&self.rpaths)
+            + names::size(self.recent.iter().map(|(_, name)| name))
+    }
+
     /// The libraries without which the binary does not start.
     pub fn linked(&self) -> impl Iterator<Item = &str> {
         let dylibs = self.dylibs.iter().filter(|dylib| !dylib.optional);

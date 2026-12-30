@@ -19,7 +19,7 @@ use crate::{
     Binary, Error, Finding, Fix, Format, Gap, Needs, Options, Report, Severity, Toolchain, Version,
     distributions,
     host::Host,
-    names::{Limit, check_number},
+    names::{self, Limit, check_number},
     package::{Package, normalize},
     qt,
 };
@@ -62,6 +62,21 @@ struct Wanted {
     /// Some of the functions that need it, and how many there are.
     functions: Vec<String>,
     count: usize,
+}
+
+impl Facts {
+    /// About how much memory it needs.
+    pub fn size(&self) -> usize {
+        let wanted = self.wanted.iter().map(|wanted| {
+            size_of::<Wanted>()
+                + names::size(&wanted.functions)
+                + names::size([&wanted.library, &wanted.version])
+        });
+        wanted.sum::<usize>()
+            + names::size(&self.needed)
+            + names::size(&self.rpaths)
+            + names::size(&self.offers)
+    }
 }
 
 const NAMED: usize = 3;

@@ -344,6 +344,8 @@ pub(crate) struct Budget {
     /// What is left for the name that is being read.
     name: Cell<Option<u64>>,
     files: Cell<u32>,
+    /// What is left for everything that stays in memory until the end.
+    memory: Cell<u64>,
 }
 
 impl Budget {
@@ -354,6 +356,7 @@ impl Budget {
             bytes: Cell::new((1 << 30) + size.saturating_mul(100)),
             name: Cell::new(None),
             files: Cell::new(1_000_000),
+            memory: Cell::new(1 << 28),
         }
     }
 
@@ -371,7 +374,15 @@ impl Budget {
     pub fn file(&self) -> Result<(), Error> {
         let left = self.files.get().checked_sub(1);
         self.files.set(left.ok_or_else(too_much)?);
-        Ok(())
+        self.check()
+    }
+
+    /// Whether so many bytes can stay in memory. Otherwise, every check fails from now on.
+    /// Small packages can contain endless names. LibreOffice needs an eighth.
+    pub fn keep(&self, count: usize) -> bool {
+        self.memory
+            .set(self.memory.get().saturating_sub(count as u64));
+        self.memory.get() > 0
     }
 
     pub fn check(&self) -> Result<(), Error> {
@@ -383,7 +394,7 @@ impl Budget {
         let after = |left: u64| left.saturating_sub(count as u64);
         self.bytes.set(after(self.bytes.get()));
         self.name.set(self.name.get().map(after));
-        if self.bytes.get() == 0 || self.name.get() == Some(0) {
+        if self.bytes.get() == 0 || self.name.get() == Some(0) || self.memory.get() == 0 {
             return Err(too_much());
         }
         Ok(())

@@ -20,7 +20,7 @@ use crate::{
     Version, arch_name,
     host::Host,
     manifest::{self, Manifest},
-    names::{Limit, Names, check_number},
+    names::{self, Limit, Names, check_number},
     qt, shorten,
 };
 
@@ -64,6 +64,16 @@ struct Imported {
 }
 
 impl Facts {
+    /// About how much memory it needs.
+    pub fn size(&self) -> usize {
+        let imports = self.imports.iter().map(|import| {
+            size_of::<Imported>() + names::size(&import.functions) + names::size([&import.dll])
+        });
+        imports.sum::<usize>()
+            + self.exports.as_ref().map_or(0, Names::size)
+            + names::size(self.assemblies.iter().flatten())
+    }
+
     /// The DLLs without which the file does not start.
     pub fn linked(&self) -> impl Iterator<Item = &str> {
         let imports = self.imports.iter().filter(|import| !import.delayed);

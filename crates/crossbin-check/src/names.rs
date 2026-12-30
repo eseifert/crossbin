@@ -29,6 +29,10 @@ impl Names {
         Ok(Self(hashes))
     }
 
+    pub fn size(&self) -> usize {
+        size_of_val(&*self.0)
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         self.0.binary_search(&hash(name)).is_ok()
     }
@@ -38,6 +42,16 @@ fn hash(name: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     name.hash(&mut hasher);
     hasher.finish()
+}
+
+/// About how much memory a list of names needs.
+pub(crate) fn size<'a>(names: impl IntoIterator<Item = &'a String>) -> usize {
+    /// Of an allocation.
+    const MORE: usize = 16;
+    let names = names.into_iter();
+    names
+        .map(|name| size_of::<String>() + name.len() + MORE)
+        .sum()
 }
 
 /// Stops at more text than real files have. In a hostile one, a million

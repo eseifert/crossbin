@@ -180,6 +180,38 @@ fn notices_programs_that_nobody_can_start() {
 }
 
 #[test]
+fn notices_apps_that_are_only_signed_in_part() {
+    let signed = || macho::build(X86_64, &[macho::versions(11, 14), macho::signature()]);
+    let unsigned = || macho::build(X86_64, &[macho::versions(11, 14)]);
+    let found = |files: &[File<'_>]| {
+        let mut found = found(files);
+        found.retain(|(_, _, severity)| *severity != Severity::Info);
+        found
+    };
+    let main = "A.app/Contents/MacOS/a";
+    let info = ("A.app/Contents/Info.plist", b"<plist/>".to_vec());
+    let seal = ("A.app/Contents/_CodeSignature/CodeResources", Vec::new());
+    let finding = |path| expect(path, "mac-unsealed-app", Severity::Warning);
+
+    let files = [info.clone(), (main, signed())];
+    let path = "a.zip/A.app/Contents/MacOS/a";
+    assert_eq!(found(&[("a.zip", zip(&files))]), [finding(path)]);
+    // The same on disk.
+    assert_eq!(found(&files), [finding(main)]);
+
+    let fine = |files: &[File<'_>]| assert_eq!(found(&[("a.zip", zip(files))]), []);
+    fine(&[info.clone(), seal, (main, signed())]);
+    // Users may open an app without any signature.
+    fine(&[info.clone(), (main, unsigned())]);
+    let helper = "A.app/Contents/MacOS/helper";
+    fine(&[info.clone(), (main, unsigned()), (helper, signed())]);
+    // These are no apps, or not their main program.
+    fine(&[(main, signed())]);
+    fine(&[info, ("A.app/Contents/Resources/a", signed())]);
+    fine(&[("a", signed())]);
+}
+
+#[test]
 fn compares_names_with_processors() {
     let linux = || linux_program(elf::X86_64);
     let found = misleading(&[("tool-linux-arm64.tgz", tar_gz(&[("tool", linux())]))]);

@@ -142,6 +142,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`mac-missing-qt-plugin`](../crates/crossbin-check/RULES.md#mac-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`mac-duplicate-rpath`](../crates/crossbin-check/RULES.md#mac-duplicate-rpath) | error | The same rpath twice, which newer versions of macOS refuse |
 | [`mac-broken-signature`](../crates/crossbin-check/RULES.md#mac-broken-signature) | error | The file was changed after it was signed |
+| [`mac-unsealed-app`](../crates/crossbin-check/RULES.md#mac-unsealed-app) | warning | The main program of an app is signed, but not the app as a whole, so macOS calls it damaged |
 | [`mac-unsigned`](../crates/crossbin-check/RULES.md#mac-unsigned) | error | arm64 code without a signature |
 | [`linux-glibc-too-new`](../crates/crossbin-check/RULES.md#linux-glibc-too-new) | error, warning | The file needs a newer glibc than the oldest that has to work |
 | [`linux-libstdcxx-too-new`](../crates/crossbin-check/RULES.md#linux-libstdcxx-too-new) | error | The file needs a newer C++ library than old systems have |

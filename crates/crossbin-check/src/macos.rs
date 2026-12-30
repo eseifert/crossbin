@@ -172,6 +172,31 @@ pub(crate) struct Surroundings<'a> {
     pub usual: Option<Version>,
 }
 
+impl Surroundings<'_> {
+    /// Whether the binary is where the main program of an app is, and nobody has signed
+    /// the app as a whole.
+    fn is_unsealed_app(&self, arch: &str) -> bool {
+        let Some(app) = self.dir.ancestors().nth(2).filter(|app| {
+            self.dir.ends_with("Contents/MacOS") && app.extension().is_some_and(|e| e == "app")
+        }) else {
+            return false;
+        };
+        let has = |file| self.package.exists(&app.join("Contents").join(file));
+        // Without its description, it is only a part of an app.
+        if !has("Info.plist") || has("_CodeSignature/CodeResources") {
+            return false;
+        }
+        // One without a signature may be the main program.
+        let mut others = self.package.binaries.iter();
+        !others.any(|other| {
+            !self.package.may_search(1)
+                || other.dir() == self.dir
+                    && (other.macos(arch))
+                        .is_some_and(|facts| facts.program && facts.signature == Signature::Missing)
+        })
+    }
+}
+
 /// What the programs of a package have in common for its libraries.
 #[derive(Default)]
 pub(crate) struct Programs<'a> {
@@ -372,6 +397,18 @@ pub(crate) fn judge(
                 Some(sign()),
             );
         }
+        // Without any signature, users may still open the app in spite of a warning.
+        Signature::Present if facts.program && around.is_unsealed_app(arch) => add(
+            "mac-unsealed-app",
+            Severity::Warning,
+            "is signed, but the app around it is not; after a download, macOS says that the app \"is damaged and can't be opened\"".into(),
+            Some("sign the whole app; even without a certificate, users can then allow it in the settings of macOS"),
+            Some(Fix {
+                toolchain: None,
+                how: "run this as the last step, or `codesign -f --deep -s - MyApp.app` on macOS",
+                line: "rcodesign sign MyApp.app".into(),
+            }),
+        ),
         Signature::Missing | Signature::Present => {}
     }
 

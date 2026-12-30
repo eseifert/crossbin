@@ -232,6 +232,14 @@ Which names Crossbin knows, and when it reports nothing, is explained for [`win-
 
 *error.* The program uses Qt, and the package has Qt's libraries, but not the plugin `libqcocoa.dylib`. Qt loads it by itself when the program starts, so no file mentions it. [`macdeployqt`](https://doc.qt.io/qt-6/macos-deployment.html) from Qt copies it to `Contents/PlugIns/platforms` in the app, together with all libraries.
 
+## `mac-unsealed-app`
+
+*warning.* The main program of an app has a signature, but the app around it has none: `Contents/_CodeSignature/CodeResources` is missing. After a download, macOS says that the app "is damaged and can't be opened", and does not offer to open it anyway. On the computer where it was built, it starts.
+
+Usually, nobody has signed anything. For Macs with Apple silicon, the linker gives each program a signature without a certificate, because they do not run without it, but it knows nothing about the app. Sign the whole app after the last change, see [`mac-unsigned`](#mac-unsigned). It does not need a certificate: macOS then still warns about the unknown developer, but users can allow the app in the settings under "Privacy & Security". Tauri does this with `"signingIdentity": "-"`, and electron-builder with `identity: "-"`.
+
+An app without any signature, as for Macs with Intel processors, is not reported. Users can allow it in the same way.
+
 ## `mac-unsigned`
 
 *error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.

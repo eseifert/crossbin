@@ -49,11 +49,11 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
 - **Linux** programs and libraries, for all common processors.
-- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.msi`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, and of the `.rpm` files all but very old ones, which are packed with LZMA.
+- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.msi`, `.dmg`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, of the `.rpm` files all but very old ones, which are packed with LZMA, and of the `.dmg` files those with the file system HFS+, unless they are encrypted or compressed with LZFSE or ADC.
 - **Programs made with [PyInstaller](https://pyinstaller.org)**, also with `--onefile`, which puts Python and all libraries into the program.
 - **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
-Other installers, disk images (`.dmg`) and archives such as `.7z` have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
+Other installers and disk images, and archives such as `.7z`, have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
 Sometimes, Crossbin cannot see what a program needs. Then the report has a line `not checked`, and `needs` in the JSON output is empty:
 
@@ -488,7 +488,7 @@ If the job for one system fails or its files get lost, everything that is left c
 
 A system is `windows`, `macos` or `linux` with a processor, such as `linux-arm64`. The processors have the same names as in the report. Programs count, and libraries only in packages without programs for that system, such as wheels. So an ARM library that was left in a package for Intel does not count.
 
-Files that Crossbin cannot open, such as `.dmg`, do not count either. The message then says that some files were not checked. If a job only sees the files for one system, give it another file with `--config`, or name the system with `--contains`, which replaces the setting.
+Files that Crossbin cannot open, such as `.pkg`, do not count either. The message then says that some files were not checked. If a job only sees the files for one system, give it another file with `--config`, or name the system with `--contains`, which replaces the setting.
 
 ### Exceptions
 

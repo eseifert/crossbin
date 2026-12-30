@@ -36,14 +36,14 @@ Without these options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.
 
 Each problem comes with a hint. `crossbin explain RULE` tells more about it, with the settings for common compilers. The same text is [here](../crates/crossbin-check/RULES.md).
 
-**Disk images and installers** other than `.msi` files have to be unpacked first. 7-Zip opens `.dmg` files and installers made with NSIS. For Inno Setup, use `innoextract`:
+**Installers** other than `.msi` files have to be unpacked first. 7-Zip opens those made with NSIS. For Inno Setup, use `innoextract`:
 
 ```sh
 7z x -ounpacked mytool-setup.exe
 crossbin check unpacked
 ```
 
-For a `.dmg` file, add the option `-snld20`. Otherwise 7-Zip leaves out some symbolic links, and Crossbin may report libraries as missing.
+Crossbin opens most disk images for macOS itself, and says which ones it skips. 7-Zip also opens these. Add the option `-snld20`. Otherwise it leaves out some symbolic links, and Crossbin may report libraries as missing.
 
 ## Compare with the last release
 

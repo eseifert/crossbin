@@ -18,7 +18,7 @@ mkdir -p ~/.local/bin && curl -sSfL "https://github.com/eseifert/crossbin/releas
 ## Check
 
 1. Build the files that users get, in release mode.
-2. Check the whole directory or package, not single files, so that Crossbin sees which DLLs and libraries come along. It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.msi` and all common kinds of `.tar` itself, and looks into programs made with PyInstaller. Look up which systems the project promises to support, for example in its README, and name them. Without the options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.28, and accepts any macOS version:
+2. Check the whole directory or package, not single files, so that Crossbin sees which DLLs and libraries come along. It opens `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.msi`, most `.dmg` files and all common kinds of `.tar` itself, and looks into programs made with PyInstaller. Look up which systems the project promises to support, for example in its README, and name them. Without the options, Crossbin assumes Windows 10 1809 and, for Linux, glibc 2.28, and accepts any macOS version:
 
    ```sh
    crossbin check --min-windows 10.0.17763 --min-macos 11.0 --min-glibc 2.28 dist
@@ -38,7 +38,7 @@ mkdir -p ~/.local/bin && curl -sSfL "https://github.com/eseifert/crossbin/releas
 - `win-unknown-dll` and `linux-missing-library` are only warnings, but often a library that somebody forgot to ship. Find out where it comes from.
 - Problems of programs come first. `which no program links` often means a plugin, which users only miss when they need it. Do not ignore it without asking: the main feature can be a plugin, too.
 - `not checked` is not a mistake. Functions without a documented version mostly belong to the C runtime or are old, but a new one can hide among them. Look closer only if the program uses very new functions of Windows.
-- Files inside installers such as `setup.exe` and in packages listed as skipped (`.dmg`, `.7z`) were not checked at all. Unpack those into an empty directory, for example with `7z x`, and check that.
+- Files inside installers such as `setup.exe` and in packages listed as skipped (`.pkg`, `.7z`, some `.dmg`) were not checked at all. Unpack those into an empty directory, for example with `7z x`, and check that.
 - If the project has a file `crossbin.toml`, run Crossbin in the same directory, so that it knows the settings. `accepted` lists problems that the project knows, with the reason. `there is nothing for` means that the files for a system are missing.
 - Do not make errors disappear with `--ignore`, with an exception in `crossbin.toml`, or by raising `--min-windows`, `--min-macos` or `--min-glibc`, unless the user agrees. All of them change what is promised to users.
 - The text output is made for you. Use `--format json` only for scripts.

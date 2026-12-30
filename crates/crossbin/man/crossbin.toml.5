@@ -51,7 +51,7 @@ If the job for one system fails or its files get lost, everything that is left c
 .PP
 A system is \fBwindows\fR, \fBmacos\fR or \fBlinux\fR with a processor, such as \fBlinux\-arm64\fR\&. The processors have the same names as in the report. Programs count, and libraries only in packages without programs for that system, such as wheels. So an ARM library that was left in a package for Intel does not count.
 .PP
-Files that Crossbin cannot open, such as \fB\&.dmg\fR, do not count either. The message then says that some files were not checked. If a job only sees the files for one system, give it another file with \fB\-\-config\fR, or name the system with \fB\-\-contains\fR, which replaces the setting.
+Files that Crossbin cannot open, such as \fB\&.pkg\fR, do not count either. The message then says that some files were not checked. If a job only sees the files for one system, give it another file with \fB\-\-config\fR, or name the system with \fB\-\-contains\fR, which replaces the setting.
 .SS "Exceptions"
 An accepted problem does not change the exit code. The report still lists it, with the word \fBaccepted\fR and the reason, and so does the field \fBaccepted\fR of the JSON output. Unlike \fB\-\-ignore\fR, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
 .IP \(bu 2

@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 ## Unreleased
 
+- `crossbin check` and `compare` open disk images for macOS (`.dmg`) with the file system HFS+, which most projects use.
 - New rule `linux-cpu-too-new`: glibc refuses to load a file on older processors. Many programs built on GitHub's `ubuntu-latest` need AVX2 since November 2026, mostly without intention.
 - New rules `linux-not-executable` and `mac-not-executable`: nobody can start a program after unpacking, because its package lost the mark for this.
 - New rule `mac-library-validation`: a program with the hardened runtime needs a library that another team has signed, so macOS refuses to load it.

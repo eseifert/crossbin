@@ -586,6 +586,7 @@ fn tells_what_it_did_not_open() {
     let files = [
         ("a.dll", library()),
         ("mytool.dmg", b"koly".to_vec()),
+        ("mytool.pkg", b"xar!".to_vec()),
         (
             "b.zip",
             zip(&[("c.dll", library()), ("Setup.MSI", vec![0])]),
@@ -598,10 +599,10 @@ fn tells_what_it_did_not_open() {
         .map(|file| file.strip_prefix(dir.path()).unwrap().to_str().unwrap())
         .map(|file| file.replace('\\', "/"))
         .collect();
-    assert_eq!(unopened, ["b.zip/Setup.MSI", "mytool.dmg"]);
+    assert_eq!(unopened, ["b.zip/Setup.MSI", "mytool.dmg", "mytool.pkg"]);
     assert_eq!((checked.reports.len(), checked.failures.len()), (2, 0));
 
-    let checked = check_all(&dir.path().join("mytool.dmg"), &Options::default());
+    let checked = check_all(&dir.path().join("mytool.pkg"), &Options::default());
     assert!(matches!(checked.failures[..], [(_, Error::Unopened)]));
     let checked = check_all(&dir.path().join("notes.txt"), &Options::default());
     assert!(matches!(checked.failures[..], [(_, Error::Unsupported)]));

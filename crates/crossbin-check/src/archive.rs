@@ -21,7 +21,7 @@ use ruzstd::decoding::{
     errors::{FrameDecoderError, ReadFrameHeaderError},
 };
 
-use crate::{Error, msi, rpm, sparse::Sparse, squashfs::Squashfs};
+use crate::{Error, dmg, msi, rpm, sparse::Sparse, squashfs::Squashfs};
 
 /// Gets the name of each file, and what the package has of it.
 pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Item<'_>);
@@ -58,6 +58,7 @@ pub(crate) const LARGEST_IN_MEMORY: u64 = 1 << 28;
 pub(crate) enum Archive {
     AppImage,
     Deb,
+    Dmg,
     Gem,
     Msi,
     Rpm,
@@ -203,6 +204,7 @@ impl Archive {
         match name.rsplit_once('.')?.1 {
             "appimage" => Some(Self::AppImage),
             "deb" => Some(Self::Deb),
+            "dmg" => Some(Self::Dmg),
             "gem" => Some(Self::Gem),
             "msi" => Some(Self::Msi),
             "rpm" => Some(Self::Rpm),
@@ -231,6 +233,7 @@ impl Archive {
                 }
                 Err(Error::Malformed("no data.tar.gz inside".into()))
             }
+            Self::Dmg => dmg::each_file(source.seek()?, budget, visit),
             Self::Msi => msi::each_file(source.seek()?, budget, visit),
             Self::Rpm => rpm::each_file(source.read(), budget, visit),
             Self::Tar(compression) => each_in_tar(compression.unpack(source.read()), budget, visit),

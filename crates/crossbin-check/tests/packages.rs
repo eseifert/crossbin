@@ -212,6 +212,51 @@ fn notices_apps_that_are_only_signed_in_part() {
 }
 
 #[test]
+fn notices_libraries_of_another_team() {
+    const RUNTIME: u32 = 0x10000;
+    let main = |signer| {
+        let library = macho::path(macho::LOAD_DYLIB, "@executable_path/a.dylib");
+        let commands = [macho::versions(11, 14), library];
+        macho::signed(macho::build, X86_64, &commands, signer)
+    };
+    let library = |name: &str, team, needs: &[&str]| {
+        let mut commands = vec![macho::versions(11, 14), macho::path(macho::ID_DYLIB, name)];
+        commands.extend(
+            needs
+                .iter()
+                .map(|path| macho::path(macho::LOAD_DYLIB, path)),
+        );
+        macho::signed(macho::library, X86_64, &commands, (0, team, ""))
+    };
+    let check = |files: &[File<'_>]| {
+        let mut found = found(files);
+        found.retain(|(_, _, severity)| *severity != Severity::Info);
+        found
+    };
+    let refused = || [expect("main", "mac-library-validation", Severity::Error)];
+    let a = |team| ("a.dylib", library("a.dylib", team, &[]));
+
+    let strict = || ("main", main((RUNTIME, "ONE", "")));
+    assert_eq!(check(&[strict(), a("ONE")]), []);
+    assert_eq!(check(&[strict(), a("TWO")]), refused());
+    assert_eq!(check(&[strict(), a("")]), refused());
+    // Nobody signed any of them with a certificate.
+    let nobody = ("main", main((RUNTIME, "", "")));
+    assert_eq!(check(&[nobody, a("")]), refused());
+    // Through another library.
+    let through = library("a.dylib", "ONE", &["@loader_path/b.dylib"]);
+    let b = ("b.dylib", library("b.dylib", "TWO", &[]));
+    assert_eq!(check(&[strict(), ("a.dylib", through), b]), refused());
+
+    // The program may load everything.
+    let lax = ("main", main((0, "ONE", "")));
+    assert_eq!(check(&[lax, a("TWO")]), []);
+    let right = "<key>com.apple.security.cs.disable-library-validation</key><true/>";
+    let allowed = ("main", main((RUNTIME, "ONE", right)));
+    assert_eq!(check(&[allowed, a("TWO")]), []);
+}
+
+#[test]
 fn compares_names_with_processors() {
     let linux = || linux_program(elf::X86_64);
     let found = misleading(&[("tool-linux-arm64.tgz", tar_gz(&[("tool", linux())]))]);

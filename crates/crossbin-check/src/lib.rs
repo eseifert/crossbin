@@ -1042,6 +1042,7 @@ fn surroundings<'a>(
             },
         // Other programs do not help one that runs by itself.
         programs: programs.filter(|_| !is_program),
+        loads_python: is_program && binary.folder.is_some(),
         package,
     }
 }

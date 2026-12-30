@@ -4,13 +4,14 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     ffi::OsStr,
     path::Path,
 };
 
+use memchr::memmem;
 use object::{
-    Endianness, FileKind, macho,
+    BigEndian, Endianness, FileKind, macho,
     read::macho::{CodeSignature, ExportsTrieIterator, LoadCommandVariant, MachHeader, Nlist},
 };
 use sha2::{Digest, Sha256};
@@ -49,6 +50,10 @@ pub(crate) struct Facts {
     /// What it needs from the C++ library of macOS that not every version has.
     recent: Vec<(Version, String)>,
     signature: Signature,
+    /// The team whose certificate is behind the signature.
+    team: Option<String>,
+    /// macOS only lets the program load libraries of the same team.
+    own_team_only: bool,
     /// A program rather than a library.
     pub program: bool,
 }
@@ -66,6 +71,7 @@ impl Facts {
             + dylibs.sum::<usize>()
             + self.exports.as_ref().map_or(0, Names::size)
             + names::size(&self.rpaths)
+            + names::size(&self.team)
             + names::size(self.recent.iter().map(|(_, name)| name))
     }
 
@@ -170,6 +176,8 @@ pub(crate) struct Surroundings<'a> {
     pub promised: Option<(Version, Promise)>,
     /// The version from which on comparable binaries work.
     pub usual: Option<Version>,
+    /// The program was made with PyInstaller. It loads Python without any link to it.
+    pub loads_python: bool,
 }
 
 impl Surroundings<'_> {
@@ -412,6 +420,26 @@ pub(crate) fn judge(
         Signature::Missing | Signature::Present => {}
     }
 
+    let refused = refused(facts, arch, around);
+    if !refused.is_empty() {
+        add(
+            "mac-library-validation",
+            Severity::Error,
+            format!(
+                "has the hardened runtime, so macOS only lets it load libraries that the same team has signed, but not {}",
+                shorten(&refused)
+            ),
+            Some(
+                "sign everything with the same certificate, or, without one, leave out the hardened runtime",
+            ),
+            Some(Fix {
+                toolchain: None,
+                how: "or add this to the entitlements when you sign the program",
+                line: "<key>com.apple.security.cs.disable-library-validation</key><true/>".into(),
+            }),
+        );
+    }
+
     // macOS 15 and later. The first builds only refuse it from this SDK on, and
     // later ones only from newer SDKs on.
     if let Some((_, rpath)) = twice
@@ -516,6 +544,50 @@ pub(crate) fn judge(
         );
     }
     report.needs.push(needs);
+}
+
+/// The names of the libraries that a program needs at the start, but is not allowed to
+/// load, because somebody else has signed them.
+fn refused<'a>(facts: &'a Facts, arch: &str, around: &Surroundings<'a>) -> Vec<&'a str> {
+    if !facts.program || !facts.own_team_only {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut known = HashSet::new();
+    let python = around.package.binaries.iter().filter(|file| {
+        let name = file.path.file_name().unwrap_or_default();
+        let name = name.to_string_lossy();
+        around.loads_python && (name == "Python" || name.starts_with("libpython3"))
+    });
+    let mut open: Vec<&Binary> = python.collect();
+    let mut users = vec![facts];
+    loop {
+        while let Some(user) = users.pop() {
+            // Others are not in the package, whatever their names are.
+            for path in user.linked().filter(|path| path.starts_with('@')) {
+                let mut files = around.libraries.find(path, arch);
+                // With several of the same name, it is not clear which one counts.
+                if let (Some(file), None) = (files.next(), files.next()) {
+                    open.push(file);
+                }
+            }
+        }
+        let Some(file) = open.pop() else {
+            found.sort_unstable();
+            return found;
+        };
+        let Some(library) = file.macos(arch).filter(|_| known.insert(&file.path)) else {
+            continue;
+        };
+        // Without certificates, there are no teams, and macOS does not take this for the
+        // same one.
+        let is_same = facts.team.is_some() && facts.team == library.team;
+        if library.signature == Signature::Present && !is_same {
+            let name = file.path.file_name().and_then(OsStr::to_str);
+            found.extend(name);
+        }
+        users.push(library);
+    }
 }
 
 /// What a binary needs from the C++ library that the oldest macOS does not have,
@@ -730,7 +802,11 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
                 let place: &macho::LinkeditDataCommand<Endianness> = command.data()?;
                 found.signature = match place.code_signature(endian, data) {
                     Ok(signature) if is_outdated(&signature, data) => Signature::Outdated,
-                    _ => Signature::Present,
+                    Ok(signature) => {
+                        read_signer(&signature, &mut found);
+                        Signature::Present
+                    }
+                    Err(_) => Signature::Present,
                 };
             }
             macho::LC_VERSION_MIN_MACOSX => {
@@ -830,6 +906,28 @@ fn needed_symbols<Mach: MachHeader<Endian = Endianness>>(
 fn exports(trie: ExportsTrieIterator<'_>, limit: &mut Limit) -> Option<Names> {
     let names = trie.map(|export| export.map(|export| export.into_name()));
     Names::collect(names, limit).ok()
+}
+
+fn read_signer(signature: &CodeSignature<'_>, found: &mut Facts) {
+    /// Those of Apple have ten characters.
+    const LONGEST_TEAM: usize = 100;
+    let mut blobs = signature.blobs().flatten();
+    let Some(directory) = blobs.find_map(|blob| blob.code_directory().ok()?) else {
+        return;
+    };
+    let team = directory.team_id().ok().flatten();
+    let team = team.filter(|team| !team.is_empty() && team.len() <= LONGEST_TEAM);
+    found.team = team.map(|team| String::from_utf8_lossy(team).into_owned());
+
+    let flags = directory.header().flags.get(BigEndian);
+    let mut blobs = signature.blobs().flatten();
+    let rights = blobs.find(|blob| blob.slot() == macho::CSSLOT_ENTITLEMENTS);
+    let rights = rights.map_or(&[][..], |blob| blob.contents());
+    let may = |right: &str| memmem::find(rights, right.as_bytes()).is_some();
+    // The second one is only in programs that developers want to look into.
+    found.own_team_only = flags.intersects(macho::CS_RUNTIME | macho::CS_REQUIRE_LV)
+        && !may("com.apple.security.cs.disable-library-validation")
+        && !may("com.apple.security.get-task-allow");
 }
 
 /// Compares the file with the hashes of its pages in the signature.

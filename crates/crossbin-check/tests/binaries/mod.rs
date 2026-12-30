@@ -199,6 +199,54 @@ pub mod macho {
         command(0x1d, &[0; 8])
     }
 
+    /// What `build` makes, with a signature that has these flags, this team and these
+    /// entitlements.
+    pub fn signed(
+        build: fn(u32, &[Vec<u8>]) -> Vec<u8>,
+        cpu: u32,
+        commands: &[Vec<u8>],
+        (flags, team, entitlements): (u32, &str, &str),
+    ) -> Vec<u8> {
+        // The header, then an old version of the entry with a team, and no hashes.
+        let texts = format!("name\0{team}\0");
+        let team_place = if team.is_empty() { 0 } else { 52 + 5 };
+        let length = 52 + texts.len() as u32;
+        let old_hash = 20 << 24 | 1 << 16;
+        let words = [
+            0xfade_0c02,
+            length,
+            0x20200,
+            flags,
+            length,
+            52,
+            0,
+            0,
+            0,
+            old_hash,
+            0,
+            0,
+            team_place,
+        ];
+        let mut directory = words.map(u32::to_be_bytes).as_flattened().to_vec();
+        directory.extend(texts.bytes());
+        let mut rights = [0xfade_7171, 8 + entitlements.len() as u32]
+            .map(u32::to_be_bytes)
+            .as_flattened()
+            .to_vec();
+        rights.extend(entitlements.bytes());
+        let size = (28 + directory.len() + rights.len()) as u32;
+        let words = [0xfade_0cc0, size, 2, 0, 28, 5, 28 + directory.len() as u32];
+        let index = words.map(u32::to_be_bytes);
+
+        let place = build(cpu, &[commands, &[signature()]].concat()).len() as u32;
+        let command = command(0x1d, [place, size].map(u32::to_le_bytes).as_flattened());
+        let mut file = build(cpu, &[commands, &[command]].concat());
+        file.extend(index.as_flattened());
+        file.extend(directory);
+        file.extend(rights);
+        file
+    }
+
     /// A command that carries a path at the given offset.
     pub fn path(id: u32, path: &str) -> Vec<u8> {
         let offset: u32 = if id == RPATH { 12 } else { 24 };

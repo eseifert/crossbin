@@ -232,6 +232,20 @@ Which names Crossbin knows, and when it reports nothing, is explained for [`win-
 
 *error.* The program uses Qt, and the package has Qt's libraries, but not the plugin `libqcocoa.dylib`. Qt loads it by itself when the program starts, so no file mentions it. [`macdeployqt`](https://doc.qt.io/qt-6/macos-deployment.html) from Qt copies it to `Contents/PlugIns/platforms` in the app, together with all libraries.
 
+## `mac-library-validation`
+
+*error.* The program has a signature with the hardened runtime. macOS then only lets it load libraries that the same team has signed, and one that it needs at the start is signed by somebody else, or without a certificate. It ends with "Library not loaded" and "mapping process and mapped file (non-platform) have different Team IDs".
+
+Often, only the program was signed, and the libraries in the package still have the signatures of the projects where they come from. Sign everything with the same certificate, first the libraries, then the program, and the app last. Without a certificate, there is no team, so macOS refuses even libraries that are signed in the same way: then leave out the hardened runtime, which is `--options runtime` of `codesign`. Only Apple's notarisation needs it.
+
+If the program also has to load libraries of others, such as plugins, sign it with an entitlement that turns off this check:
+
+```xml
+<key>com.apple.security.cs.disable-library-validation</key><true/>
+```
+
+Crossbin follows the links between the files of the package. In programs made with PyInstaller, it also looks at the library of Python. It does not know which plugins a program loads later.
+
 ## `mac-unsealed-app`
 
 *warning.* The main program of an app has a signature, but the app around it has none: `Contents/_CodeSignature/CodeResources` is missing. After a download, macOS says that the app "is damaged and can't be opened", and does not offer to open it anyway. On the computer where it was built, it starts.

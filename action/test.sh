@@ -72,7 +72,8 @@ if $windows; then
 fi
 if [[ -f $work/linux ]]; then
   expect 1 "linux-glibc-too-new" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.1 action/check.sh
-  expect 0 "no problems found" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.99 action/check.sh
+  # The compiler of newer Ubuntus on GitHub builds for newer processors only.
+  expect 0 "no problems found" INPUT_PATHS="$work/linux" INPUT_MIN_GLIBC=2.99 INPUT_IGNORE=linux-cpu-too-new action/check.sh
 fi
 if [[ -f $work/macos ]]; then
   expect 1 "mac-min-version" INPUT_PATHS="$work/macos" INPUT_MIN_MACOS=11.0 action/check.sh

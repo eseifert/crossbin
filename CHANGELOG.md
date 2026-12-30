@@ -9,6 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rule `mac-library-validation`: a program with the hardened runtime needs a library that another team has signed, so macOS refuses to load it.
 - New rule `mac-unsealed-app`: macOS says that an app is damaged, because only its main program is signed.
 - `crossbin check` warns if a name promises another processor than the program is for, as in `tool-linux-arm64.tar.gz` with a program for x86-64.
+- `crossbin check` skips files for iOS and similar systems. Before, it judged them like those for macOS.
 - `crossbin check` and `compare` skip static libraries for macOS with several processors, as they do with others. Before, they called them damaged.
 
 ## 0.7.0 (2026-12-30)

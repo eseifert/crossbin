@@ -793,6 +793,7 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
         ..Facts::default()
     };
     let mut symbols = Vec::new();
+    let (mut for_macos, mut for_others) = (false, false);
     // Together for all commands, as a hostile file can have each of them endlessly.
     let limit = &mut Limit::of(data);
     let mut commands = header.load_commands(endian, data, 0)?;
@@ -813,16 +814,24 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
                 let minimum: &macho::VersionMinCommand<Endianness> = command.data()?;
                 found.minimum = Some(version(minimum.version.get(endian)));
                 found.sdk = Some(version(minimum.sdk.get(endian)));
+                for_macos = true;
             }
+            macho::LC_VERSION_MIN_IPHONEOS
+            | macho::LC_VERSION_MIN_TVOS
+            | macho::LC_VERSION_MIN_WATCHOS => for_others = true,
             _ => {}
         }
         match command.variant()? {
-            LoadCommandVariant::BuildVersion(build, _)
-                if build.platform.get(endian) == macho::PLATFORM_MACOS =>
-            {
-                found.minimum = Some(version(build.minos.get(endian)));
-                found.sdk = Some(version(build.sdk.get(endian)));
-            }
+            LoadCommandVariant::BuildVersion(build, _) => match build.platform.get(endian) {
+                macho::PLATFORM_MACOS => {
+                    found.minimum = Some(version(build.minos.get(endian)));
+                    found.sdk = Some(version(build.sdk.get(endian)));
+                    for_macos = true;
+                }
+                // Programs for iPads that also run on macOS.
+                macho::PLATFORM_MACCATALYST => for_macos = true,
+                _ => for_others = true,
+            },
             LoadCommandVariant::IdDylib(dylib) => {
                 found.install_name = Some(text(command.string(endian, dylib.dylib.name)?));
             }
@@ -856,6 +865,10 @@ fn read_file<Mach: MachHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts
             }
             _ => {}
         }
+    }
+    // For iOS, for example.
+    if for_others && !for_macos {
+        return Err(Error::Unsupported);
     }
     check_number(&found.dylibs, "libraries")?;
     check_number(&found.rpaths, "rpaths")?;

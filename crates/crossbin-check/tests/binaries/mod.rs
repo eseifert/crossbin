@@ -190,7 +190,12 @@ pub mod macho {
 
     /// The oldest macOS version and that of the SDK.
     pub fn versions(major: u32, sdk: u32) -> Vec<u8> {
-        let words = [1, major << 16, sdk << 16, 0].map(u32::to_le_bytes);
+        for_platform(1, major, sdk)
+    }
+
+    /// The same for another system of Apple.
+    pub fn for_platform(platform: u32, major: u32, sdk: u32) -> Vec<u8> {
+        let words = [platform, major << 16, sdk << 16, 0].map(u32::to_le_bytes);
         command(0x32, words.as_flattened())
     }
 

@@ -257,6 +257,21 @@ fn notices_libraries_of_another_team() {
 }
 
 #[test]
+fn skips_files_for_ios() {
+    let ios = macho::for_platform(2, 17, 18);
+    let file = |versions: &[Vec<u8>]| macho::build(X86_64, versions);
+    let count = |files: &[File<'_>]| {
+        let dir = directory(files);
+        let checked = check_all(dir.path(), &Options::default());
+        assert!(checked.failures.is_empty(), "{:?}", checked.failures);
+        checked.reports.len()
+    };
+    assert_eq!(count(&[("a", file(std::slice::from_ref(&ios)))]), 0);
+    // Some libraries are for both.
+    assert_eq!(count(&[("a", file(&[ios, macho::versions(11, 14)]))]), 1);
+}
+
+#[test]
 fn compares_names_with_processors() {
     let linux = || linux_program(elf::X86_64);
     let found = misleading(&[("tool-linux-arm64.tgz", tar_gz(&[("tool", linux())]))]);

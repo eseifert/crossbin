@@ -60,7 +60,7 @@ Sometimes, Crossbin cannot see what a program needs. Then the report has a line 
 - [UPX](https://upx.github.io) packs the whole program. Check it before you pack it.
 - A program made with PyInstaller can use the libraries inside of another one, if its `.spec` file has a `MERGE`. Also, its list of files can be damaged. Check the folder that PyInstaller makes with `--onedir`.
 
-Object files, static libraries and files that only contain debug symbols are skipped without a message. Files for Android and the BSD systems have the same format as those for Linux. Crossbin does not judge them, and says so with a line `not checked`.
+Object files, static libraries, files that only contain debug symbols, and those for iOS and other systems of Apple are skipped without a message. Files for Android and the BSD systems have the same format as those for Linux. Crossbin does not judge them, and says so with a line `not checked`.
 
 ### How it judges a package
 

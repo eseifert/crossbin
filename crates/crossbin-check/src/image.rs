@@ -45,8 +45,21 @@ pub(crate) fn read_rest(bytes: &mut Vec<u8>, data: &mut dyn Read, largest: u64) 
         all.truncate(at);
         *bytes = all;
     }
-    data.take(left(bytes.len())).read_to_end(bytes)?;
-    Ok(())
+    append(bytes, &mut data.take(left(bytes.len())))
+}
+
+/// Like `read_to_end`, which can fill all memory that it reserves with zeros, up to the
+/// size of the file once more.
+fn append(bytes: &mut Vec<u8>, data: &mut dyn Read) -> io::Result<()> {
+    let mut block = [0; 1 << 14];
+    loop {
+        match data.read(&mut block) {
+            Ok(0) => return Ok(()),
+            Ok(count) => bytes.extend_from_slice(&block[..count]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -100,6 +113,8 @@ impl Image {
     /// Only the segments are known here, as the list of sections is at the end. Older
     /// linkers put the names of libraries and functions into the first segment, together
     /// with the code. Newer ones have a segment for the code, which is not the first one.
+    /// Static programs in Go also begin with the code, but have no such names, and one
+    /// more segment for data that is only read.
     fn of_linux<Elf: FileHeader<Endian = Endianness>>(head: &[u8]) -> Option<Self> {
         let header = Elf::parse(head).ok()?;
         let endian = header.endian().ok()?;
@@ -109,17 +124,24 @@ impl Image {
                 .iter()
                 .filter(|part| part.p_type(endian) == elf::PT_LOAD)
         };
-        if loaded().next()?.p_flags(endian).0 & elf::PF_X.0 != 0 {
+        let mut flags = loaded().map(|part| part.p_flags(endian).0);
+        let is_code_first = flags.next()? & elf::PF_X.0 != 0;
+        let has_names = segments
+            .iter()
+            .any(|part| part.p_type(endian) == elf::PT_DYNAMIC);
+        if is_code_first && (has_names || !flags.any(|flags| flags == elf::PF_R.0)) {
             return None;
         }
         let parts = loaded().map(|segment| {
             let start = segment.p_offset(endian).into();
             let length = segment.p_filesz(endian).into();
             let is_used = segments.iter().any(|other| {
-                let place = other.p_offset(endian).into();
+                let place: u64 = other.p_offset(endian).into();
+                let size = other.p_filesz(endian).into();
                 other.p_type(endian) != elf::PT_LOAD
-                    && other.p_filesz(endian).into() > 0
-                    && (start..start.saturating_add(length)).contains(&place)
+                    && size > 0
+                    && place.saturating_add(size) > start.max(HEAD as u64)
+                    && place < start.saturating_add(length)
             });
             let flags = segment.p_flags(endian).0 & (elf::PF_X.0 | elf::PF_W.0);
             Part {
@@ -215,7 +237,19 @@ mod tests {
         // Everything is in one segment, or in that of the code.
         let file = linux(&[(1, 5, 0, 3 * MB), DYNAMIC]);
         assert_eq!(read(&file), file);
+        let file = linux(&[
+            (1, 5, 0, 3 * MB),
+            (4, 4, HEAD - 50, 100),
+            (1, 4, 3 * MB, MB),
+        ]);
+        assert_eq!(read(&file), file);
         let file = linux(&[HEADER, CODE, (2, 6, 2 * MB, 100)]);
+        assert_eq!(read(&file), file);
+        // A static program, with a note behind the header. Without data that is only read,
+        // that is next to the code.
+        let file = linux(&[(4, 4, 4000, 100), (1, 5, 0, 3 * MB), (1, 4, 3 * MB, MB)]);
+        assert!(leaves_out(&file, HEAD..3 * MB));
+        let file = linux(&[(1, 5, 0, 3 * MB), (1, 6, 3 * MB, MB)]);
         assert_eq!(read(&file), file);
         // A damaged file has less than it claims, or parts in the same place.
         let file = linux(&[HEADER, (1, 5, MB, 900 * MB)]);

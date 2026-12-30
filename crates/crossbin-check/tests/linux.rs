@@ -458,6 +458,21 @@ fn looks_for_libraries() {
     // Perhaps a script tells the program where the library is.
     let checked = own("");
     assert_eq!(findings(&checked), []);
+    // Unless its file has another name. Libraries can work with that.
+    let renamed = |user, name| {
+        let user = File {
+            interpreter: user,
+            ..program(&["liba.so.1"], "$ORIGIN")
+        };
+        findings(&check_dir(
+            "a",
+            &[("app", user), (name, library("liba.so.1"))],
+            None,
+        ))
+    };
+    assert_eq!(renamed(LOADER, "liba.so.1.2"), from_ref(&missing));
+    assert_eq!(renamed(LOADER, "liba.so.1"), []);
+    assert_eq!(renamed("", "liba.so.1.2"), []);
     let gaps = [Gap::LibraryPath, graphics];
     assert_eq!(checked.reports[0].not_checked, gaps);
 

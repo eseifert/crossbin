@@ -319,6 +319,8 @@ This is for Makefiles, which turn `$$` into `$`. For a finished file, use `patch
 
 It is only a warning, because something else may install the library: a package manager, or the driver of a graphics card for names such as `libcuda.so.1`.
 
+If the message names a file in the package, the library is there, but under another name. The loader looks for exactly the name that the program was linked with, which is the *soname* of the library, such as `libfoo.so.1`. Usually, this is a link to `libfoo.so.1.2.3`, and got lost because the package was made with a tool that does not know links. Put the file into the package under this name.
+
 Libraries such as `libX11.so.6` and `libGL.so.1` have the same name everywhere, but servers and containers often lack them. Crossbin lists them after `not checked`.
 
 ## `linux-foreign-library`

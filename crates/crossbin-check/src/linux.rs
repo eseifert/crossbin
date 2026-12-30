@@ -643,6 +643,20 @@ impl File<'_> {
     }
 
     /// Whether the libraries are there.
+    /// The name of a library file, if the program needs it under another one that no file
+    /// or link in the package has. Something else may have loaded what a library needs, and
+    /// then the names of the files do not count. LWJGL does this.
+    fn renamed(&self, name: &str) -> Option<&str> {
+        // Debian and Fedora add the links when they install the package.
+        if !self.facts.program || self.package.depends.is_some() {
+            return None;
+        }
+        let mut files = self.libraries.files(name, self.binary).peekable();
+        let first = files.peek()?.path.file_name()?.to_str();
+        let is_there = files.any(|file| self.package.exists(&file.dir().join(name)));
+        first.filter(|_| !is_there)
+    }
+
     fn check_libraries(&self, needs: &mut Needs, report: &mut Report) {
         let mut common = BTreeSet::new();
         let mut depends = BTreeSet::new();
@@ -667,7 +681,18 @@ impl File<'_> {
                 ));
             } else if is_there {
             } else if self.libraries.has(name, self.binary) {
-                hidden |= !self.libraries.found.contains(name.as_str());
+                if self.libraries.found.contains(name.as_str()) {
+                } else if let Some(file) = self.renamed(name) {
+                    report.findings.push(finding(
+                        "linux-missing-library",
+                        Severity::Warning,
+                        format!("needs {name}, but in the package its name is only {file}"),
+                        "rename the file, or add a link with the first name next to it",
+                        None,
+                    ));
+                } else {
+                    hidden = true;
+                }
             } else if is_shipped
                 || (distributions::is_everywhere(name) && !self.musl)
                 || is_musl(name)

@@ -226,6 +226,13 @@ fn directories_without_binaries_are_a_mistake() {
     let (code, out, err) = check(dir.path(), &["."]);
     assert_eq!((code, &*out), (Some(2), ""));
     assert_eq!(err, "crossbin: .: contains no binaries\n");
+
+    // It is not known what is in this one.
+    fs::write(dir.path().join("setup.msi"), "").unwrap();
+    let (code, _, err) = check(dir.path(), &["."]);
+    assert_eq!(code, Some(2));
+    let skipped = "crossbin: skipped, unpack these first, for example with 7-Zip: ./setup.msi\n";
+    assert_eq!(err, skipped);
 }
 
 #[test]

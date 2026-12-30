@@ -558,7 +558,7 @@ fn warn(path: &Path, checked: &crossbin_check::Checked) {
             report::visible(&names.join(", "))
         );
     }
-    if checked.reports.is_empty() && checked.failures.is_empty() {
+    if checked.reports.is_empty() && checked.failures.is_empty() && checked.unopened.is_empty() {
         eprintln!("crossbin: {}: contains no binaries", path.display());
     }
 }

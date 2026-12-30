@@ -1,5 +1,7 @@
 # Crossbin
 
+[![State of the CI](https://github.com/eseifert/crossbin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eseifert/crossbin/actions/workflows/ci.yml) [![Version on crates.io](https://img.shields.io/crates/v/crossbin)](https://crates.io/crates/crossbin) [![Licence: MPL-2.0](https://img.shields.io/crates/l/crossbin)](https://github.com/eseifert/crossbin/blob/main/LICENSE) [![Documentation on crossbin.org](https://img.shields.io/badge/docs-crossbin.org-006960)](https://crossbin.org/docs/)
+
 **Find out what would keep your programs from starting on Windows, macOS and other people's Linux, and run their tests on Linux.**
 
 You build programs, libraries or packages for others. Compiling them is only the first half. Crossbin tells you why the result would not start on somebody else's computer. On Linux, it also runs Windows and macOS programs, or their tests, through [Wine](https://www.winehq.org) or [Darling](https://www.darlinghq.org).

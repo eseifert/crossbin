@@ -237,7 +237,7 @@ Both leave out findings of the severity `info`.
 
 ## GitHub action
 
-`uses: eseifert/crossbin@v0.6.0` downloads this version of Crossbin, compares the checksum, and runs `crossbin check --format github`. It works on runners with Linux, Windows and macOS. Later steps can call `crossbin`, but only on Linux can they run programs with it.
+`uses: eseifert/crossbin@v0.7.0` downloads this version of Crossbin, compares the checksum, and runs `crossbin check --format github`. It works on runners with Linux, Windows and macOS. Later steps can call `crossbin`, but only on Linux can they run programs with it.
 
 | Input | Meaning | Default |
 |---|---|---|
@@ -514,7 +514,7 @@ Everything is in `~/.cache/crossbin`, unless one of the variables above says oth
 
 ## Container image
 
-`ghcr.io/eseifert/crossbin:0.6.0` is an image for x86-64 to build and test Windows programs, a download of about 600 MB. It is made from [`ci/Containerfile`](../ci/Containerfile) and contains:
+`ghcr.io/eseifert/crossbin:0.7.0` is an image for x86-64 to build and test Windows programs, a download of about 600 MB. It is made from [`ci/Containerfile`](../ci/Containerfile) and contains:
 
 - Ubuntu 26.04 with `git`, `curl`, `make` and `xz`
 - Crossbin in `/usr/local/bin`

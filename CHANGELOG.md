@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
-## Unreleased
+## 0.7.0 (2026-12-30)
 
 - `crossbin check` and `compare` open `.msi` installers, and know which DLLs these put into the system directories of Windows.
 - `crossbin check` and `compare` look into programs that PyInstaller makes with `--onefile`, and check Python and all libraries inside.

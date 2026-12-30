@@ -27,7 +27,7 @@ On Windows and macOS, use `--package crossbin-check --package crossbin` with the
 | `skills` | the skill for AI coding agents |
 | `tools` | the container with Darling, the generators for the data about Windows and macOS, and a check of releases that did not start for their users |
 
-If you change a rule, also run `tools/known-failures.sh` after `cargo build --release`. It checks releases of other projects that did not start for their users, and those that solved it. The first time, it downloads about 0.9 GB. Add a release to `tools/known-failures.tsv` if somebody reports a problem that Crossbin missed.
+If you change a rule, also run `tools/known-failures.sh` after `cargo build --release`. It checks releases of other projects that did not start for their users, and those that solved it. The first time, it downloads about 1.1 GB. Add a release to `tools/known-failures.tsv` if somebody reports a problem that Crossbin missed.
 
 `crates/crossbin-check/data/win32-api-versions.tsv` is generated from Microsoft's `windows-bindgen` crate (MIT OR Apache-2.0), see `tools/win-api-versions`. Do not edit it.
 

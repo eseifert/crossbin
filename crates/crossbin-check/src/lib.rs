@@ -410,6 +410,11 @@ pub fn identify(data: &[u8]) -> Option<Identity> {
         FileKind::Pe32 | FileKind::Pe64 => (Format::Pe, vec![windows::arch(data)?]),
         FileKind::MachO32 | FileKind::MachO64 | FileKind::MachOFat32 | FileKind::MachOFat64 => {
             let slices = slices(data, kind).ok()?;
+            // A static library for several processors has the format of a program.
+            let mut parts = slices.iter();
+            if !slices.is_empty() && parts.all(|(_, part)| part.starts_with(b"!<arch>\n")) {
+                return None;
+            }
             (Format::MachO, slices.into_iter().map(|s| s.0).collect())
         }
         FileKind::Elf32 | FileKind::Elf64 => (Format::Elf, vec![elf_arch(data)]),

@@ -75,3 +75,4 @@ found	agavra/tuicr#361	mac-misleading-name	e373e8d476d336e5b66e79c584279a26267c3
 solved	agavra/tuicr#361	-	e185cf1c38088446234b6601192605ab3c72b063ed4554797bef79393f5a91f8	https://github.com/agavra/tuicr/releases/download/v0.16.1/tuicr-0.16.1-x86_64-apple-darwin.tar.gz
 found	GreptimeTeam/gtctl#48	linux-glibc-too-new linux-misleading-name	d7df610d76fa1c9587bc1961fb02501100f4d7d98067900ef728f7e0669026d4	https://github.com/GreptimeTeam/gtctl/releases/download/v0.1.0-alpha.7/gtctl-linux-arm64.tgz
 solved	GreptimeTeam/gtctl#48	-	75819ec4ebc525b8e4cafd4c2f9060a076abee7d4fb704fb4c0cef381bc493be	https://github.com/GreptimeTeam/gtctl/releases/download/v0.1.0-alpha.8/gtctl-linux-arm64.tgz
+found	odin-lang/Odin#5845	linux-glibc-too-new mac-foreign-dylib mac-misleading-name	578adfe7ae50b628c0352511d85a23db7b6f91500ef565925e54f093cf1619b0	https://github.com/odin-lang/Odin/releases/download/dev-2025-10/odin-macos-amd64-dev-2025-10-05.tar.gz

@@ -5,6 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 ## Unreleased
 
 - `crossbin check` warns if a name promises another processor than the program is for, as in `tool-linux-arm64.tar.gz` with a program for x86-64.
+- `crossbin check` and `compare` skip static libraries for macOS with several processors, as they do with others. Before, they called them damaged.
 
 ## 0.7.0 (2026-12-30)
 

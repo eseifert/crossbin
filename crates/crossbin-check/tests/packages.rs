@@ -1220,6 +1220,24 @@ fn compares_an_app_with_what_it_promises() {
 }
 
 #[test]
+fn skips_static_libraries_for_several_processors() {
+    let library = || b"!<arch>\n#1/20           ".to_vec();
+    let program = macho::build(ARM64, &[]);
+    let check = |parts: &[(u32, Vec<u8>)]| {
+        let dir = directory(&[
+            ("tool.exe", pe::build(&[], (6, 0))),
+            ("lib/libtool.a", macho::universal(parts)),
+        ]);
+        let checked = check_all(dir.path(), &Options::default());
+        assert_eq!(checked.reports.len(), 1);
+        checked.failures.len()
+    };
+    assert_eq!(check(&[(X86_64, library()), (ARM64, library())]), 0);
+    // This is no library, and macOS may start the other part.
+    assert_eq!(check(&[(X86_64, library()), (ARM64, program)]), 1);
+}
+
+#[test]
 fn reports_what_it_cannot_read_and_goes_on() {
     let mut cut = zip(&[("x.dll", pe::library(&["VCRUNTIME140.dll"]))]);
     cut.truncate(cut.len() / 2);

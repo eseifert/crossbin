@@ -233,6 +233,15 @@ pub fn apfs(files: &[File<'_>]) -> Vec<u8> {
     numbers.iter().for_each(|entry| add_name(*entry, 8));
     for ((number, around, _), (_, mode, content)) in numbers.into_iter().zip(files) {
         let content_number = number + 5000;
+        // Links have no content, but an attribute.
+        let mut content = *content;
+        if *mode == LINK {
+            let name = b"com.apple.fs.symlink\0";
+            let key = [&key(number, 4)[..], &[name.len() as u8, 0], name].concat();
+            let size = (content.len() as u16 + 1).to_le_bytes();
+            entries.push((key, [&[2, 0], &size, content, &[0]].concat()));
+            content = b"";
+        }
         let mut inode = [long(around), long(content_number)].concat();
         inode.resize(80, 0);
         inode.extend(mode.to_le_bytes());

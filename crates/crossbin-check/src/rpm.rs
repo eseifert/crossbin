@@ -189,7 +189,7 @@ fn each_in_cpio(
             }
             0o120_000 => {
                 budget.file()?;
-                visit(name, Item::Link);
+                visit(name, Item::link(&mut content));
             }
             _ => {}
         }

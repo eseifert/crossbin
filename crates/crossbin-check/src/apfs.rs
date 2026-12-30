@@ -121,6 +121,7 @@ impl<R: Read + Seek> Container<'_, '_, R> {
         let mut names = Vec::new();
         let mut inodes: HashMap<u64, Inode> = HashMap::new();
         let mut pieces: HashMap<u64, Vec<(u64, Piece)>> = HashMap::new();
+        let mut targets = HashMap::new();
         let block_size = self.block_size as u64;
         self.each_record(root, Some(&places), |key, value| {
             let start = u64_at(key, 0)?;
@@ -129,6 +130,13 @@ impl<R: Read + Seek> Container<'_, '_, R> {
                 3 => {
                     budget.keep(size_of::<Inode>());
                     inodes.insert(number, read_inode(value)?);
+                }
+                // An attribute, which is a link if it has this name.
+                4 if key.get(10..) == Some(b"com.apple.fs.symlink\0") => {
+                    let to = value.get(4..).and_then(|to| to.strip_suffix(b"\0"));
+                    let to = String::from_utf8_lossy(to.unwrap_or_default());
+                    budget.keep(to.len());
+                    targets.insert(number, to.into_owned());
                 }
                 8 => {
                     budget.keep(size_of::<Piece>());
@@ -162,7 +170,8 @@ impl<R: Read + Seek> Container<'_, '_, R> {
             let inode = inode.ok_or_else(|| damaged("a file has only a name"))?;
             let pieces = pieces.get(&inode.content).map_or(&[][..], Vec::as_slice);
             // A file can have several names.
-            budget.keep(size_of_val(pieces));
+            let target = targets.get(&number).map_or(0, String::len);
+            budget.keep(size_of_val(pieces) + target);
             budget.check()?;
             files.push(File {
                 directory,
@@ -171,6 +180,7 @@ impl<R: Read + Seek> Container<'_, '_, R> {
                 mode: Some(inode.mode),
                 size: inode.size,
                 pieces: in_order(pieces),
+                target: targets.get(&number).cloned(),
             });
         }
         Ok(Listing {

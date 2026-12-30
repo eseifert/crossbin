@@ -680,6 +680,55 @@ fn finds_libraries_inside_archives() {
 }
 
 #[test]
+fn follows_links_to_directories() {
+    let needs = macho::path(LOAD_DYLIB, "@executable_path/lib/b.dylib");
+    let program = macho::build(X86_64, &[needs]);
+    let library = macho::library(X86_64, &[]);
+    let files = [
+        ("A.app/Contents/MacOS/a", program),
+        ("A.app/Contents/Resources/lib/b.dylib", library),
+    ];
+    let rules = |links: &[(&str, &str)]| {
+        // Without the zeros that end it.
+        let mut tar = tar(&files);
+        tar.truncate(tar.len() - 1024);
+        let mut tar = tar::Builder::new(tar);
+        let mut zip = zip::ZipWriter::new_append(Cursor::new(zip(&files))).unwrap();
+        for (name, to) in links {
+            let name = format!("A.app/Contents/MacOS/{name}");
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_size(0);
+            tar.append_link(&mut header, &name, to).unwrap();
+            let options = zip::write::SimpleFileOptions::default();
+            let options = options.system(zip::System::Unix);
+            zip.add_symlink(name, *to, options).unwrap();
+        }
+        let zip = zip.finish().unwrap().into_inner();
+        let tar = tar.into_inner().unwrap();
+        [("a.tar", tar), ("a.zip", zip)].map(|file| {
+            let found = found(&[file]).into_iter().map(|(_, rule, _)| rule);
+            found
+                .filter(|rule| rule.ends_with("dylib"))
+                .collect::<Vec<_>>()
+        })
+    };
+    let missing = || vec!["mac-missing-dylib"];
+    let fine = Vec::<&str>::new;
+    assert_eq!(rules(&[]), [missing(), missing()]);
+    assert_eq!(rules(&[("lib", "../Resources/lib")]), [fine(), fine()]);
+    let twice = [("lib", "current"), ("current", "../Resources/lib")];
+    assert_eq!(rules(&twice), [fine(), fine()]);
+    // These lead to nothing.
+    let wrong = [("lib", "../Resources")];
+    assert_eq!(rules(&wrong), [missing(), missing()]);
+    let circle = [("lib", "current"), ("current", "lib")];
+    assert_eq!(rules(&circle), [missing(), missing()]);
+    let outside = [("lib", "/A.app/Contents/Resources/lib")];
+    assert_eq!(rules(&outside), [missing(), missing()]);
+}
+
+#[test]
 fn libraries_use_the_rpaths_of_the_program() {
     let system = macho::min_version(11);
     let rpath = macho::path(RPATH, "@executable_path/../Frameworks");

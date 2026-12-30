@@ -17,7 +17,7 @@ use std::{
 
 use crate::{
     Error,
-    archive::{Budget, Compression, Item, Visit},
+    archive::{Budget, Compression, Item, LONGEST_LINK, Visit},
 };
 
 /// Names and places are in blocks of this size.
@@ -62,6 +62,7 @@ enum Node {
         /// The list with the size of each block.
         blocks: Place,
     },
+    Link(PathBuf),
     Other,
 }
 
@@ -173,8 +174,12 @@ impl<'a, R: Read + Seek> Squashfs<'a, R> {
                         }
                         _ => return Err(damaged("something else instead of a file")),
                     },
-                    // Links and devices.
-                    _ => visit(&path, Item::Link),
+                    3 => match self.node(node)? {
+                        Node::Link(to) => visit(&path, Item::Link(Some(to))),
+                        _ => return Err(damaged("something else instead of a link")),
+                    },
+                    // Devices, for example.
+                    _ => visit(&path, Item::Link(None)),
                 }
             }
         }
@@ -233,6 +238,17 @@ impl<'a, R: Read + Seek> Squashfs<'a, R> {
                     size,
                     blocks: place,
                 }
+            }
+            3 | 10 => {
+                let data: [u8; 8] = self.read_table(&mut place)?;
+                let mut data = Fields(&data);
+                let (_links, size) = (data.u32()?, data.u32()?);
+                if u64::from(size) > LONGEST_LINK {
+                    return Err(damaged("a link is too long"));
+                }
+                let mut to = vec![0; size as usize];
+                self.read_table_into(&mut place, &mut to)?;
+                Node::Link(String::from_utf8_lossy(&to).into_owned().into())
             }
             _ => Node::Other,
         })

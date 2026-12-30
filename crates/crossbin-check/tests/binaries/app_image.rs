@@ -11,7 +11,7 @@ use flate2::{Compression, write::ZlibEncoder};
 const BLOCK: usize = 1 << 12;
 const TABLE_BLOCK: usize = 1 << 13;
 
-/// Files without content become links.
+/// Files whose content begins with `-> ` become links.
 pub fn build(program: &[u8], files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut image = Image::default();
     image.data.resize(96, 0);
@@ -118,7 +118,10 @@ impl Image {
         let mut list = Vec::new();
         for (name, files) in entries {
             let (kind, (block, offset)) = match files[..] {
-                [("", [])] => (3, (0, 0)),
+                [("", [b'-', b'>', b' ', to @ ..])] => {
+                    let size = (to.len() as u32).to_le_bytes();
+                    (3, self.inode(3, &[&[1, 0, 0, 0], &size, to].concat()))
+                }
                 [("", data)] => (2, self.file(data)),
                 _ => {
                     let inode = self.directory(&files);

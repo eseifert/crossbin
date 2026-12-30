@@ -12,6 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` warns if a name promises another processor than the program is for, as in `tool-linux-arm64.tar.gz` with a program for x86-64.
 - `crossbin check` no longer says that there are no binaries if it could not open a package.
 - `crossbin check` skips files for iOS and similar systems. Before, it judged them like those for macOS.
+- `crossbin check` finds libraries that a package only has behind a link to a directory, as apps made with cx_Freeze do. Before, it reported them as missing.
 - `crossbin check` and `compare` no longer call a package compressed with Zstandard damaged because it is inside another package.
 - `crossbin check` and `compare` skip static libraries for macOS with several processors, as they do with others. Before, they called them damaged.
 

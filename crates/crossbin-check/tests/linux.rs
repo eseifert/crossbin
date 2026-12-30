@@ -213,10 +213,11 @@ fn sample_app_image() -> Vec<u8> {
     let mut library = library.build();
     library.resize(10_000, 1);
     let files = [
-        ("AppRun", vec![]),
+        ("AppRun", b"-> usr/bin/app".to_vec()),
         ("usr/bin/app", app.build()),
-        ("usr/lib/liba.so.1", library),
+        ("usr/lib", b"-> share/lib".to_vec()),
         ("usr/notes.txt", b"notes".to_vec()),
+        ("usr/share/lib/liba.so.1", library),
     ];
     app_image::build(&File::default().build(), &files)
 }
@@ -233,7 +234,7 @@ fn opens_app_images() {
     let paths: Vec<_> = checked.reports.iter().map(|report| &report.path).collect();
     let usr = path.join("usr");
     let app = usr.join("bin").join("app");
-    let library = usr.join("lib").join("liba.so.1");
+    let library = usr.join("share").join("lib").join("liba.so.1");
     assert_eq!(paths, [&path, &app, &library]);
     assert_eq!(checked.reports[0].not_checked, []);
 

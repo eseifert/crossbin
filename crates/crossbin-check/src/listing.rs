@@ -39,6 +39,8 @@ pub(crate) struct File {
     pub mode: Option<u16>,
     pub size: u64,
     pub pieces: Vec<Piece>,
+    /// Where a link leads to, unless its content says so.
+    pub target: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -78,22 +80,19 @@ impl Listing {
         let mut is_complete = true;
         for file in &self.files {
             let path = self.path_of(file)?;
-            match file.kind {
-                Kind::File => visit(
-                    &path,
-                    Item::File {
-                        data: &mut Content {
-                            disk,
-                            left: file.size,
-                            pieces: file.pieces.iter(),
-                            piece: 0..0,
-                            is_hole: false,
-                        },
-                        executable: file.mode.map(|mode| is_executable(mode.into())),
-                    },
-                ),
-                Kind::Link => visit(&path, Item::Link),
-                Kind::Compressed => is_complete = false,
+            let data = &mut Content {
+                disk,
+                left: file.size,
+                pieces: file.pieces.iter(),
+                piece: 0..0,
+                is_hole: false,
+            };
+            let executable = file.mode.map(|mode| is_executable(mode.into()));
+            match (file.kind, &file.target) {
+                (Kind::File, _) => visit(&path, Item::File { data, executable }),
+                (Kind::Link, Some(to)) => visit(&path, Item::Link(Some(to.into()))),
+                (Kind::Link, None) => visit(&path, Item::link(data)),
+                (Kind::Compressed, _) => is_complete = false,
             }
             budget.check()?;
         }

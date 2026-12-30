@@ -52,7 +52,9 @@ impl Archive {
             })?;
             let content = file.compression.map(|how| how.unpack(content));
             let mut content = content.map(|content| budget.meter(content));
-            let item = content.as_mut().map_or(Item::Link, |data| Item::file(data));
+            let item = content
+                .as_mut()
+                .map_or(Item::Link(None), |data| Item::file(data));
             visit(Path::new(&file.name), item);
             budget.check()?;
         }

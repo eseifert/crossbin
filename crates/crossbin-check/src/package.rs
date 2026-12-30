@@ -6,7 +6,7 @@
 
 use std::{
     cell::Cell,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read},
@@ -30,6 +30,8 @@ use crate::{
 pub(crate) struct Package {
     /// The files of an archive. `None` means that they are on disk.
     pub files: Option<BTreeSet<PathBuf>>,
+    /// Where the links in an archive lead to.
+    links: HashMap<PathBuf, PathBuf>,
     pub host: Option<Host>,
     /// The file name, if it is an archive.
     pub name: Option<String>,
@@ -226,9 +228,29 @@ impl Package {
     pub fn exists(&self, path: &Path) -> bool {
         match &self.files {
             _ if !self.may_search(1) => true,
-            Some(files) => files.contains(&normalize(path)),
+            Some(files) => {
+                files.contains(&normalize(path))
+                    || !self.links.is_empty() && files.contains(&self.follow(path, 0))
+            }
             None => path.exists(),
         }
+    }
+
+    /// Resolves `..` and links to directories, `depth` links after the first one.
+    fn follow(&self, path: &Path, depth: usize) -> PathBuf {
+        /// Links can lead in circles.
+        const DEEPEST: usize = 8;
+        let mut real = PathBuf::new();
+        for part in path.components() {
+            push(&mut real, part);
+            if depth < DEEPEST
+                && let Some(to) = self.links.get(&real)
+                && self.may_search(1)
+            {
+                real = self.follow(to, depth + 1);
+            }
+        }
+        real
     }
 
     /// Lower-cased names of the files in `dir`. Windows ignores case.
@@ -370,19 +392,23 @@ fn oldest_macos(plist: &[u8]) -> Option<Version> {
     value.split_once("</string>")?.0.trim().parse().ok()
 }
 
-/// Resolves `..` by name only, as there are no links to follow in a listing.
+/// Resolves `..` by name only.
 pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normal.pop();
-            }
-            other => normal.push(other),
-        }
+        push(&mut normal, part);
     }
     normal
+}
+
+fn push(path: &mut PathBuf, part: Component<'_>) {
+    match part {
+        Component::CurDir => {}
+        Component::ParentDir => {
+            path.pop();
+        }
+        other => path.push(other),
+    }
 }
 
 /// Whether the file describes a wheel.
@@ -541,6 +567,7 @@ impl Found {
         depth: usize,
     ) {
         let mut files = BTreeSet::new();
+        let mut links = HashMap::new();
         let first = self.packages.len();
         let package_path = &package.root.clone().unwrap_or_default();
         let start: PathBuf = package_path.components().collect();
@@ -558,6 +585,13 @@ impl Found {
             let path = with_slashes(path);
             // The program at the beginning of an AppImage has no name of its own.
             let is_itself = path == *package_path;
+            if let Item::Link(Some(to)) = &item
+                && let Some(dir) = path.parent()
+                && to.is_relative()
+                && budget.keep(path.as_os_str().len() + to.as_os_str().len() + MORE)
+            {
+                links.insert(path.clone(), dir.join(to));
+            }
             if let Item::File { data, executable } = item {
                 let inner = Archive::of(&path).filter(|_| depth < DEEPEST);
                 match inner.filter(|_| !is_itself) {
@@ -590,6 +624,7 @@ impl Found {
             Err(Error::Unopened) => self.unopened.push(package_path.clone()),
             Err(e) => self.failures.push((package_path.clone(), e)),
         }
+        package.links = links;
         package.files = Some(files);
         // The description of an app often comes after its program.
         for inner in self.packages.iter_mut().skip(first) {

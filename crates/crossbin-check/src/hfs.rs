@@ -87,6 +87,7 @@ pub(crate) fn list<R: Read + Seek>(disk: &mut Disk<'_, R>) -> Result<Option<List
             mode: Some(mode).filter(|mode| *mode != 0),
             size,
             pieces,
+            target: None,
         });
         Ok(())
     })?;

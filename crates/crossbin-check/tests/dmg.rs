@@ -72,9 +72,18 @@ fn opens_disk_images() {
         ]
     };
     let missing = names(vec!["mac-missing-dylib"]);
-    // A link takes the place of the library.
-    let link = ("A.app/Contents/Frameworks/a.dylib", LINK, &b"b.dylib"[..]);
-    let with_link = [files, &[link]].concat();
+    // A link takes the place of the library, or of its directory.
+    let link: File<'_> = ("A.app/Contents/Frameworks/a.dylib", LINK, b"b.dylib");
+    let elsewhere = program(&[macho::path(
+        macho::LOAD_DYLIB,
+        "@executable_path/lib/b.dylib",
+    )]);
+    let to_directory: File<'_> = ("A.app/Contents/MacOS/lib", LINK, b"../Frameworks");
+    let main: File<'_> = ("A.app/Contents/MacOS/a", PROGRAM, &elsewhere);
+    let with_links = [
+        [files, &[link]].concat(),
+        [&[main, to_directory], &files[1..]].concat(),
+    ];
     for system in [dmg::hfs, dmg::apfs] {
         let disk = system(files);
         for method in [
@@ -86,8 +95,10 @@ fn opens_disk_images() {
         ] {
             assert_eq!(found(&dmg::build(&disk, method, 8)), missing, "{method:?}");
         }
-        let image = dmg::build(&system(&with_link), Method::Zlib, 1000);
-        assert_eq!(found(&image), names(vec![]));
+        for files in &with_links {
+            let image = dmg::build(&system(files), Method::Zlib, 1000);
+            assert_eq!(found(&image), names(vec![]));
+        }
     }
 }
 

@@ -33,8 +33,12 @@ pub(crate) enum Item<'a> {
         /// not up to the package.
         executable: Option<bool>,
     },
-    Link,
+    /// With the path that it leads to, if that is known.
+    Link(Option<PathBuf>),
 }
+
+/// Neither Linux nor macOS allows longer paths.
+pub(crate) const LONGEST_LINK: u64 = 4096;
 
 impl<'a> Item<'a> {
     pub fn file(data: &'a mut dyn Read) -> Self {
@@ -42,6 +46,13 @@ impl<'a> Item<'a> {
             data,
             executable: None,
         }
+    }
+
+    /// Most formats store the path as if it were the content of a file.
+    pub fn link(data: impl Read) -> Self {
+        let mut to = String::new();
+        let read = data.take(LONGEST_LINK).read_to_string(&mut to);
+        Self::Link(read.is_ok().then(|| to.into()))
     }
 }
 
@@ -247,13 +258,16 @@ impl Archive {
                         // Those from Windows have no permissions. Nobody can start them
                         // after unpacking, either.
                         let executable = entry.unix_mode().is_some_and(is_executable);
-                        visit(
-                            &name,
-                            Item::File {
-                                data: &mut budget.meter(entry),
+                        let is_link = entry.is_symlink();
+                        let data = &mut budget.meter(entry);
+                        let item = match is_link {
+                            true => Item::link(data),
+                            false => Item::File {
+                                data,
                                 executable: Some(executable),
                             },
-                        );
+                        };
+                        visit(&name, item);
                         budget.check()?;
                     }
                 }
@@ -374,14 +388,15 @@ fn each_in_tar(data: impl Read, budget: &Budget, visit: Visit<'_>) -> Result<(),
         } else if !kind.is_dir() {
             let name = entry.path()?.into_owned();
             budget.file()?;
-            let data = &mut entry;
-            visit(
-                &name,
-                match kind.is_symlink() || kind.is_hard_link() {
-                    true => Item::Link,
-                    false => Item::File { data, executable },
-                },
-            );
+            let item = if kind.is_symlink() {
+                Item::Link(entry.link_name()?.map(Cow::into_owned))
+            } else if kind.is_hard_link() {
+                Item::Link(None)
+            } else {
+                let data = &mut entry;
+                Item::File { data, executable }
+            };
+            visit(&name, item);
         }
         io::copy(&mut entry, &mut io::sink())?;
     }

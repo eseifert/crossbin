@@ -12,7 +12,7 @@ use std::{
 use memchr::memmem;
 use object::{
     Endianness, FileKind, StringTable, elf,
-    read::elf::{Dyn, FileHeader, ProgramHeader, Sym},
+    read::elf::{Dyn, FileHeader, NoteIterator, ProgramHeader, Sym},
 };
 
 use crate::{
@@ -46,6 +46,8 @@ pub(crate) struct Facts {
     largest_page: u64,
     /// What the file says about them.
     alignment: u64,
+    /// What the processor must have, as bits of `GNU_PROPERTY_X86_ISA_1_NEEDED`.
+    instructions: Option<u32>,
     starts_qt: bool,
     /// It is the beginning of an AppImage, with the files behind it.
     app_image: bool,
@@ -114,6 +116,10 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
             elf::PT_GNU_STACK => {
                 stack = Some(segment.p_flags(endian).0 & elf::PF_X.0 != 0);
             }
+            // glibc takes the first one, too.
+            elf::PT_GNU_PROPERTY if found.instructions.is_none() => {
+                found.instructions = needed_instructions::<Elf>(segment, endian, data);
+            }
             elf::PT_LOAD => {
                 // The place in the page has to be the same in the file and in memory.
                 let start: u64 = segment.p_vaddr(endian).into();
@@ -125,9 +131,11 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
             _ => {}
         }
     }
+    let is_x86 = [elf::EM_386, elf::EM_X86_64].contains(&header.e_machine(endian));
     // Without the entry, the old rules of the processor count.
-    let code_by_default = [elf::EM_386, elf::EM_X86_64].contains(&header.e_machine(endian));
-    found.executable_stack = stack.unwrap_or(code_by_default);
+    found.executable_stack = stack.unwrap_or(is_x86);
+    // For others, the number has another meaning.
+    found.instructions = found.instructions.filter(|_| is_x86);
     found.app_image = matches!(data.get(8..11), Some([b'A', b'I', 1 | 2]));
     found.loads_fuse2 = found.app_image && memmem::find(data, b"libfuse.so.2\0").is_some();
     found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
@@ -248,6 +256,21 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     read_functions::<Elf>(header, endian, data, &numbers, &mut found);
     found.system = other_system::<Elf>(header, endian, data, &found);
     Ok(found)
+}
+
+/// The instructions without which glibc refuses to load the file.
+fn needed_instructions<Elf: FileHeader<Endian = Endianness>>(
+    segment: &Elf::ProgramHeader,
+    endian: Endianness,
+    data: &[u8],
+) -> Option<u32> {
+    let notes = segment.data(endian, data).ok()?;
+    let mut notes = NoteIterator::<Elf>::new(endian, segment.p_align(endian), notes).ok()?;
+    let mut properties = notes.find_map(|note| note.ok()?.gnu_properties(endian))?;
+    let is_needed = |kind| kind == elf::GNU_PROPERTY_X86_ISA_1_NEEDED;
+    let needed =
+        properties.find_map(|property| property.ok().filter(|p| is_needed(p.pr_type())))?;
+    needed.data_u32(endian).ok()
 }
 
 fn record<T: object::Pod>(table: &[u8], at: usize) -> Result<&T, Error> {
@@ -449,6 +472,7 @@ pub(crate) fn judge(
     file.check_versions(oldest, &why, &mut needs, report);
     file.check_libraries(&mut needs, report);
     report.needs.push(needs);
+    file.check_processor(report);
     file.check_memory(oldest, report);
     file.check_qt(report);
     file.check_app_image(report);
@@ -680,6 +704,35 @@ impl File<'_> {
         if !common.is_empty() {
             report.not_checked.push(Gap::SystemLibraries(common));
         }
+    }
+
+    /// Whether every processor has the instructions that the file asks for.
+    fn check_processor(&self, report: &mut Report) {
+        // Nobody looks at this in programs without a loader, and musl does not either.
+        let is_alone = self.facts.program && self.facts.interpreter.is_none();
+        let needed = self.facts.instructions.filter(|_| !is_alone && !self.musl);
+        let has = |level| needed.is_some_and(|needed| needed & level != 0);
+        let (severity, level) = if has(elf::GNU_PROPERTY_X86_ISA_1_V4) {
+            (Severity::Error, "AVX-512 (x86-64-v4)")
+        } else if has(elf::GNU_PROPERTY_X86_ISA_1_V3) {
+            (Severity::Error, "AVX2 (x86-64-v3)")
+        } else if has(elf::GNU_PROPERTY_X86_ISA_1_V2) {
+            // Only very old processors and some virtual ones lack this.
+            (Severity::Warning, "SSE4.2 (x86-64-v2)")
+        } else {
+            return;
+        };
+        report.findings.push(finding(
+            "linux-cpu-too-new",
+            severity,
+            format!("needs a processor with {level}; glibc refuses to load it on others"),
+            "build it for all processors, on a system that is made for them, too",
+            Some(Fix {
+                toolchain: None,
+                how: "for example on GitHub, whose newer Ubuntu asks for x86-64-v3",
+                line: "runs-on: ubuntu-24.04".into(),
+            }),
+        ));
     }
 
     /// Whether the system can put the file into its memory.

@@ -152,6 +152,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`linux-needs-fuse2`](../crates/crossbin-check/RULES.md#linux-needs-fuse2) | warning | The AppImage needs a library that new distributions do not install |
 | [`linux-misleading-name`](../crates/crossbin-check/RULES.md#linux-misleading-name) | warning | The name promises another processor than the program is for |
 | [`linux-executable-stack`](../crates/crossbin-check/RULES.md#linux-executable-stack) | error, warning | New versions of glibc refuse to load the library |
+| [`linux-cpu-too-new`](../crates/crossbin-check/RULES.md#linux-cpu-too-new) | error, warning | glibc refuses to load the file on processors without AVX2, for example |
 | [`linux-page-size`](../crates/crossbin-check/RULES.md#linux-page-size) | error | An arm64 file does not work with large memory pages |
 | [`linux-missing-qt-plugin`](../crates/crossbin-check/RULES.md#linux-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 

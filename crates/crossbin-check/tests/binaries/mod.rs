@@ -316,6 +316,8 @@ pub mod elf {
         pub functions: &'a [(&'a str, usize)],
         pub executable_stack: bool,
         pub page: u64,
+        /// What the processor must have. 0 leaves the note out.
+        pub instructions: u32,
         /// Which system it is for. Linux has 0 or 3.
         pub abi: u8,
     }
@@ -333,6 +335,7 @@ pub mod elf {
                 functions: &[],
                 executable_stack: false,
                 page: 0x10000,
+                instructions: 0,
                 abi: 0,
             }
         }
@@ -390,8 +393,8 @@ pub mod elf {
                 numbers.extend((*version as u16 + 2).to_le_bytes());
             }
 
-            // The header, up to four entries for parts, and then the tables.
-            let mut file = vec![0; 64 + 4 * 56];
+            // The header, up to five entries for parts, and then the tables.
+            let mut file = vec![0; 64 + 5 * 56];
             let mut place = |table: &[u8]| {
                 file.resize(file.len().next_multiple_of(8), 0);
                 let start = file.len() as u64;
@@ -414,6 +417,9 @@ pub mod elf {
                 let count = self.offers.len() as u64;
                 dynamic.extend([(0x6fff_fffc, offers.0), (0x6fff_fffd, count)]);
             }
+            // The note `GNU` of type 5, with one property.
+            let note = [4, 16, 5, 0x55_4e47, 0xc000_8002, 4, self.instructions, 0];
+            let note = place(note.map(u32::to_le_bytes).as_flattened());
             dynamic.push((0, 0));
             let entries = dynamic.iter().flat_map(|(tag, value)| [*tag, *value]);
             let dynamic = place(&entries.flat_map(u64::to_le_bytes).collect::<Vec<_>>());
@@ -449,6 +455,9 @@ pub mod elf {
             ];
             if !self.interpreter.is_empty() {
                 parts.push((3, 4, interpreter, 1));
+            }
+            if self.instructions != 0 {
+                parts.push((0x6474_e553, 4, note, 8));
             }
             for (index, (kind, flags, (start, size), align)) in parts.iter().enumerate() {
                 let words = [*kind, *flags].map(u32::to_le_bytes);

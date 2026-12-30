@@ -539,6 +539,41 @@ fn notices_what_the_loader_refuses() {
 }
 
 #[test]
+fn notices_what_only_new_processors_can_run() {
+    let app = |instructions| File {
+        interpreter: LOADER,
+        needed: C_LIBRARY,
+        instructions,
+        ..File::default()
+    };
+    let finding = |severity| [("linux-cpu-too-new", severity)];
+    assert_eq!(rules(app(0b1)), []);
+    assert_eq!(rules(app(0b11)), finding(Severity::Warning));
+    assert_eq!(rules(app(0b111)), finding(Severity::Error));
+    // The linker also sets a bit alone.
+    assert_eq!(rules(app(0b1001)), finding(Severity::Error));
+    let library = File {
+        interpreter: "",
+        ..app(0b111)
+    };
+    assert_eq!(rules(library), finding(Severity::Error));
+
+    // Nobody looks at the note then.
+    let musl = File {
+        interpreter: "/lib/ld-musl-x86_64.so.1",
+        needed: &["libc.musl-x86_64.so.1"],
+        ..app(0b111)
+    };
+    assert_eq!(rules(musl), [("linux-needs-musl", Severity::Warning)]);
+    // For ARM, the number stands for something else.
+    let arm = File {
+        machine: ARM64,
+        ..app(0b111)
+    };
+    assert_eq!(rules(arm), []);
+}
+
+#[test]
 fn misses_the_plugin_that_qt_needs_on_linux() {
     let app = || File {
         interpreter: LOADER,

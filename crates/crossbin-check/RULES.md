@@ -341,6 +341,20 @@ Hardly any library needs this on purpose. Mostly, a file in assembly language do
 
 Or pass `-Wl,-z,noexecstack` when linking. For a finished file, use `patchelf --clear-execstack FILE`.
 
+## `linux-cpu-too-new`
+
+*error* or *warning*. The file asks for a processor that not everybody has. On all others, glibc 2.33 and later refuse to load it: "CPU ISA level is lower than required". It is an *error* if the processor needs AVX2 (`x86-64-v3`) or AVX-512 (`x86-64-v4`), which many computers do not have, among them small servers with an Intel Celeron. It is only a *warning* for `x86-64-v2`, as nearly all processors since 2011 have that, but some virtual machines do not offer it.
+
+Most often, nobody asked for this. The linker takes the mark from any part of the program, and some systems have it in the few lines that start every C program. On GitHub, this is so for `ubuntu-26.04`, and with it `ubuntu-latest` [since November 2026](https://github.com/actions/runner-images/issues/15409). Programs in Go, Rust and Python get the mark there, too, if they link the C library. Build on an older image, which also makes the program run with an older glibc:
+
+```yaml
+runs-on: ubuntu-24.04
+```
+
+A container of Ubuntu 26.04 does not have this setting. RHEL 9 builds for `x86-64-v2`, and RHEL 10 for `x86-64-v3`. Otherwise, look for `-march=native` or `-march=x86-64-v3` in the flags of the compiler. `readelf -n FILE` shows the mark as "x86 ISA needed".
+
+Crossbin only sees the mark, not the instructions. A program without it can still need a new processor, and stops with "Illegal instruction" on others.
+
 ## `linux-page-size`
 
 *error.* The file only works with small memory pages. The size of these parts of the memory differs between ARM systems: mostly 4 KiB, but 16 KiB on a Raspberry Pi 5 and on Macs with Asahi Linux, and 64 KiB with RHEL 8 and on some servers. A file that was linked for small pages does not start with larger ones. Link it for the largest, which works with all of them:

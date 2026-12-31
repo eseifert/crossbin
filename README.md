@@ -151,6 +151,18 @@ Hello from Windows
 
 The first `crossbin run` sets up Wine, which takes from under a minute to several minutes on a slow disk. Your own `~/.wine` is not touched.
 
+## In GitHub Actions
+
+Put this step after the ones that build your files, here into the directory `dist`:
+
+```yaml
+- uses: eseifert/crossbin@v0.8.0
+  with:
+    path: dist
+```
+
+If a file would not start on other computers, the job fails, and the page of the workflow run says why. This works on Linux, Windows and macOS. The [guide](https://github.com/eseifert/crossbin/blob/main/docs/guide.md#let-github-or-gitlab-check-every-build) has a whole job for releases, and the [reference](https://github.com/eseifert/crossbin/blob/main/docs/reference.md#github-action) lists all inputs.
+
 ## Common tasks
 
 The guide has complete examples for each:

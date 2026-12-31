@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the command line, the JSON output and the libraries.
 
-## Unreleased
+## 0.8.0 (2026-12-31)
 
 - `crossbin check` and `compare` open disk images for macOS (`.dmg`), with few exceptions. Before, they had to be unpacked first.
 - New rule `linux-cpu-too-new`: glibc refuses to load a file on older processors. Many programs built on GitHub's `ubuntu-latest` need AVX2 since November 2026, mostly without intention.

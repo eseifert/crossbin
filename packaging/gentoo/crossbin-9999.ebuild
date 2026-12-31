@@ -16,7 +16,7 @@ EGIT_REPO_URI="https://github.com/eseifert/crossbin.git"
 # The data about Windows is MIT, and that about macOS comes from LLVM.
 LICENSE="MPL-2.0 Apache-2.0-with-LLVM-exceptions MIT"
 # Dependent crate licenses
-LICENSE+=" Apache-2.0 BZIP2 MIT Unicode-3.0 ZLIB"
+LICENSE+=" Apache-2.0 BSD BZIP2 MIT Unicode-3.0 ZLIB"
 SLOT="0"
 
 QA_FLAGS_IGNORED="usr/bin/crossbin"

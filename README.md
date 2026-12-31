@@ -187,4 +187,6 @@ To help, see [Contributing](https://github.com/eseifert/crossbin/blob/main/CONTR
 
 Crossbin is under the [Mozilla Public License 2.0](https://github.com/eseifert/crossbin/blob/main/LICENSE). You can use it for software under any licence and build it into other programs, closed ones included. If you distribute changed versions of its files, those files stay under the MPL.
 
-The Windows API data comes from Microsoft and is under the [MIT licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-MICROSOFT). The data about the C++ library of macOS comes from LLVM and is under the [Apache License 2.0 with LLVM exceptions](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-LLVM). The crate that unpacks LZFSE comes from Apple's reference code and is under the [BSD licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-LZFSE).
+The Windows API data comes from Microsoft and is under the [MIT licence](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-MICROSOFT). The data about the C++ library of macOS comes from LLVM and is under the [Apache License 2.0 with LLVM exceptions](https://github.com/eseifert/crossbin/blob/main/crates/crossbin-check/data/LICENSE-LLVM).
+
+The program also contains crates by others, the standard library of Rust and, on Linux, musl. Their licences are in the files `LICENSE-*` of each download, and in `/usr/share/doc/crossbin` of the container image.

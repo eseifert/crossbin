@@ -17,6 +17,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `crossbin check` finds libraries that a package only has behind a link to a directory, as apps made with cx_Freeze do. Before, it reported them as missing.
 - `crossbin check` and `compare` no longer call a package compressed with Zstandard damaged because it is inside another package.
 - `crossbin check` and `compare` skip static libraries for macOS with several processors, as they do with others. Before, they called them damaged.
+- The downloads and the container image contain the licences of everything that is part of the program.
 
 ## 0.7.0 (2026-12-30)
 

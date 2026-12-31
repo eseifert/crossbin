@@ -21,7 +21,10 @@ ENV CROSSBIN_HOME=/opt/crossbin \
     CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="crossbin run --timeout 600"
 
 RUN --mount=type=bind,source=.,target=/downloads \
-    tar -xzf /downloads/crossbin-x86_64-unknown-linux-musl.tar.gz -C /usr/local/bin crossbin
+    download=/downloads/crossbin-x86_64-unknown-linux-musl.tar.gz \
+ && tar -xzf "$download" -C /usr/local/bin crossbin \
+ && mkdir /usr/share/doc/crossbin \
+ && tar -xzf "$download" -C /usr/share/doc/crossbin --wildcards 'LICENSE*'
 
 # Go looks for a program with this name.
 RUN printf '#!/bin/sh\nexec env -u GOOS -u GOARCH -u CGO_ENABLED crossbin run --timeout 600 "$@"\n' \

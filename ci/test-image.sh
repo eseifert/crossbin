@@ -21,6 +21,14 @@ inside() {
   timeout 300 "$engine" run --rm --env HOME=/home-of-ci "$image" bash -euo pipefail -c "$(cat)"
 }
 
+echo "== Licences"
+inside <<'EOF'
+cd /usr/share/doc/crossbin
+grep '^Mozilla Public License' LICENSE
+grep -c '^======== ' LICENSE-CRATES
+ls LICENSE-LLVM LICENSE-MICROSOFT LICENSE-MUSL LICENSE-RUST.html
+EOF
+
 echo "== C and C++"
 inside <<'EOF'
 mkdir /project && cd /project

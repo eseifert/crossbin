@@ -65,3 +65,5 @@ For the same reason Crossbin only looks at what a program can observe: output, e
    ```
 
 GitHub does the rest: it checks the signature against `.github/allowed_signers`, runs all tests, builds the downloads with `tools/package.sh`, drafts the release with the changelog's text, and pushes the container image to ghcr.io. Then it publishes the packages on crates.io, installs the result, and publishes the draft. If something fails before crates.io, nobody has seen the version yet, except for the image.
+
+The [GitHub Marketplace](https://github.com/marketplace/actions/crossbin) does not list the new version by itself. Edit the release on GitHub, tick "Publish this Action to the GitHub Marketplace" and save it. Without that, workflows can still use the version, but the page there shows the old one.

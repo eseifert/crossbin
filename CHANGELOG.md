@@ -9,6 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rules `linux-not-executable` and `mac-not-executable`: nobody can start a program after unpacking, because its package lost the mark for this.
 - New rule `mac-library-validation`: a program with the hardened runtime needs a library that another team has signed, so macOS refuses to load it.
 - New rule `mac-unsealed-app`: macOS says that an app is damaged, because only its main program is signed.
+- `mac-api-too-new` finds programs that need a library of Swift from a newer macOS than they ask for, such as `libswiftCompatibilitySpan.dylib`.
 - `linux-missing-library` also warns if a package has a library only under another name than a program looks for, as without the link `libfoo.so.1`.
 - `crossbin check` warns if a name promises another processor than the program is for, as in `tool-linux-arm64.tar.gz` with a program for x86-64.
 - `crossbin check` no longer says that there are no binaries if it could not open a package.

@@ -34,6 +34,7 @@ mod rules;
 mod similar;
 mod sparse;
 mod squashfs;
+mod swift;
 mod toolchain;
 mod version;
 mod windows;

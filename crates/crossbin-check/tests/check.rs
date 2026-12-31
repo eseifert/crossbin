@@ -205,6 +205,44 @@ fn knows_when_macos_got_parts_of_the_cpp_library() {
 }
 
 #[test]
+fn knows_when_macos_got_the_libraries_of_swift() {
+    let commands = |load, library, minimum| {
+        [
+            macho::min_version(minimum),
+            macho::path(macho::RPATH, "/usr/lib/swift"),
+            macho::path(macho::RPATH, "@loader_path"),
+            macho::path(load, library),
+        ]
+    };
+    let program =
+        |load, library, minimum| macho::build(macho::X86_64, &commands(load, library, minimum));
+    let found = |binary: &[u8], neighbours: &[&str], oldest| {
+        let mut found = rules(&check_with(binary, neighbours, &options("10.0", oldest)));
+        found.retain(|(rule, _)| rule.starts_with("mac-") && *rule != "mac-min-version");
+        found
+    };
+    let error = [("mac-api-too-new", Severity::Error)];
+    let load = macho::LOAD_DYLIB;
+    let span = "@rpath/libswiftCompatibilitySpan.dylib";
+    assert_eq!(found(&program(load, span, 14), &[], None), error);
+    assert_eq!(found(&program(load, span, 26), &[], None), []);
+    assert_eq!(found(&program(load, span, 14), &[], Some("26")), []);
+    let concurrency = "/usr/lib/swift/libswift_Concurrency.dylib";
+    assert_eq!(found(&program(load, concurrency, 11), &[], None), error);
+    assert_eq!(found(&program(load, concurrency, 12), &[], None), []);
+    // Swift marks what it can do without.
+    let optional = program(macho::LOAD_WEAK_DYLIB, span, 14);
+    assert_eq!(found(&optional, &[], None), []);
+    // Xcode puts the library into the app.
+    let own = ["libswiftCompatibilitySpan.dylib"];
+    assert_eq!(found(&program(load, span, 14), &own, None), []);
+    // The program that loads a plugin may have it.
+    let plugin = macho::library(macho::X86_64, &commands(load, span, 14));
+    let warning = [("mac-api-too-new", Severity::Warning)];
+    assert_eq!(found(&plugin, &[], None), warning);
+}
+
+#[test]
 fn compares_the_declared_macos_version() {
     let binary = macho::build(macho::X86_64, &[macho::min_version(14)]);
     let found = |min| rules(&check_with(&binary, &[], &options("10.0", min)));

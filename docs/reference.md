@@ -132,7 +132,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`win-api-too-new`](../crates/crossbin-check/RULES.md#win-api-too-new) | error | A function is newer than `--min-windows` |
 | [`win-subsystem-version`](../crates/crossbin-check/RULES.md#win-subsystem-version) | error | The file asks for a newer Windows than `--min-windows` |
 | [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version) | any | The file needs a newer macOS than it should |
-| [`mac-api-too-new`](../crates/crossbin-check/RULES.md#mac-api-too-new) | error | The oldest macOS lacks a part of the C++ library that the file uses |
+| [`mac-api-too-new`](../crates/crossbin-check/RULES.md#mac-api-too-new) | error, warning | The oldest macOS lacks a part of the C++ library or a library of Swift that the file uses |
 | [`mac-no-version`](../crates/crossbin-check/RULES.md#mac-no-version) | warning | The file does not say which macOS it needs |
 | [`mac-foreign-dylib`](../crates/crossbin-check/RULES.md#mac-foreign-dylib) | error | A library is expected where only a package manager puts it |
 | [`mac-missing-dylib`](../crates/crossbin-check/RULES.md#mac-missing-dylib) | error, warning | A library of the package is missing |

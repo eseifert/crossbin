@@ -21,7 +21,7 @@ use crate::{
     arch_name, libcxx,
     names::{self, Limit, Names, check_number},
     package::Package,
-    qt, shell_word, shorten,
+    qt, shell_word, shorten, swift,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Result<String, Error> {
@@ -355,8 +355,10 @@ pub(crate) fn judge(
     // If something else already asks for a newer version, that is the one that counts.
     let promised = around.promised.map(|(version, _)| version);
     let oldest = [facts.minimum, promised, options.min_macos].into_iter();
-    if let Some(oldest) = oldest.flatten().max().map(|oldest| possible(oldest, arch))
-        && let Some((since, symbols)) = too_new(facts, oldest)
+    let oldest = oldest.flatten().max();
+    let oldest = oldest.map(|oldest| possible(oldest, arch));
+    if let Some(oldest) = oldest
+        && let Some((since, symbols)) = too_new(&facts.recent, oldest)
     {
         let mut what = shorten(&symbols);
         if let Some(feature) = libcxx::feature(symbols[0]) {
@@ -476,6 +478,7 @@ pub(crate) fn judge(
         );
     }
 
+    let mut from_swift = Vec::new();
     for dylib in &facts.dylibs {
         let path = &dylib.path;
         let mut severity = if dylib.optional {
@@ -492,6 +495,8 @@ pub(crate) fn judge(
         else {
             if is_from_system(path, facts, around) {
                 needs.libraries.insert(path.clone());
+                let since = swift::since(path).filter(|_| !dylib.optional);
+                from_swift.extend(since.map(|since| (since, path.clone())));
             }
             let missing: Vec<&str> = (dylib.symbols.iter())
                 .filter(|symbol| !around.libraries.may_have(path, symbol, arch, 0))
@@ -543,6 +548,30 @@ pub(crate) fn judge(
             fix,
         );
     }
+
+    let newest = from_swift.iter().map(|(since, _)| possible(*since, arch));
+    needs.macos = needs.macos.max(newest.max());
+    if let Some(oldest) = oldest
+        && let Some((since, paths)) = too_new(&from_swift, oldest)
+    {
+        // The program around a library or plugin may bring those with an rpath along.
+        let is_certain = !around.foreign_loader || paths.iter().any(|path| is_system_path(path));
+        let names = paths.iter().filter_map(|path| path.rsplit('/').next());
+        add(
+            "mac-api-too-new",
+            if is_certain {
+                Severity::Error
+            } else {
+                Severity::Warning
+            },
+            format!(
+                "needs {}, which macOS has only since {since}, but it is meant to run from {oldest} on",
+                shorten(&names.collect::<Vec<_>>())
+            ),
+            Some("ship this library of Swift with the program, or require the newer macOS"),
+            None,
+        );
+    }
     report.needs.push(needs);
 }
 
@@ -592,8 +621,8 @@ fn refused<'a>(facts: &'a Facts, arch: &str, around: &Surroundings<'a>) -> Vec<&
 
 /// What a binary needs from the C++ library that the oldest macOS does not have,
 /// and the version that has all of it.
-fn too_new(facts: &Facts, oldest: Version) -> Option<(Version, Vec<&str>)> {
-    let mut found: Vec<&(Version, String)> = (facts.recent.iter())
+fn too_new(recent: &[(Version, String)], oldest: Version) -> Option<(Version, Vec<&str>)> {
+    let mut found: Vec<&(Version, String)> = (recent.iter())
         .filter(|(since, _)| *since > oldest)
         .collect();
     // The newest first, because it decides.

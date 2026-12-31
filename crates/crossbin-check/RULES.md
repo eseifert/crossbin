@@ -149,7 +149,7 @@ Set the oldest version that you support when you build:
 
 ## `mac-api-too-new`
 
-*error.* The file uses something from the C++ library that the oldest macOS version does not have. There, macOS stops the program with "Symbol not found". The oldest version is the one that the file itself, `Info.plist` or the name of the package promises, or `--min-macos` if that is newer.
+*error* or *warning.* The file uses something from the C++ library, or a library of Swift, that the oldest macOS version does not have. There, macOS stops the program with "Symbol not found" or "Library not loaded". The oldest version is the one that the file itself, `Info.plist` or the name of the package promises, or `--min-macos` if that is newer.
 
 The parts of C++ that this concerns most often:
 
@@ -168,7 +168,21 @@ Do without this part of C++, or build for the newer macOS:
 export MACOSX_DEPLOYMENT_TARGET=14.0
 ```
 
-The data comes from [LLVM](https://github.com/llvm/llvm-project/blob/main/libcxx/lib/abi/CHANGELOG.TXT). Nothing is known about other functions of macOS.
+These libraries of Swift came later than the others:
+
+| Library | macOS |
+|---|---|
+| `libswift_Concurrency` | 12.0 |
+| `libswift_StringProcessing`, `libswiftRegexBuilder`, `libswiftDistributed` | 13.0 |
+| `libswiftObservation` | 14.0 |
+| `libswiftSynchronization` | 15.0 |
+| `libswiftCompatibilitySpan` | 26.0 |
+
+Xcode copies `libswift_Concurrency` and `libswiftCompatibilitySpan` into apps for older versions, but neither Xcode nor `swift build` does this for programs for the command line. They start on the Mac that built them, because it is new enough or has Xcode. Ship the library next to the program, with the rpath `@loader_path`, or ask for the newer macOS in `Package.swift`, for example with `platforms: [.macOS(.v13)]`.
+
+It is a warning if the file is a library or plugin without a program, which may bring the library of Swift along. Libraries that the file marks as optional are left out. Crossbin also does not report that macOS has no Swift at all before 10.14.4.
+
+The data comes from [LLVM](https://github.com/llvm/llvm-project/blob/main/libcxx/lib/abi/CHANGELOG.TXT) and from the open source project of [Swift](https://github.com/swiftlang/swift/blob/main/lib/Basic/Platform.cpp). Nothing is known about other functions of macOS.
 
 ## `mac-no-version`
 

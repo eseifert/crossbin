@@ -38,6 +38,8 @@ curl -O https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.8/libcx
 cargo run --package libcxx-versions -- CHANGELOG.TXT > crates/crossbin-check/data/libcxx-macos-versions.tsv
 ```
 
+The few versions for the libraries of Swift are in `crates/crossbin-check/src/swift.rs`, which says where they come from. Look there again when a new macOS comes out.
+
 The manual pages in `crates/crossbin/man` are made from the help of the program and from `docs/reference.md`. If a test says that they are out of date, make them again:
 
 ```sh

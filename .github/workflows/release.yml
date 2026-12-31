@@ -152,7 +152,7 @@ jobs:
     name: Container image
     needs: downloads
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 45 # the packages of Ubuntu alone have taken more than 19
     permissions:
       contents: read
       packages: write # push the image to ghcr.io

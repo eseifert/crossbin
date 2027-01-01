@@ -84,6 +84,22 @@ mkdir "$work/empty"
 expect 2 "contains no binaries" INPUT_PATHS="$work/empty" action/check.sh
 expect 2 "required arguments were not provided" INPUT_PATHS=$'\n' action/check.sh
 
+# The signatures, with functions in place of the download from GitHub and of gh.
+signed() (
+  export SIGNED_DOWNLOADS=$CROSSBIN_DOWNLOADS
+  unset CROSSBIN_DOWNLOADS
+  curl() { command curl "${@/#https:\/\/github.com\/eseifert\/crossbin\/releases\/download/$SIGNED_DOWNLOADS}"; }
+  gh() { echo "gh $*" && "$GH_RESULT"; }
+  export -f curl gh
+  expect "$@"
+)
+signed 1 "Could not download the signatures" GH_RESULT=true action/install.sh
+echo '{}' > "target/released/v$version/crossbin.sigstore.json"
+signed 0 "--source-ref refs/tags/v$version" GH_RESULT=true action/install.sh
+signed 0 "was built for the release of Crossbin $version" GH_RESULT=true action/install.sh
+signed 1 "Could not confirm" GH_RESULT=false action/install.sh
+expect 1 "The GitHub CLI (gh) is missing" PATH="$work/empty" action/verify.sh 1.0.0 signatures file
+
 # A changed download must not run.
 for file in "target/released/v$version"/crossbin-*; do echo >> "$file"; done
 expect 1 "does not have the checksum" action/install.sh

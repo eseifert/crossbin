@@ -22,11 +22,12 @@ case "$(uname -s) $(uname -m)" in
 esac
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$GITHUB_ACTION_PATH/Cargo.toml")
-# Only the tests of this action need another place.
+# Only the tests of this action need another place, where nothing is signed.
 source=${CROSSBIN_DOWNLOADS:-https://github.com/eseifert/crossbin/releases/download}/v$version
 
 bin=$RUNNER_TEMP/crossbin-$version
 mkdir -p "$bin"
+verify=$(cd "$GITHUB_ACTION_PATH" && pwd)/action/verify.sh
 cd "$bin"
 curl --silent --show-error --fail --location --retry 3 --remote-name-all \
   "$source/$archive" "$source/SHA256SUMS" ||
@@ -39,6 +40,12 @@ else
 fi
 grep -qxF "${checksum%% *}  $archive" SHA256SUMS ||
   fail "$archive does not have the checksum of the release."
+if [[ -z ${CROSSBIN_DOWNLOADS:-} ]]; then
+  signatures=crossbin.sigstore.json
+  curl --silent --show-error --fail --location --retry 3 --remote-name "$source/$signatures" ||
+    fail "Could not download the signatures of Crossbin $version."
+  "$verify" "$version" "$signatures" "$archive"
+fi
 case $archive in
   # Git's shell has no unzip, and its tar cannot read this. The one of Windows can.
   *.zip) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$archive" crossbin.exe ;;

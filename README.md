@@ -107,7 +107,7 @@ tar -xf crossbin-x86_64-pc-windows-msvc.zip crossbin.exe
 
 The programs are not signed with a certificate of Apple or Microsoft. If you download them with a browser, these systems may refuse to start them.
 
-The [releases](https://github.com/eseifert/crossbin/releases) also have checksums. Or use one of these:
+The [releases](https://github.com/eseifert/crossbin/releases) also have checksums and [signatures](https://github.com/eseifert/crossbin/tree/main/packaging). Or use one of these:
 
 | With | Command |
 |---|---|

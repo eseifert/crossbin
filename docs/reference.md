@@ -264,7 +264,9 @@ Both leave out findings of the severity `info`.
 
 ## GitHub action
 
-`uses: eseifert/crossbin@v0.8.0` downloads this version of Crossbin, compares the checksum, and runs `crossbin check --format github`. It works on runners with Linux, Windows and macOS. Later steps can call `crossbin`, but only on Linux can they run programs with it.
+`uses: eseifert/crossbin@v0.8.0` downloads this version of Crossbin, compares the checksum, checks the signature, and runs `crossbin check --format github`. It works on runners with Linux, Windows and macOS. Later steps can call `crossbin`, but only on Linux can they run programs with it.
+
+The signature says that the release workflow of Crossbin built the download for this version. So the action notices if somebody replaces the files of a release. This needs [`gh`](https://cli.github.com) 2.70 or newer, but no token. The runners of GitHub have it. On others, and in containers, install it first, or the action fails.
 
 | Input | Meaning | Default |
 |---|---|---|

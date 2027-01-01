@@ -134,10 +134,19 @@ jobs:
         working-directory: downloads
         run: sha256sum crossbin-*.tar.gz crossbin-*.zip | tee SHA256SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
         with:
           subject-path: |
             downloads/crossbin-*.tar.gz
             downloads/crossbin-*.zip
+      - name: Add the signatures, and check them as the action does
+        env:
+          SIGNATURES: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$SIGNATURES" downloads/crossbin.sigstore.json
+          for file in downloads/crossbin-*; do
+            action/verify.sh "${TAG#v}" downloads/crossbin.sigstore.json "$file"
+          done
       - name: Create a draft with the changelog's text
         env:
           GH_TOKEN: ${{ github.token }}

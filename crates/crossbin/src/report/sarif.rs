@@ -167,7 +167,8 @@ fn uri(path: &Path) -> String {
     } else {
         path.into_owned()
     };
-    let has_drive = cfg!(windows) && path.as_bytes().get(1) == Some(&b':');
+    // `C:tool.exe` is not absolute, and any name can have a letter and a colon.
+    let has_drive = cfg!(windows) && path.as_bytes().get(1..3) == Some(b":/");
     let mut out = String::new();
     let mut rest = path.as_str();
     if has_drive {

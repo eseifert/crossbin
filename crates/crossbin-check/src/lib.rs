@@ -699,10 +699,17 @@ fn judge(
             report.findings.sort_by_key(|f| f.severity);
             reports.push(report);
         }
-        for (report, role) in reports[first..]
+        for ((report, role), binary) in reports[first..]
             .iter_mut()
             .zip(links::roles(package, &shipped))
+            .zip(&package.binaries)
         {
+            // Everything that is linked with this library loads the other file.
+            if role == Role::Unlinked && dylibs.is_spare(binary) {
+                for finding in &mut report.findings {
+                    finding.severity = finding.severity.max(Severity::Warning);
+                }
+            }
             report.role = role;
         }
         if package.is_endless() {

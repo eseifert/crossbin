@@ -140,6 +140,33 @@ impl<'a> Dylibs<'a> {
             .filter(move |file| file.macos(arch).is_some_and(|facts| !facts.program))
     }
 
+    /// The files that macOS loads for a path. It goes by the name of the file. Only if
+    /// there is none, somebody has renamed the library.
+    pub fn linked(&self, path: &str, arch: &str) -> impl Iterator<Item = &'a Binary> {
+        let name = Path::new(path).file_name();
+        let is_named = move |file: &&Binary| file.path.file_name() == name;
+        let any = self.find(path, arch).any(|file| is_named(&file));
+        self.find(path, arch)
+            .filter(move |file| !any || is_named(file))
+    }
+
+    /// Whether the library says that its name is another one, and a file beside it has
+    /// that name. This happens if links to a library become copies.
+    pub fn is_spare(&self, library: &Binary) -> bool {
+        let mut slices = library.macos_slices().iter().peekable();
+        slices.peek().is_some()
+            && slices.all(|(arch, facts)| {
+                let Some(path) = &facts.install_name else {
+                    return false;
+                };
+                let name = Path::new(path).file_name();
+                name != library.path.file_name()
+                    && self
+                        .find(path, arch)
+                        .any(|file| file.path.file_name() == name && file.dir() == library.dir())
+            })
+    }
+
     fn has_install_name(&self, name: &str, arch: &str) -> bool {
         let mut files = self.find(name, arch).filter_map(|file| file.macos(arch));
         files.any(|facts| facts.install_name.as_deref() == Some(name))

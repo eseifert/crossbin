@@ -85,7 +85,7 @@ All loose files of a directory count as one package, and so do the contents of e
 
 Errors come before warnings. Among them, problems of programs come first, along with those of the libraries that a program needs to start. `needed by` names these programs, unless they have the same problem themselves and are already listed.
 
-`which no program links` stands behind libraries that no program in the package needs to start. Many of them are plugins or extension modules, which a program loads only when it uses them, so a problem there can still matter. Others are left over. If a package has no programs for that system, as most wheels, Crossbin does not say anything about it.
+`which no program links` stands behind libraries that no program in the package needs to start. Many of them are plugins or extension modules, which a program loads only when it uses them, so a problem there can still matter. Others are left over. On macOS, this includes copies of a library under another name, such as `libfoo.dylib` beside `libfoo.1.dylib`, if everything asks for the second one. Their errors only count as warnings. If a package has no programs for that system, as most wheels, Crossbin does not say anything about it.
 
 ### Files from strangers
 

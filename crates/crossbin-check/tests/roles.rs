@@ -120,6 +120,33 @@ fn follows_libraries_of_windows_and_macos() {
 }
 
 #[test]
+fn goes_by_the_name_of_the_file_on_macos() {
+    let named = |id| {
+        let commands = [macho::min_version(11), macho::path(macho::ID_DYLIB, id)];
+        macho::library(macho::ARM64, &commands)
+    };
+    let loads = |path| {
+        let commands = [macho::min_version(11), macho::path(macho::LOAD_DYLIB, path)];
+        macho::build(macho::ARM64, &commands)
+    };
+    let found = roles(&[
+        ("copies/tool", loads("@executable_path/liba.1.dylib")),
+        ("copies/liba.1.dylib", named("@rpath/liba.1.dylib")),
+        ("copies/liba.dylib", named("@rpath/liba.1.dylib")),
+    ]);
+    let tool = linked(&["copies/tool"], None);
+    assert_eq!(found["copies/liba.1.dylib"], tool);
+    assert_eq!(found["copies/liba.dylib"], Role::Unlinked);
+
+    // Nothing else can be meant.
+    let found = roles(&[
+        ("renamed/tool", loads("@executable_path/liba.1.dylib")),
+        ("renamed/liba.dylib", named("@rpath/liba.1.dylib")),
+    ]);
+    assert_eq!(found["renamed/liba.dylib"], linked(&["renamed/tool"], None));
+}
+
+#[test]
 fn admits_that_it_does_not_name_all_programs() {
     let names: Vec<String> = (0..101).map(|number| format!("tool{number:03}")).collect();
     let mut files: Vec<_> = (names.iter())

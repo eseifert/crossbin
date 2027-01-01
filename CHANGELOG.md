@@ -12,6 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - **Changed:** the GitHub action checks the signature of its download, and fails on runners without `gh` 2.70 or newer. Those of GitHub have it.
 - From this version on, nobody can change the files or the tag of a release on GitHub after it is published.
 - The explanations of 19 rules quote the messages of Windows, macOS and Linux, or quote them more exactly, so that a search for a message finds the rule.
+- Errors in left-over copies of a macOS library, such as `libfoo.dylib` beside `libfoo.1.dylib`, are only warnings if nothing loads them. Before, they counted as needed by a program.
 
 ## 0.8.0 (2026-12-31)
 

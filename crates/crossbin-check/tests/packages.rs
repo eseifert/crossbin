@@ -912,6 +912,49 @@ fn tells_where_a_library_is() {
 }
 
 #[test]
+fn only_warns_about_spare_copies_of_dylibs() {
+    let load = |path| macho::path(macho::LOAD_DYLIB, path);
+    let commands =
+        |more: &[Vec<u8>]| [&[macho::min_version(11), macho::signature()], more].concat();
+    let library = |own, needs| {
+        let commands = commands(&[macho::path(macho::ID_DYLIB, own), load(needs)]);
+        macho::library(macho::ARM64, &commands)
+    };
+    let good = library("@rpath/liba.1.dylib", "/usr/lib/libSystem.B.dylib");
+    let bad = library("@rpath/liba.1.dylib", "/opt/local/lib/libomp.dylib");
+    let plugin = library("plugin.dylib", "/opt/local/lib/libomp.dylib");
+    let tool = macho::build(
+        macho::ARM64,
+        &commands(&[load("@executable_path/liba.1.dylib")]),
+    );
+    let found = |files: &[File<'_>]| {
+        let files = [&[("tool", tool.clone())], files].concat();
+        let dir = directory(&files);
+        let mut all = findings(dir.path(), &check_all(dir.path(), &Options::default()));
+        all.retain(|(_, rule, _)| *rule == "mac-foreign-dylib");
+        all.into_iter()
+            .map(|(path, _, severity)| (path, severity))
+            .collect::<Vec<_>>()
+    };
+    let error = |path: &str| (path.to_owned(), Severity::Error);
+    let warning = |path: &str| (path.to_owned(), Severity::Warning);
+
+    let copies = [("liba.1.dylib", good.clone()), ("liba.dylib", bad.clone())];
+    assert_eq!(found(&copies), [warning("liba.dylib")]);
+    // The one that counts is never spared.
+    let copies = [("liba.1.dylib", bad.clone()), ("liba.dylib", bad.clone())];
+    assert_eq!(
+        found(&copies),
+        [error("liba.1.dylib"), warning("liba.dylib")]
+    );
+    // Neither are those that may be meant, or that a program loads later.
+    assert_eq!(found(&[("liba.dylib", bad.clone())]), [error("liba.dylib")]);
+    let elsewhere = [("other/liba.1.dylib", good), ("liba.dylib", bad)];
+    assert_eq!(found(&elsewhere), [error("liba.dylib")]);
+    assert_eq!(found(&[("plugin.dylib", plugin)]), [error("plugin.dylib")]);
+}
+
+#[test]
 fn compares_programs_with_the_dylibs_of_the_package() {
     let with = |dylibs: &[(u32, &str)]| {
         let mut commands = vec![macho::min_version(11), macho::signature()];

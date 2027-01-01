@@ -62,7 +62,7 @@ pub(crate) fn each<'a>(
             Facts::MacOs(slices) => {
                 for (arch, facts) in slices {
                     for path in facts.linked() {
-                        let files = shipped.dylibs.find(path, arch).take(MOST);
+                        let files = shipped.dylibs.linked(path, arch).take(MOST);
                         files.for_each(|file| add(arch, file));
                     }
                 }

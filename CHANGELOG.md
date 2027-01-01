@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - In the report for GitLab, known problems no longer count as new after a new version in the name of a package or library.
 - **Changed:** because of this, GitLab shows all known problems once as solved and as new.
 - The library `crossbin-check` has the new function `Finding::identity`, for tools that compare reports.
+- The guide shows how GitHub can keep a list of the problems under "Security".
 
 ## 0.8.0 (2026-12-31)
 

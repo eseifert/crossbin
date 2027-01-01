@@ -246,7 +246,7 @@ Both leave out findings of the severity `info`.
 
 ## Reports in SARIF
 
-`--format sarif` makes a report in [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a standard for programs that collect and compare the results of checks. GitHub shows such reports under "Security". For GitLab, `--format gitlab` is better: it reads SARIF only in the tier Ultimate, and then [keeps only one problem](https://docs.gitlab.com/user/application_security/detect/sarif/#deduplication-and-finding-identity) of each rule and file.
+`--format sarif` makes a report in [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a standard for programs that collect and compare the results of checks. GitHub [shows such reports](guide.md#keep-a-list-of-problems-on-github) under "Security". For GitLab, `--format gitlab` is better: it reads SARIF only in the tier Ultimate, and then [keeps only one problem](https://docs.gitlab.com/user/application_security/detect/sarif/#deduplication-and-finding-identity) of each rule and file.
 
 | Field | Content |
 |---|---|

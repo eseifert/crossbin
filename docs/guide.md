@@ -139,6 +139,32 @@ The problems then appear in the merge request, as a code quality report. GitLab 
 
 In any other system, download Crossbin as in the [README](../README.md#installing), and run `crossbin check`.
 
+### Keep a list of problems on GitHub
+
+GitHub can also keep a list under "Security", which shows since when a problem exists and when it was solved. This is free for public repositories. Others need GitHub Code Security. The job above needs this permission:
+
+```yaml
+    permissions:
+      contents: read
+      security-events: write
+```
+
+Add these steps to its end:
+
+```yaml
+      - if: ${{ !cancelled() }}
+        run: |
+          crossbin check --format sarif --output all.sarif --min-macos 11.0 dist || true
+          jq 'del(.runs[].results[] | select(.suppressions != []))' all.sarif > crossbin.sarif
+      - if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: crossbin.sarif
+          category: crossbin
+```
+
+`|| true` lets the upload take place although there are problems. The job still fails, because of the step with the action. The line with `jq` takes out the problems that your `crossbin.toml` accepts, because GitHub would show them as open. Let it run for your main branch, because the list shows what is there. In pull requests, GitHub only shows problems in lines that the request changes, so the notes of the action remain important there. If the name of a package contains its version, GitHub lists all of its problems again for each new version.
+
 ### In GoReleaser, dist, cibuildwheel and maturin
 
 These tools build and publish in one go, so the check has to run in between. If it finds an error, nothing is published.

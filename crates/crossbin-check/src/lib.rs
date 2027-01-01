@@ -1057,8 +1057,9 @@ fn surroundings<'a>(
             .map(|version| (version, Promise::Name))
             .or_else(|| {
                 let mut dirs = binary.path.ancestors();
-                let version = *dirs.find_map(|dir| package.apps.get(dir))?;
-                Some((macos::possible(version, arch), Promise::App))
+                let app = dirs.find_map(|dir| package.apps.get(dir))?;
+                let is_main = is_program && binary.path == app.program;
+                Some((macos::possible(app.oldest, arch), Promise::App { is_main }))
             }),
         usual: programs.and_then(|programs| programs.minimum).or(oldest),
         libraries,

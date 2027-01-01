@@ -19,7 +19,7 @@ use binaries::{
     macho::{self, ARM64, ID_DYLIB, LOAD_DYLIB, RPATH, X86_64},
     pe,
 };
-use crossbin_check::{Checked, Error, Gap, Needs, Options, Severity, Version, check_all};
+use crossbin_check::{Checked, Error, Finding, Gap, Needs, Options, Severity, Version, check_all};
 use flate2::{Compression, write::GzEncoder};
 use pyinstaller::pyinstaller;
 use tempfile::TempDir;
@@ -863,8 +863,11 @@ fn notices_binaries_for_a_newer_macos_than_the_rest() {
     // Installers go by the name.
     let wheel = |name| [(name, zip(&[("x.dylib", library(12, 27))]))];
     for (name, expected) in [
-        ("x-1-py3-none-macosx_11_0_arm64.whl", Severity::Error),
-        ("x-1-py3-none-macosx_10_13_universal2.whl", Severity::Error),
+        ("x-1-py3-none-macosx_11_0_arm64.whl", Severity::Warning),
+        (
+            "x-1-py3-none-macosx_10_13_universal2.whl",
+            Severity::Warning,
+        ),
         ("x-1-py3-none-macosx_12_0_arm64.whl", Severity::Info),
         (
             "x-1-py3-none-macosx_10_13_x86_64.macosx_12_0_arm64.whl",
@@ -1398,15 +1401,15 @@ fn programs_of_pyinstaller_keep_the_promises_around_them() {
         ("A.app/Contents/Info.plist", plist),
     ];
     let expected = "A.app/Contents/MacOS/a/x.dylib";
-    let too_new = |path: String| (path, "mac-min-version", Severity::Error);
-    let errors = |files: &[File<'_>]| {
+    let too_new = |path: String| (path, "mac-min-version", Severity::Warning);
+    let warnings = |files: &[File<'_>]| {
         let mut found = found(files);
-        found.retain(|(.., severity)| *severity == Severity::Error);
+        found.retain(|finding| finding.1 == "mac-min-version" && finding.2 < Severity::Info);
         found
     };
-    assert_eq!(errors(&files), [too_new(expected.into())]);
+    assert_eq!(warnings(&files), [too_new(expected.into())]);
     let archive = [("a.zip", zip(&files))];
-    assert_eq!(errors(&archive), [too_new(format!("a.zip/{expected}"))]);
+    assert_eq!(warnings(&archive), [too_new(format!("a.zip/{expected}"))]);
 }
 
 #[test]
@@ -1453,24 +1456,70 @@ fn compares_an_app_with_what_it_promises() {
             // Not part of the app.
             ("b.dylib", library(cpu, needed)),
         ];
+        let promises = |finding: &&Finding| finding.message.contains("promises");
+        let in_zip = directory(&[("app.zip", zip(&files))]);
+        let count = |path: &Path| {
+            let checked = check_all(path, &Options::default());
+            let findings = checked.reports.iter().flat_map(|report| &report.findings);
+            findings.filter(promises).count()
+        };
+        let dir = directory(&files);
+        assert_eq!(count(&in_zip.path().join("app.zip")), count(dir.path()));
         let mut found = found(&files);
-        found.retain(|(_, _, severity)| *severity == Severity::Error);
-        let zip = directory(&[("app.zip", zip(&files))]);
-        let checked = check_all(&zip.path().join("app.zip"), &Options::default());
-        let in_zip = checked.reports.iter().filter(|report| report.has_errors());
-        assert_eq!(in_zip.count(), found.len());
+        found.retain(|finding| finding.2 == Severity::Warning && finding.0 != "b.dylib");
         found
     };
-    let error = expect(
+    let warning = expect(
         "My.app/Contents/Frameworks/a.dylib",
         "mac-min-version",
-        Severity::Error,
+        Severity::Warning,
     );
-    assert_eq!(wrong(macho::X86_64, "12.5", 13), [error]);
+    assert_eq!(wrong(macho::X86_64, "12.5", 13), [warning]);
     assert_eq!(wrong(macho::X86_64, "13", 13), []);
     assert_eq!(wrong(macho::X86_64, "$(MACOSX_DEPLOYMENT_TARGET)", 13), []);
     // There is nothing older for Apple silicon.
     assert_eq!(wrong(macho::ARM64, "10.15", 11), []);
+}
+
+#[test]
+fn is_only_certain_about_the_main_program_of_an_app() {
+    let commands = [macho::min_version(14), macho::signature()];
+    let program = macho::build(ARM64, &commands);
+    let found = |plist: &str, oldest: Option<&str>| {
+        let plist = format!("<key>LSMinimumSystemVersion</key><string>12.0</string>{plist}");
+        let dir = directory(&[
+            ("My App.app/Contents/Info.plist", plist.into_bytes()),
+            ("My App.app/Contents/MacOS/My App", program.clone()),
+            ("My App.app/Contents/MacOS/helper", program.clone()),
+            (
+                "My App.app/Contents/Frameworks/a.dylib",
+                macho::library(ARM64, &commands),
+            ),
+        ]);
+        let options = Options {
+            min_macos: oldest.map(|version| version.parse().unwrap()),
+            ..Options::default()
+        };
+        let mut found = findings(dir.path(), &check_all(dir.path(), &options));
+        found.retain(|(_, rule, _)| *rule == "mac-min-version");
+        found.sort();
+        let names = found.into_iter().map(|(path, _, severity)| {
+            let name = path.rsplit('/').next().unwrap().to_owned();
+            (name, severity)
+        });
+        names.collect::<Vec<_>>()
+    };
+    let expect = |library, main, helper| {
+        [("a.dylib", library), ("My App", main), ("helper", helper)]
+            .map(|(name, severity)| (name.to_owned(), severity))
+    };
+    let (error, warning) = (Severity::Error, Severity::Warning);
+    // Without a name in the file, it is that of the app.
+    assert_eq!(found("", None), expect(warning, error, warning));
+    let other = "<key>CFBundleExecutable</key>\n<string>helper</string>";
+    assert_eq!(found(other, None), expect(warning, warning, error));
+    // Somebody has asked for this version.
+    assert_eq!(found("", Some("13.0")), expect(error, error, error));
 }
 
 #[test]

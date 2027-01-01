@@ -391,11 +391,15 @@ impl Problem {
             // The systems with the glibc that it needs may have it, see `rises`.
             ("linux-libstdcxx-too-new", _) => return None,
             // These guess whether the version is intended. The old release tells it.
-            ("mac-min-version", Severity::Warning) => return None,
+            ("mac-min-version", Severity::Warning) if !finding.message.contains("promises") => {
+                return None;
+            }
             ("win-api-too-new" | "win-subsystem-version", Severity::Error) => {
                 Self::Version(Kind::Windows)
             }
-            ("mac-min-version" | "mac-api-too-new", Severity::Error) => Self::Version(Kind::MacOs),
+            ("mac-min-version", _) | ("mac-api-too-new", Severity::Error) => {
+                Self::Version(Kind::MacOs)
+            }
             ("linux-glibc-too-new", Severity::Error) => Self::Version(Kind::Glibc),
             ("win-vc-runtime" | "win-mingw-runtime" | "win-debug-runtime", _) => {
                 Self::Runtime(rule)

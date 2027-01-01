@@ -2,7 +2,7 @@
 
 ## `crossbin check`
 
-The check reads what a file says about itself: which libraries and functions it needs, which system version it asks for, and whether it is signed. An **error** means that the program will not start on at least one of the systems you asked for. A **warning** means that it may not, but the file alone cannot settle it. Read the warnings, too: a DLL that you forgot to ship is one, because Crossbin cannot know whether something else installs it.
+The check reads what a file says about itself: which libraries and functions it needs, which system version it asks for, and whether it is signed. An **error** means that the program will not start on at least one of the systems you asked for. A **warning** means that it may not, but the file alone cannot settle it. Read the warnings, too: a DLL that you forgot to ship is one, because Crossbin cannot know whether something else installs it. If you ask for a version with `--min-macos`, files that need a newer one are errors, although macOS may still load them.
 
 It does not see:
 

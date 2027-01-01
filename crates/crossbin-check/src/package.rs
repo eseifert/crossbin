@@ -25,6 +25,15 @@ use crate::{
     msi, names, pyinstaller,
 };
 
+/// What `Info.plist` says about an app for macOS.
+#[derive(Clone)]
+pub(crate) struct App {
+    /// The oldest macOS that it asks for.
+    pub oldest: Version,
+    /// The program that macOS starts.
+    pub program: PathBuf,
+}
+
 /// Binaries that are installed together.
 #[derive(Default)]
 pub(crate) struct Package {
@@ -38,8 +47,8 @@ pub(crate) struct Package {
     /// The archive, or the directory that was searched.
     pub root: Option<PathBuf>,
     pub binaries: Vec<Binary>,
-    /// The oldest macOS that each app asks for, by its directory.
-    pub apps: BTreeMap<PathBuf, Version>,
+    /// The apps that ask for a version of macOS, by their directories.
+    pub apps: BTreeMap<PathBuf, App>,
     /// What a package for a distribution asks for. `None` for all others.
     pub depends: Option<Rc<Depends>>,
     /// A wheel that needs other packages for Python.
@@ -134,7 +143,7 @@ impl Package {
     fn copy_apps(&mut self, around: &Self) {
         let dirs = self.root.iter().flat_map(|root| root.ancestors());
         let apps = dirs.filter_map(|dir| around.apps.get_key_value(dir));
-        let apps = apps.map(|(app, version)| (app.clone(), *version));
+        let apps = apps.map(|(dir, app)| (dir.clone(), app.clone()));
         self.apps.extend(apps);
     }
 
@@ -180,8 +189,13 @@ impl Package {
         };
         let mut plist = Vec::new();
         data.take(1 << 20).read_to_end(&mut plist)?;
-        if let Some(version) = oldest_macos(&plist) {
-            self.apps.insert(app.to_owned(), version);
+        let text = std::str::from_utf8(&plist).unwrap_or_default();
+        let oldest = plist_value(text, "LSMinimumSystemVersion").and_then(|v| v.parse().ok());
+        if let Some(oldest) = oldest {
+            let program = plist_value(text, "CFBundleExecutable").map(OsStr::new);
+            let program = program.or(app.file_stem()).unwrap_or_default();
+            let program = app.join("Contents/MacOS").join(program);
+            self.apps.insert(app.to_owned(), App { oldest, program });
         }
         Ok(())
     }
@@ -383,13 +397,12 @@ fn is_manifest(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("manifest"))
 }
 
-/// Reads `LSMinimumSystemVersion`. Apps have it as XML; the binary format is
-/// common only on phones.
-fn oldest_macos(plist: &[u8]) -> Option<Version> {
-    let text = std::str::from_utf8(plist).ok()?;
-    let (_, rest) = text.split_once("<key>LSMinimumSystemVersion</key>")?;
+/// Reads a text from `Info.plist`. Apps have it as XML; the binary format is common
+/// only on phones.
+fn plist_value<'a>(plist: &'a str, key: &str) -> Option<&'a str> {
+    let (_, rest) = plist.split_once(&format!("<key>{key}</key>"))?;
     let value = rest.trim_start().strip_prefix("<string>")?;
-    value.split_once("</string>")?.0.trim().parse().ok()
+    Some(value.split_once("</string>")?.0.trim())
 }
 
 /// Resolves `..` by name only.

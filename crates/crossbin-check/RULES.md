@@ -135,12 +135,16 @@ If there is no manifest yet, put the lines between `<assembly xmlns="urn:schemas
 
 *error*, *warning* or *info*. The file asks for a certain version of macOS. This is
 
-- an *error* if it is newer than `--min-macos`, than the version in the name of a Python wheel (`macosx_11_0_arm64`), or than `LSMinimumSystemVersion` in the `Info.plist` of the app. macOS uses the latter to tell people that their system is too old: "You can't use this version of the application … with this version of macOS". If it is too low, the app starts and then fails, often with "Symbol not found" and "built for macOS 14.0 which is newer than running OS"
+- an *error* if it is newer than `--min-macos`
+- an *error* if the main program of an app asks for a newer version than `LSMinimumSystemVersion` in its `Info.plist`. macOS goes by the newer of the two, and does not open the app on anything older: "You can't use this version of the application … with this version of macOS"
+- a *warning* if another file in the app is newer than `LSMinimumSystemVersion`, or a file in a Python wheel is newer than the version in its name (`macosx_11_0_arm64`)
 - a *warning* if a library needs a newer version than the programs of its package. If there are none, it is compared with all files for the same architecture in the path that you gave. Only the first number counts, so 13.0 and 13.3 are the same
 - a *warning* if it is the version of the SDK, and newer than macOS 11. Compilers choose that if nobody tells them another
 - an *info* otherwise
 
-With `--min-macos`, or a version in the name of a wheel or in `Info.plist`, only that version counts, and there are no warnings. This is the most reliable way. Programs are not compared with each other.
+With `--min-macos`, or a version in the name of a wheel or in `Info.plist`, only that version counts, and not those of other files. `--min-macos` is the most reliable way. Programs are not compared with each other.
+
+An older macOS still loads libraries that ask for a newer one, and starts programs in a terminal. They only fail if they use something that it does not have, often with "Symbol not found" and "built for macOS 14.0 which is newer than running OS". Crossbin cannot see whether they do, so these are warnings, unless you ask for a version yourself.
 
 Set the oldest version that you support when you build:
 

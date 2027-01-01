@@ -296,6 +296,28 @@ fn looks_at_programs_that_something_newer_hides() {
 }
 
 #[test]
+fn notices_wheels_that_promise_more_than_before() {
+    let commands = [macho::min_version(14), macho::signature()];
+    let wheel = zip("a.so", &macho::library(macho::ARM64, &commands));
+    let name = |version| format!("a-1.0-cp312-cp312-macosx_{version}_0_arm64.whl");
+    let (honest, wrong) = (name(14), name(11));
+    let message = "requires macOS 14.0, but the name of the package promises 11.0";
+    let found = |old: &str, new: &str| {
+        let (old, new) = ([(old, wheel.clone())], [(new, wheel.clone())]);
+        let result = compare_with(&old, &new, &Options::default());
+        let changes = result.changes.into_iter();
+        changes
+            .map(|change| (change.severity, change.message))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        found(&honest, &wrong),
+        [(Severity::Warning, message.to_owned())]
+    );
+    assert_eq!(found(&wrong, &wrong), []);
+}
+
+#[test]
 fn follows_the_libraries_of_windows_and_macos() {
     let mac = |library, optional| {
         let load = if optional {

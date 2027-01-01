@@ -311,7 +311,10 @@ pub(crate) enum Promise {
     /// The name of the package.
     Name,
     /// `Info.plist` in the app.
-    App,
+    App {
+        /// The binary is the program that macOS starts for the app.
+        is_main: bool,
+    },
 }
 
 pub(crate) fn judge(
@@ -357,7 +360,7 @@ pub(crate) fn judge(
                     line: format!("MACOSX_DEPLOYMENT_TARGET=\"{wanted}\""),
                 };
                 let help = match around.promised {
-                    Some((_, Promise::App)) => {
+                    Some((_, Promise::App { .. })) => {
                         "choose the oldest version when building, or raise LSMinimumSystemVersion"
                     }
                     _ => "choose the oldest version when building",
@@ -673,6 +676,10 @@ pub(crate) fn possible(version: Version, arch: &str) -> Version {
 
 /// Decides whether a version is higher than it should be. If so, returns the
 /// version that it should be, and the reason.
+///
+/// macOS refuses to open an app whose main program asks for a newer version. It starts
+/// and loads all others, which then only fail if something is missing. But whoever
+/// gives a version in the options wants all files to keep to it.
 fn compare(
     declared: Version,
     sdk: Option<Version>,
@@ -686,11 +693,14 @@ fn compare(
             Some((Severity::Error, wanted, format!("but {wanted} has to work")))
         }
         (_, Some((promised, by)), _) if declared > promised => Some((
-            Severity::Error,
+            match by {
+                Promise::App { is_main: true } => Severity::Error,
+                _ => Severity::Warning,
+            },
             promised,
             match by {
                 Promise::Name => format!("but the name of the package promises {promised}"),
-                Promise::App => format!("but Info.plist of the app promises {promised}"),
+                Promise::App { .. } => format!("but Info.plist of the app promises {promised}"),
             },
         )),
         // Somebody has decided about the version.

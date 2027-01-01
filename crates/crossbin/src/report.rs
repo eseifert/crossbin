@@ -459,13 +459,14 @@ pub fn github_summary(checked: &[Checked], missing: &Missing) -> String {
 /// A report for GitLab, see <https://docs.gitlab.com/ci/testing/code_quality/>.
 pub fn gitlab(checked: &[Checked], missing: &Missing) -> String {
     let mut issues = Vec::new();
+    let mut fingerprints = Fingerprints::default();
     let path = checked.first().map(|checked| checked.path.display());
     let path = path.map(|path| path.to_string()).unwrap_or_default();
     for (system, message) in missing.systems.iter().zip(missing.messages()) {
         issues.push(json!({
             "description": message,
             "check_name": "contains",
-            "fingerprint": fingerprint(&["contains", &system.to_string()]),
+            "fingerprint": fingerprints.next(&missing_identity(system)).0,
             "severity": "critical",
             "location": {"path": path, "lines": {"begin": 1}},
         }));
@@ -479,12 +480,17 @@ pub fn gitlab(checked: &[Checked], missing: &Missing) -> String {
             };
             let path = report.path.display().to_string().replace('\\', "/");
             let path = path.trim_start_matches("./");
-            let arch = finding.arch.as_deref().unwrap_or_default();
+            // GitLab wants another value for each problem.
+            let identity = finding.identity(&report.path);
+            let fingerprint = match fingerprints.next(&identity) {
+                (fingerprint, 1) => fingerprint,
+                (_, count) => fingerprints.next(&format!("{identity}\0{count}")).0,
+            };
             let advice = finding.help.map_or_else(String::new, |s| format!(" ({s})"));
             issues.push(json!({
                 "description": format!("{}{advice}", finding.message),
                 "check_name": finding.rule,
-                "fingerprint": fingerprint(&[path, arch, finding.rule, &finding.message]),
+                "fingerprint": fingerprint,
                 "severity": severity,
                 // Binaries have no lines, but GitLab wants one.
                 "location": {"path": path, "lines": {"begin": 1}},
@@ -494,14 +500,30 @@ pub fn gitlab(checked: &[Checked], missing: &Missing) -> String {
     format!("{:#}\n", json!(issues))
 }
 
-/// GitLab compares problems with those of the target branch by this value, so
-/// it must never depend on the version of a library: FNV-1a with 64 bits.
-fn fingerprint(parts: &[&str]) -> String {
-    let bytes = parts.iter().flat_map(|part| part.bytes().chain([0]));
-    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{hash:016x}")
+/// What makes a missing system the same as in the last report.
+fn missing_identity(system: &System) -> String {
+    format!("contains\0{system}")
+}
+
+/// Other programs compare problems with those of an earlier report by these values.
+#[derive(Default)]
+struct Fingerprints {
+    seen: BTreeMap<String, usize>,
+}
+
+impl Fingerprints {
+    /// The value, and how many problems of this report have had it so far.
+    fn next(&mut self, identity: &str) -> (String, usize) {
+        // FNV-1a with 64 bits. The hash must never change with a newer Rust or a
+        // newer crate, or all known problems would count as new.
+        let hash = (identity.bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let hash = format!("{hash:016x}");
+        let count = self.seen.entry(hash.clone()).or_default();
+        *count += 1;
+        (hash, *count)
+    }
 }
 
 /// Keeps names of files and libraries from being read as Markdown or HTML.

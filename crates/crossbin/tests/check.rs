@@ -315,7 +315,7 @@ fn reports_to_gitlab() {
     assert_eq!(different.len(), 4);
     // It has to stay the same in later versions, or GitLab reports old
     // problems as new.
-    assert_eq!(issues[0]["fingerprint"], "8233956c82a245e2");
+    assert_eq!(issues[0]["fingerprint"], "549b59e937485973");
 
     // Nothing found is an empty list, not an empty file.
     let args = ["--format", "gitlab", "dist", "--ignore", "win-vc-runtime"];
@@ -324,6 +324,29 @@ fn reports_to_gitlab() {
         &[&args[..], &["--ignore", "win-unknown-dll"]].concat(),
     );
     assert_eq!((code, &*out), (Some(0), "[]\n"));
+}
+
+#[test]
+fn recognises_problems_in_the_next_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let fingerprints = |version: &str, libraries: &[&str]| -> BTreeSet<String> {
+        let dist = dir.path().join("dist");
+        fs::create_dir_all(dist.join(format!("tool-{version}"))).unwrap();
+        let program = dist.join(format!("tool-{version}/tool.dll"));
+        fs::write(program, pe::library(libraries)).unwrap();
+        let (_, issues, _) = check(dir.path(), &["--format", "gitlab", "dist"]);
+        fs::remove_dir_all(dist).unwrap();
+        let issues: serde_json::Value = serde_json::from_str(&issues).unwrap();
+        let issues = issues.as_array().unwrap().iter();
+        issues.map(|i| i["fingerprint"].to_string()).collect()
+    };
+    let old = fingerprints("1.0.0", &["foo-1.2.dll", "bar.dll"]);
+    assert_eq!(old, fingerprints("1.1.0", &["foo-1.3.dll", "bar.dll"]));
+    let other = fingerprints("1.1.0", &["foo-1.3.dll", "baz.dll"]);
+    assert_eq!(old.intersection(&other).count(), 1);
+    // Problems that only differ in a version are still two.
+    let both = fingerprints("1.0.0", &["foo-1.2.dll", "foo-1.3.dll"]);
+    assert_eq!(both.len(), 2);
 }
 
 #[test]

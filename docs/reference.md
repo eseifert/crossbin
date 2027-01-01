@@ -239,7 +239,7 @@ So an empty list of `findings` alone is not a good result. If a file is damaged 
 
 `--format github` prints the text, followed by notes for GitHub Actions. They appear on the page of the workflow run, and in the "Checks" tab of a pull request. Each problem gets one note, however many files have it, because GitHub shows only ten errors and ten warnings of each step. If the environment variable `GITHUB_STEP_SUMMARY` is set, as in every job, Crossbin also adds a summary to the page of the run.
 
-`--format gitlab` makes a [code quality report](https://docs.gitlab.com/ci/testing/code_quality/), which GitLab shows in merge requests. Errors have the severity `critical` there, and warnings `minor`. GitLab only shows what differs from the target branch, so the report has to exist there, too.
+`--format gitlab` makes a [code quality report](https://docs.gitlab.com/ci/testing/code_quality/), which GitLab shows in merge requests. Errors have the severity `critical` there, and warnings `minor`. GitLab only shows what differs from the target branch, so the report has to exist there, too. New versions in the names of packages and libraries do not turn a known problem into a new one.
 
 Both leave out findings of the severity `info`.
 

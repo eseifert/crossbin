@@ -135,6 +135,22 @@ pub struct Finding {
     pub fix: Option<Fix>,
 }
 
+impl Finding {
+    /// What the same problem of a file most likely still has in the next release,
+    /// whatever version is in the names of packages and libraries. `path` is that of
+    /// the [`Report`]. Tools that compare reports can use a hash of it.
+    ///
+    /// Two findings of a file can have the same one, for example about two versions
+    /// of a library.
+    pub fn identity(&self, path: &Path) -> String {
+        let path = path.to_string_lossy();
+        let path = similar::without_versions(path.strip_prefix("./").unwrap_or(&path));
+        let arch = self.arch.as_deref().unwrap_or_default();
+        let subject = compare::subject(&self.message);
+        [&path, arch, self.rule, &subject].join("\0")
+    }
+}
+
 /// A line that solves a problem in most projects.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fix {

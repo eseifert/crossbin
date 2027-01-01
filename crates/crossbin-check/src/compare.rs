@@ -407,7 +407,7 @@ impl Problem {
 
 /// The part of a message that says what is wrong, not why. Numbers and hashes in the
 /// names of files change with each release, so they are left out.
-fn subject(message: &str) -> String {
+pub(crate) fn subject(message: &str) -> String {
     let ends = [": ", "; "].iter().filter_map(|mark| message.find(mark));
     let message = &message[..ends.min().unwrap_or(message.len())];
     let mut out = String::with_capacity(message.len());

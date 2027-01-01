@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - The library `crossbin-check` has the new function `Finding::identity`, for tools that compare reports.
 - The guide shows how GitHub can keep a list of the problems under "Security".
 - **Changed:** the GitHub action checks the signature of its download, and fails on runners without `gh` 2.70 or newer. Those of GitHub have it.
+- From this version on, nobody can change the files or the tag of a release on GitHub after it is published.
 
 ## 0.8.0 (2026-12-31)
 

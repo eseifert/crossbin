@@ -14,6 +14,8 @@ What Windows loads only on first use (delay-loaded DLLs), and what macOS may lea
 
 *error.* The file needs a Visual C++ runtime such as `vcruntime140.dll` or `msvcp140.dll`. Windows does not have them until some program installs the "Visual C++ Redistributable".
 
+Without the runtime, a window says "The code execution cannot proceed because VCRUNTIME140.dll was not found", or "The program can't start because VCRUNTIME140.dll is missing from your computer". Where nobody sees a window, such as on a build server, only the exit code 0xC0000135 tells it, which is -1073741515 as a decimal number.
+
 Build the runtime into the file:
 
 | Compiler | Setting |
@@ -36,11 +38,11 @@ Or ship the DLLs next to the program, or let your installer install the redistri
 
 ## `win-debug-runtime`
 
-*error.* The file needs the debug version of a runtime, such as `vcruntime140d.dll` or `ucrtbased.dll`. These exist only where Visual Studio is installed, and you may not ship them. Build in release mode, or remove the file if it got into the package by accident.
+*error.* The file needs the debug version of a runtime, such as `vcruntime140d.dll` or `ucrtbased.dll`. These exist only where Visual Studio is installed, and you may not ship them. Elsewhere, Windows says "The code execution cannot proceed because VCRUNTIME140D.dll was not found". Build in release mode, or remove the file if it got into the package by accident.
 
 ## `win-mingw-runtime`
 
-*error.* The file needs a library of MinGW, such as `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll`, which is not next to it. Link the runtime statically, or ship the DLL.
+*error.* The file needs a library of MinGW, such as `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll`, which is not next to it. Windows then says "The code execution cannot proceed because libgcc_s_seh-1.dll was not found". Link the runtime statically, or ship the DLL.
 
 | Compiler | Setting |
 |---|---|
@@ -54,11 +56,11 @@ Or ship the DLLs next to the program, or let your installer install the redistri
 
 ## `win-unknown-dll`
 
-*warning.* The file needs a DLL that is neither in the package nor known as a part of Windows. Ship it, or ignore the warning if something else installs it, such as a driver.
+*warning.* The file needs a DLL that is neither in the package nor known as a part of Windows. If it is missing, Windows says "The code execution cannot proceed because … was not found". Ship it, or ignore the warning if something else installs it, such as a driver.
 
 ## `win-missing-function`
 
-*error.* The file uses functions of a DLL in the package, but that DLL does not have them. Windows then says that "the procedure entry point could not be located". Usually, the DLL comes from another version than the one that the program was linked with. Copy the DLLs from the installation that you build with, and all of them together.
+*error.* The file uses functions of a DLL in the package, but that DLL does not have them. Windows then says "The procedure entry point … could not be located in the dynamic link library …". Usually, the DLL comes from another version than the one that the program was linked with. Copy the DLLs from the installation that you build with, and all of them together.
 
 If several files in the package have the name, only one of them has to fit, because the program decides where Windows looks first.
 
@@ -70,11 +72,13 @@ Ship the DLLs that come with your compiler, from its directory `VC\Redist`. The 
 
 ## `win-wrong-architecture`
 
-*error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then stops with the error 0xc000007b. Ship the DLL for the same architecture. Hybrid files (ARM64EC and ARM64X), which work for arm64 and x86-64, are not reported.
+*error.* The file needs a DLL, but the one next to it is for another processor, for example for 32-bit programs. Windows then says "The application was unable to start correctly (0xc000007b)". Ship the DLL for the same architecture. Hybrid files (ARM64EC and ARM64X), which work for arm64 and x86-64, are not reported.
 
 ## `win-misleading-name`
 
 *warning.* The name of a package or a file promises another processor than the program is for, such as `tool-windows-arm64.zip` with a program for x86-64. Usually, the build compiled for its own processor, or packed the wrong file. A program for ARM does not run on other computers. Windows 11 on ARM runs those for x86-64, but slower, and Windows 10 does not.
+
+Where a program does not run, a window says "This app can't run on your PC". In a terminal, the message is "This version of … is not compatible with the version of Windows you're running" or "The specified executable is not a valid application for this OS platform".
 
 Publish what was built for the promised processor, or correct the name. With `--contains windows-arm64`, `crossbin check` reports an error if there is no program for it, whatever the name is.
 
@@ -86,7 +90,7 @@ Crossbin only knows clear names of processors, such as `x86_64`, `amd64`, `x64`,
 
 ## `win-missing-assembly`
 
-*error* for programs, *warning* for libraries. The manifest of the file names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) that is neither in the package nor a part of Windows. Windows then says that "the side-by-side configuration is incorrect" and does not start the program. Wine starts it anyway.
+*error* for programs, *warning* for libraries. The manifest of the file names a [side-by-side assembly](https://learn.microsoft.com/en-us/windows/win32/sbscs/about-side-by-side-assemblies-) that is neither in the package nor a part of Windows. Windows then says "The application has failed to start because its side-by-side configuration is incorrect". Wine starts it anyway.
 
 An assembly is a directory `NAME` next to the program, with a file `NAME.manifest` that lists its DLLs. Ship this directory, or remove the dependency from the manifest of the program. Names such as `Microsoft.VC90.CRT` stand for the Visual C++ runtimes of 2005 and 2008, which come with their own redistributable.
 
@@ -121,7 +125,7 @@ If there is no manifest yet, put the lines between `<assembly xmlns="urn:schemas
 
 ## `win-api-too-new`
 
-*error.* The file uses functions that Microsoft documents only for a newer Windows than `--min-windows`. If one of them is missing, Windows does not start the program at all. Raise `--min-windows` if you do not support older versions. Otherwise look the function up while the program runs, with `GetProcAddress`.
+*error.* The file uses functions that Microsoft documents only for a newer Windows than `--min-windows`. If one of them is missing, Windows does not start the program at all. It says, for example, "The procedure entry point GetSystemTimePreciseAsFileTime could not be located in the dynamic link library KERNEL32.dll". Raise `--min-windows` if you do not support older versions. Otherwise look the function up while the program runs, with `GetProcAddress`.
 
 ## `win-subsystem-version`
 
@@ -131,7 +135,7 @@ If there is no manifest yet, put the lines between `<assembly xmlns="urn:schemas
 
 *error*, *warning* or *info*. The file asks for a certain version of macOS. This is
 
-- an *error* if it is newer than `--min-macos`, than the version in the name of a Python wheel (`macosx_11_0_arm64`), or than `LSMinimumSystemVersion` in the `Info.plist` of the app. macOS uses the latter to tell people that their system is too old. If it is too low, the app starts and then fails
+- an *error* if it is newer than `--min-macos`, than the version in the name of a Python wheel (`macosx_11_0_arm64`), or than `LSMinimumSystemVersion` in the `Info.plist` of the app. macOS uses the latter to tell people that their system is too old: "You can't use this version of the application … with this version of macOS". If it is too low, the app starts and then fails, often with "Symbol not found" and "built for macOS 14.0 which is newer than running OS"
 - a *warning* if a library needs a newer version than the programs of its package. If there are none, it is compared with all files for the same architecture in the path that you gave. Only the first number counts, so 13.0 and 13.3 are the same
 - a *warning* if it is the version of the SDK, and newer than macOS 11. Compilers choose that if nobody tells them another
 - an *info* otherwise
@@ -190,7 +194,7 @@ The data comes from [LLVM](https://github.com/llvm/llvm-project/blob/main/libcxx
 
 ## `mac-foreign-dylib`
 
-*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only where somebody has installed that library. Link it statically, or ship it and change the path in the file:
+*error.* The file needs a library from a place such as `/opt/homebrew`, which exists only where somebody has installed that library. On all other Macs, the program stops with "Library not loaded: /opt/homebrew/lib/libfoo.dylib" and "Reason: tried: … (no such file)". Link it statically, or ship it and change the path in the file:
 
 ```sh
 install_name_tool -change /opt/homebrew/lib/libfoo.dylib @loader_path/libfoo.dylib FILE
@@ -200,7 +204,7 @@ install_name_tool -change /opt/homebrew/lib/libfoo.dylib @loader_path/libfoo.dyl
 
 ## `mac-missing-dylib`
 
-*error* or *warning*. The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. Ship it, and add an rpath such as `@executable_path/../lib`. `@executable_path` stands for the directory of the running program, so helper programs in subdirectories need another path than the main program. If the library is somewhere else in the package, Crossbin prints a command that changes the path, see [`mac-foreign-dylib`](#mac-foreign-dylib).
+*error* or *warning*. The file expects a library inside the package (`@rpath`, `@loader_path`, `@executable_path`), but it is not there. macOS then stops the program with "Library not loaded: @rpath/libfoo.dylib". Ship it, and add an rpath such as `@executable_path/../lib`. `@executable_path` stands for the directory of the running program, so helper programs in subdirectories need another path than the main program. If the library is somewhere else in the package, Crossbin prints a command that changes the path, see [`mac-foreign-dylib`](#mac-foreign-dylib).
 
 It is only a *warning* if the package alone cannot settle it:
 
@@ -210,7 +214,7 @@ It is only a *warning* if the package alone cannot settle it:
 
 ## `mac-broken-signature`
 
-*error* for arm64, *warning* for Intel. The file was changed after it was signed: the signature has a hash of each part of the file, and at least one of them no longer fits. Macs with Apple silicon stop such code with "Code Signature Invalid". Macs with Intel processors only do so for some programs.
+*error* for arm64, *warning* for Intel. The file was changed after it was signed: the signature has a hash of each part of the file, and at least one of them no longer fits. Macs with Apple silicon stop such code. In a terminal, this is only "zsh: killed" or "Killed: 9", and the crash report says "Code Signature Invalid". Macs with Intel processors only do so for some programs.
 
 This happens if something edits the finished file, for example to replace a path or to add data. Sign the file after the last change, see [`mac-unsigned`](#mac-unsigned). The versions of `strip` and `install_name_tool` that come with LLVM update a signature without a certificate themselves.
 
@@ -244,7 +248,7 @@ Which names Crossbin knows, and when it reports nothing, is explained for [`win-
 
 ## `mac-missing-qt-plugin`
 
-*error.* The program uses Qt, and the package has Qt's libraries, but not the plugin `libqcocoa.dylib`. Qt loads it by itself when the program starts, so no file mentions it. [`macdeployqt`](https://doc.qt.io/qt-6/macos-deployment.html) from Qt copies it to `Contents/PlugIns/platforms` in the app, together with all libraries.
+*error.* The program uses Qt, and the package has Qt's libraries, but not the plugin `libqcocoa.dylib`. Qt loads it by itself when the program starts, so no file mentions it. Without it, the program ends with `Could not find the Qt platform plugin "cocoa"` and "no Qt platform plugin could be initialized". [`macdeployqt`](https://doc.qt.io/qt-6/macos-deployment.html) from Qt copies it to `Contents/PlugIns/platforms` in the app, together with all libraries.
 
 ## `mac-library-validation`
 
@@ -270,7 +274,7 @@ An app without any signature, as for Macs with Intel processors, is not reported
 
 ## `mac-unsigned`
 
-*error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it. A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.
+*error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it, and a terminal only says "zsh: killed" or "Killed: 9". A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.
 
 Such a signature lets the program start, but macOS still blocks it after a download, unless Apple has notarised it.
 
@@ -339,11 +343,11 @@ Libraries such as `libX11.so.6` and `libGL.so.1` have the same name everywhere, 
 
 ## `linux-foreign-library`
 
-*error.* The file needs a library with its whole path, such as `/home/me/build/libfoo.so`. This path only exists on the computer that built it. It happens if a library without a soname is given to the linker with its path. Build that library with `-Wl,-soname,libfoo.so`, or link it with `-L` and `-l`.
+*error.* The file needs a library with its whole path, such as `/home/me/build/libfoo.so`. This path only exists on the computer that built it. On others, the program stops with "cannot open shared object file: No such file or directory". It happens if a library without a soname is given to the linker with its path. Build that library with `-Wl,-soname,libfoo.so`, or link it with `-L` and `-l`.
 
 ## `linux-foreign-interpreter`
 
-*error.* The program names a loader that other computers do not have. Linux starts each program through such a file. Compilers from Nix, Guix or Conda write a path that only exists on such systems. All others say "No such file or directory", although the program is there. Build it with the compiler of a usual distribution, or change the path:
+*error.* The program names a loader that other computers do not have. Linux starts each program through such a file. Compilers from Nix, Guix or Conda write a path that only exists on such systems. All others say "No such file or directory", "not found" or "cannot execute: required file not found", depending on the shell, although the program is there. Build it with the compiler of a usual distribution, or change the path:
 
 ```sh
 patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 FILE
@@ -353,7 +357,7 @@ It is only a *warning* if the path is relative, because the program starts as lo
 
 ## `linux-needs-musl`
 
-*warning.* The file was built for musl, the C library of Alpine Linux. Most other distributions have glibc instead, and there the program does not start. If this is what you want, write `musl` or `alpine` into the name of the package or directory, so that people take the right one. Crossbin then says nothing.
+*warning.* The file was built for musl, the C library of Alpine Linux. Most other distributions have glibc instead, and there the program does not start. The shell says "No such file or directory", "not found" or "cannot execute: required file not found", although the program is there. For a library, the message is "libc.musl-x86_64.so.1: cannot open shared object file". If you build for musl on purpose, write `musl` or `alpine` into the name of the package or directory, so that people take the right one. Crossbin then says nothing.
 
 A program that is linked statically with musl runs everywhere. Rust does this for `x86_64-unknown-linux-musl`, and GCC with `-static`.
 
@@ -413,7 +417,7 @@ Crossbin only sees the mark, not the instructions. A program without it can stil
 
 ## `linux-page-size`
 
-*error.* The file only works with small memory pages. The size of these parts of the memory differs between ARM systems: mostly 4 KiB, but 16 KiB on a Raspberry Pi 5 and on Macs with Asahi Linux, and 64 KiB with RHEL 8 and on some servers. A file that was linked for small pages does not start with larger ones. Link it for the largest, which works with all of them:
+*error.* The file only works with small memory pages. The size of these parts of the memory differs between ARM systems: mostly 4 KiB, but 16 KiB on a Raspberry Pi 5 and on Macs with Asahi Linux, and 64 KiB with RHEL 8 and on some servers. A file that was linked for small pages does not start with larger ones. A program only says "Segmentation fault" there. For a library, the message is "ELF load command address/offset not page-aligned", or "ELF load command alignment not page-aligned" with an older glibc. Link the file for the largest, which works with all of them:
 
 ```sh
 export LDFLAGS="-Wl,-z,max-page-size=65536"

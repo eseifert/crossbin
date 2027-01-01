@@ -129,7 +129,7 @@ If there is no manifest yet, put the lines between `<assembly xmlns="urn:schemas
 
 ## `win-subsystem-version`
 
-*error.* The file itself says that it needs a newer Windows than `--min-windows`. Windows refuses to start it on anything older. Lower the version with the linker's option `/SUBSYSTEM`, for example `/SUBSYSTEM:CONSOLE,10.0`.
+*error.* The file itself says that it needs a newer Windows than `--min-windows`. Windows refuses to start it on anything older, and says that it "is not a valid Win32 application". PowerShell says "The specified executable is not a valid application for this OS platform". Lower the version with the linker's option `/SUBSYSTEM`, for example `/SUBSYSTEM:CONSOLE,10.0`.
 
 ## `mac-min-version`
 

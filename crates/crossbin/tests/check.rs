@@ -329,24 +329,145 @@ fn reports_to_gitlab() {
 #[test]
 fn recognises_problems_in_the_next_release() {
     let dir = tempfile::tempdir().unwrap();
-    let fingerprints = |version: &str, libraries: &[&str]| -> BTreeSet<String> {
+    let fingerprints = |version: &str, libraries: &[&str]| {
         let dist = dir.path().join("dist");
         fs::create_dir_all(dist.join(format!("tool-{version}"))).unwrap();
         let program = dist.join(format!("tool-{version}/tool.dll"));
         fs::write(program, pe::library(libraries)).unwrap();
         let (_, issues, _) = check(dir.path(), &["--format", "gitlab", "dist"]);
+        let (_, sarif, _) = check(dir.path(), &["--format", "sarif", "dist"]);
         fs::remove_dir_all(dist).unwrap();
         let issues: serde_json::Value = serde_json::from_str(&issues).unwrap();
+        let sarif: serde_json::Value = serde_json::from_str(&sarif).unwrap();
+        let hash = |result: &serde_json::Value| {
+            result["partialFingerprints"]["primaryLocationLineHash"].to_string()
+        };
         let issues = issues.as_array().unwrap().iter();
-        issues.map(|i| i["fingerprint"].to_string()).collect()
+        let results = sarif["runs"][0]["results"].as_array().unwrap().iter();
+        (
+            issues.map(|i| i["fingerprint"].to_string()).collect(),
+            results.map(hash).collect(),
+        )
     };
-    let old = fingerprints("1.0.0", &["foo-1.2.dll", "bar.dll"]);
-    assert_eq!(old, fingerprints("1.1.0", &["foo-1.3.dll", "bar.dll"]));
+    let old: (BTreeSet<_>, BTreeSet<_>) = fingerprints("1.0.0", &["foo-1.2.dll", "bar.dll"]);
+    let new = fingerprints("1.1.0", &["foo-1.3.dll", "bar.dll"]);
+    assert_eq!(old, new);
     let other = fingerprints("1.1.0", &["foo-1.3.dll", "baz.dll"]);
-    assert_eq!(old.intersection(&other).count(), 1);
+    assert_eq!(old.0.intersection(&other.0).count(), 1);
+    assert_eq!(old.1.intersection(&other.1).count(), 1);
     // Problems that only differ in a version are still two.
     let both = fingerprints("1.0.0", &["foo-1.2.dll", "foo-1.3.dll"]);
-    assert_eq!(both.len(), 2);
+    assert_eq!((both.0.len(), both.1.len()), (2, 2));
+}
+
+#[test]
+fn reports_in_sarif() {
+    let dir = tempfile::tempdir().unwrap();
+    let inside = "50% #1 {a} [b](c) ä";
+    fs::create_dir_all(dir.path().join("dist").join(inside)).unwrap();
+    let library = pe::library(&["VCRUNTIME140.dll", "driver.dll"]);
+    let known = pe::library(&["VCRUNTIME140.dll"]);
+    fs::write(dir.path().join("dist").join(inside).join("a.dll"), library).unwrap();
+    fs::write(dir.path().join("dist/known.dll"), known).unwrap();
+    fs::write(dir.path().join("dist/setup.msix"), "").unwrap();
+    let settings = "[[accept]]\nrule = \"win-vc-runtime\"\nfiles = [\"known.dll\"]\n\
+                    reason = \"The {setup} installs it\"\n";
+    fs::write(dir.path().join("crossbin.toml"), settings).unwrap();
+    let args = ["--format", "sarif", "--contains", "macos-arm64", "./dist"];
+    let (code, out, _) = check(dir.path(), &args);
+    assert_eq!(code, Some(1));
+    // The standard wants the version first.
+    assert!(out.starts_with("{\n  \"$schema\": \"https://"), "{out}");
+    assert!(out.find("\"version\": \"2.1.0\"").unwrap() < out.find("\"runs\"").unwrap());
+
+    let log: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let run = &log["runs"][0];
+    let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+    let results = run["results"].as_array().unwrap();
+    let ids: Vec<_> = results.iter().map(|result| &result["ruleId"]).collect();
+    let rules_found = ["contains", "win-vc-runtime", "win-unknown-dll"];
+    assert_eq!(ids, [&rules_found[..], &["win-vc-runtime"]].concat());
+    // Readers must see that the last one is accepted, or it would count as open.
+    for result in &results[..3] {
+        assert_eq!(result["suppressions"], serde_json::json!([]));
+    }
+    let suppression = serde_json::json!([{
+        "kind": "external",
+        "status": "accepted",
+        "justification": "The {setup} installs it",
+    }]);
+    assert_eq!(results[3]["suppressions"], suppression);
+    for result in results {
+        let index = usize::try_from(result["ruleIndex"].as_u64().unwrap()).unwrap();
+        assert_eq!(rules[index]["id"], result["ruleId"]);
+        // Without a file, GitHub refuses the report.
+        let place = &result["locations"][0]["physicalLocation"];
+        assert!(place["artifactLocation"]["uri"].is_string());
+        // The standard forbids lines for binaries.
+        assert!(place["region"].is_null());
+    }
+    let uri = |result: &serde_json::Value| {
+        result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].clone()
+    };
+    assert_eq!(uri(&results[0]), "dist");
+    let encoded = "dist/50%25%20%231%20%7Ba%7D%20%5Bb%5D%28c%29%20%C3%A4/a.dll";
+    assert_eq!(uri(&results[1]), encoded);
+    assert_eq!(results[1]["level"], "error");
+    assert_eq!(results[2]["level"], "warning");
+    let message = results[1]["message"]["text"].as_str().unwrap();
+    assert!(message.starts_with("a.dll needs vcruntime140.dll: "));
+    assert!(message.contains(".\n\nHelp: "), "{message}");
+
+    let invocation = &run["invocations"][0];
+    assert_eq!(invocation["executionSuccessful"], true);
+    let notes = |kind: &str| {
+        let notes = invocation[kind].as_array().unwrap().iter();
+        let note = |note: &serde_json::Value| {
+            let text = note["message"]["text"].as_str().unwrap().to_owned();
+            (note["level"].as_str().unwrap().to_owned(), text)
+        };
+        notes.map(note).collect::<Vec<_>>()
+    };
+    let settings = notes("toolConfigurationNotifications");
+    assert!(settings[0].1.starts_with("assumed: has to work on Windows"));
+    assert_eq!(settings.len(), 1, "{settings:?}");
+    let skipped = notes("toolExecutionNotifications");
+    assert_eq!(skipped[0].0, "warning");
+    assert!(skipped[0].1.contains("dist/setup.msix: "), "{skipped:?}");
+
+    // It is the same problem as before the project accepted it.
+    fs::remove_file(dir.path().join("crossbin.toml")).unwrap();
+    let (_, before, _) = check(dir.path(), &args);
+    let before: serde_json::Value = serde_json::from_str(&before).unwrap();
+    let before = before["runs"][0]["results"].as_array().unwrap();
+    let is_same = |old: &&serde_json::Value| uri(old) == "dist/known.dll";
+    let before = before.iter().find(is_same).unwrap();
+    let fingerprint = |result: &serde_json::Value| result["partialFingerprints"].clone();
+    assert_eq!(fingerprint(before), fingerprint(&results[3]));
+}
+
+#[test]
+fn says_in_sarif_what_was_not_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    fs::write(dir.path().join("broken.zip"), "PK\x03\x04").unwrap();
+    for (path, reason) in [
+        ("empty", "contains no binaries"),
+        ("broken.zip", "broken.zip: "),
+    ] {
+        let (code, out, _) = check(dir.path(), &["--format", "sarif", path]);
+        assert_eq!(code, Some(2));
+        let log: serde_json::Value = serde_json::from_str(&out).unwrap();
+        // Without the list, readers take the check for one that never began.
+        assert_eq!(log["runs"][0]["results"], serde_json::json!([]));
+        let invocation = &log["runs"][0]["invocations"][0];
+        assert_eq!(invocation["executionSuccessful"], false);
+        assert_eq!(invocation["exitCode"], 2);
+        let note = &invocation["toolExecutionNotifications"][0];
+        assert_eq!(note["level"], "error");
+        let text = note["message"]["text"].as_str().unwrap();
+        assert!(text.contains(reason), "{text}");
+    }
 }
 
 #[test]

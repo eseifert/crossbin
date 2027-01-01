@@ -226,6 +226,8 @@ enum Format {
     Github,
     /// A code quality report for GitLab.
     Gitlab,
+    /// For code scanning on GitHub, and other programs that read SARIF 2.1.0.
+    Sarif,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -573,6 +575,7 @@ fn write_report(
         Format::Text => report::text(checked, missing),
         Format::Json => report::json(checked, missing)?,
         Format::Gitlab => report::gitlab(checked, missing),
+        Format::Sarif => report::sarif(checked, missing)?,
         Format::Github => {
             if let Some(file) = env::var_os("GITHUB_STEP_SUMMARY") {
                 let mut file = fs::OpenOptions::new()

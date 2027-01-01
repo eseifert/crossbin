@@ -458,7 +458,7 @@ What makes this work without the skill, too:
 
 ## Use the results in scripts
 
-The exit code of `crossbin check` is 0 without errors, 1 with errors, and 2 if something could not be checked. For details, ask for [JSON](reference.md#json-output). This lists all errors with [jq](https://jqlang.org):
+The exit code of `crossbin check` is 0 without errors, 1 with errors, and 2 if something could not be checked. Programs that collect the results of several checks often read [SARIF](reference.md#reports-in-sarif). For your own scripts, ask for [JSON](reference.md#json-output). This lists all errors with [jq](https://jqlang.org):
 
 ```console
 $ crossbin check --format json dist |

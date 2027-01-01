@@ -118,7 +118,7 @@ fn wildcard<P, T>(
 pub struct Accepted {
     pub path: PathBuf,
     pub severity: Severity,
-    pub rule: String,
+    pub rule: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arch: Option<String>,
     pub message: String,
@@ -147,7 +147,7 @@ impl<'a> Exceptions<'a> {
         &mut self,
         root: &Path,
         path: &Path,
-        (severity, rule, message): (Severity, &str, &str),
+        (severity, rule, message): (Severity, &'static str, &str),
         arch: Option<&String>,
     ) -> Option<Accepted> {
         if severity == Severity::Info {
@@ -161,7 +161,7 @@ impl<'a> Exceptions<'a> {
         Some(Accepted {
             path: path.to_owned(),
             severity,
-            rule: rule.to_owned(),
+            rule,
             arch: arch.cloned(),
             message: message.to_owned(),
             reason: exception.reason.clone(),

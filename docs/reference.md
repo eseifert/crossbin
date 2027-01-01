@@ -4,6 +4,7 @@
 - [Rules](#rules)
 - [JSON output](#json-output)
 - [Reports for GitHub and GitLab](#reports-for-github-and-gitlab)
+- [Reports in SARIF](#reports-in-sarif)
 - [GitHub action](#github-action)
 - [`crossbin compare`](#crossbin-compare)
 - [`crossbin explain`](#crossbin-explain)
@@ -36,7 +37,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
 | `--contains <SYSTEM>` | Fail if there is nothing for this [system](#complete-releases), such as `windows-x86_64` or `macos-arm64`. Can be used several times | `contains` in `crossbin.toml` |
 | `--strict` | Exit with 1 for warnings, too | |
-| `--format <FORMAT>` | `text` for people and AI agents, [`json`](#json-output) for scripts, [`github`](#reports-for-github-and-gitlab) or [`gitlab`](#reports-for-github-and-gitlab) | `text` |
+| `--format <FORMAT>` | `text` for people and AI agents, [`json`](#json-output) for scripts, [`github`](#reports-for-github-and-gitlab) or [`gitlab`](#reports-for-github-and-gitlab) for their pages, [`sarif`](#reports-in-sarif) for other programs that compare reports | `text` |
 | `--output <FILE>` | Write the report to this file, and the text to the screen | the report goes to the screen |
 
 | Exit code | Meaning |
@@ -242,6 +243,24 @@ So an empty list of `findings` alone is not a good result. If a file is damaged 
 `--format gitlab` makes a [code quality report](https://docs.gitlab.com/ci/testing/code_quality/), which GitLab shows in merge requests. Errors have the severity `critical` there, and warnings `minor`. GitLab only shows what differs from the target branch, so the report has to exist there, too. New versions in the names of packages and libraries do not turn a known problem into a new one.
 
 Both leave out findings of the severity `info`.
+
+## Reports in SARIF
+
+`--format sarif` makes a report in [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a standard for programs that collect and compare the results of checks. GitHub shows such reports under "Security". For GitLab, `--format gitlab` is better: it reads SARIF only in the tier Ultimate, and then [keeps only one problem](https://docs.gitlab.com/user/application_security/detect/sarif/#deduplication-and-finding-identity) of each rule and file.
+
+| Field | Content |
+|---|---|
+| `results` | One entry for each problem of each file, with the severity `error` or `warning` as `level`. Those of the severity `info` are left out |
+| `results[].ruleId` | One of the [rules](#rules), or `contains` for a [system](#complete-releases) that is missing |
+| `results[].message` | The name of the file and what is wrong, then what to do about it |
+| `results[].locations` | One file, with the same path as in the JSON output. For packages, this is the path of the package and the one inside it. There is no line, because binaries have none |
+| `results[].partialFingerprints` | `primaryLocationLineHash` stays the same in the next build, also if the names of packages and libraries contain another version |
+| `results[].suppressions` | Empty, or for a problem that an [exception](#exceptions) of the project accepts, the reason as `justification`. GitLab leaves such problems out, but GitHub shows them like all others |
+| `results[].properties.fix` | A line to copy, if there is one, as in the JSON output |
+| `invocations[].executionSuccessful` | `false` if something could not be checked, as with the exit code 2 |
+| `invocations[].toolExecutionNotifications` | What was not checked: `error` for files that are damaged or cannot be read, `warning` for those to unpack first, and `note` for questions that the check could not answer |
+| `invocations[].toolConfigurationNotifications` | What the check assumed |
+| `tool.driver.rules` | The explanations of the rules that occur |
 
 ## GitHub action
 
@@ -492,7 +511,7 @@ Files that Crossbin cannot open, such as `.pkg`, do not count either. The messag
 
 ### Exceptions
 
-An accepted problem does not change the exit code. The report still lists it, with the word `accepted` and the reason, and so does the field `accepted` of the JSON output. Unlike `--ignore`, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
+An accepted problem does not change the exit code. The report still lists it, with the word `accepted` and the reason, and so does the field `accepted` of the JSON output. The report [in SARIF](#reports-in-sarif) marks it. Unlike `--ignore`, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
 
 - `files` contains names of files, directories or packages, at any depth. A directory or a package counts with everything in it. `*` stands for any text in a name, and `**` for any number of directories, as in `mytool-*.zip/**/helper.exe`. Upper and lower case matter.
 - An exception for a rule about versions, such as `linux-glibc-too-new`, accepts any version, also one that is even newer later. If possible, change the oldest version instead.

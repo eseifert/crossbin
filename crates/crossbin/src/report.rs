@@ -4,6 +4,8 @@
 
 //! Turns the results of `crossbin check` into text for people and CI systems.
 
+mod sarif;
+
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
@@ -20,6 +22,8 @@ use crate::{
     accept::Accepted,
     contains::{Missing, System},
 };
+
+pub use sarif::sarif;
 
 /// What was found in one of the paths on the command line.
 pub struct Checked {
@@ -126,7 +130,7 @@ fn text_of(checked: &Checked) -> Vec<String> {
             .iter()
             .map(|text| format!("  assumed: {text}")),
     );
-    lines.extend(gaps(&checked.reports));
+    lines.extend(gaps(&checked.reports).map(|gap| format!("  not checked: {gap}")));
     lines
 }
 
@@ -149,8 +153,8 @@ fn accepted<'a>(
     })
 }
 
-/// Lines with the questions that these reports do not answer, each only once.
-fn gaps(reports: &[Report]) -> impl Iterator<Item = String> {
+/// The questions that these reports do not answer, each only once.
+fn gaps(reports: &[Report]) -> impl Iterator<Item = Gap> {
     let mut functions = 0;
     let mut libraries = BTreeSet::new();
     let mut debian = BTreeSet::new();
@@ -172,8 +176,7 @@ fn gaps(reports: &[Report]) -> impl Iterator<Item = String> {
     if functions > 0 {
         gaps.insert(Gap::WindowsFunctions(functions));
     }
-    let line = |gap: Gap| format!("  not checked: {gap}");
-    gaps.into_iter().map(line)
+    gaps.into_iter()
 }
 
 /// What got worse from one release to the next.
@@ -249,7 +252,7 @@ pub fn comparison(
     }
     lines.extend(accepted(known, new, str::to_owned));
     lines.extend(assumed.iter().map(|text| format!("  assumed: {text}")));
-    lines.extend(gaps(&result.new.reports));
+    lines.extend(gaps(&result.new.reports).map(|gap| format!("  not checked: {gap}")));
     lines.iter().map(|line| visible(line) + "\n").collect()
 }
 

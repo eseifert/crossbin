@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 
 ## Unreleased
 
+- `crossbin check --format sarif` writes a report in SARIF, which GitHub shows under "Security", and which other programs can compare with the last one.
 - In the report for GitLab, known problems no longer count as new after a new version in the name of a package or library.
 - **Changed:** because of this, GitLab shows all known problems once as solved and as new.
 - The library `crossbin-check` has the new function `Finding::identity`, for tools that compare reports.

@@ -222,6 +222,8 @@ It is only a *warning* if the package alone cannot settle it:
 
 This happens if something edits the finished file, for example to replace a path or to add data. Sign the file after the last change, see [`mac-unsigned`](#mac-unsigned). The versions of `strip` and `install_name_tool` that come with LLVM update a signature without a certificate themselves.
 
+Tests on GitHub's Macs do not notice this. Their System Integrity Protection is turned off, and they start such programs.
+
 Crossbin does not check who has signed a file, or whether Apple has notarised it.
 
 ## `mac-duplicate-rpath`
@@ -279,6 +281,8 @@ An app without any signature, as for Macs with Intel processors, is not reported
 ## `mac-unsigned`
 
 *error.* The file contains arm64 code without a signature. Macs with Apple silicon refuse to run it, and a terminal only says "zsh: killed" or "Killed: 9". A signature without a certificate is enough: `codesign -s - FILE` on macOS, or [`rcodesign sign FILE`](https://github.com/indygreg/apple-platform-rs) on Linux. Sign last, because later changes to the file make the signature invalid.
+
+Tests on GitHub's Macs do not notice this. Their System Integrity Protection is turned off, and they start such programs.
 
 Such a signature lets the program start, but macOS still blocks it after a download, unless Apple has notarised it.
 

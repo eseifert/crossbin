@@ -85,3 +85,10 @@ found	frostney/GocciaScript#1898	linux-glibc-too-new linux-not-executable	574ee2
 found	PsychQuant/omlx-connector#41	mac-api-too-new	1bd1450567370b83d47971e89424d60ec08c784d8ee292b1c905a2b944e1967b	https://github.com/PsychQuant/omlx-connector/releases/download/v0.3.0/OmlxConnectorMCP
 solved	PsychQuant/omlx-connector#41	-	2c7dddcd30c09652ff5b5fb4bcc0f7142bbf929569b90da4055552533e68e26a	https://github.com/PsychQuant/omlx-connector/releases/download/v0.3.1/OmlxConnectorMCP
 found	majd/ipatool#53	mac-api-too-new mac-not-executable	ae88f4d8a50a6e252234d478f03442526dd0ca1bc49c24458362c66bc9715514	https://github.com/majd/ipatool/releases/download/v1.0.9/ipatool-v1.0.9.zip
+# These are reports from the second half of 2026.
+found	ai-openshell/openshell#2997	mac-foreign-dylib	9311b70d34b8f6db54ae046a2c64c9aef2a35e204c6df2d64a68c29618315955	https://github.com/ai-openshell/openshell/releases/download/v0.0.115/openshell-aarch64-apple-darwin.tar.gz
+found	QuantumEntangledAndy/neolink#439	linux-glibc-too-new linux-page-size	ffe5b49bfe9369780aaf4627975f110d12c7f61092884232d77d19a7da631f95	https://github.com/QuantumEntangledAndy/neolink/releases/download/v0.6.2/neolink_linux_arm64.zip
+found	uptrace/uptrace#640	linux-cpu-too-new	32942e323803925cece31223e6850fd32fc4b6178c4f5bcf6965a9d4334d7ffe	https://github.com/uptrace/uptrace/releases/download/v2.2.0/uptrace_2.2.0_amd64.deb
+found	lgili/PulsimGUI#21	linux-glibc-too-new linux-page-size	35842258e923e21ab223b6527d361713322f03ac7d0ac722bbedf9dfbbc74138	https://github.com/lgili/PulsimGUI/releases/download/v1.1.1/PulsimGui-1.1.1-x86_64.AppImage
+missed	niraj-khatiwada/enso#9	-	7fb21cbd53011d9aaaac626ce0917552eafa481e618ac3de84a1db947a0a3321	https://github.com/niraj-khatiwada/enso/releases/download/v1.4.0/enso-1.4.0-windows-x64-setup.exe
+missed	balloob/home-assistant-build-cli#158	linux-glibc-too-new	c2747c03775242ffd2366b8437dd28869bbb4ce36e3f081cf0a8a95c26280455	https://github.com/balloob/home-assistant-build-cli/releases/download/1.13.1/hab-linux-amd64

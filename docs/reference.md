@@ -50,11 +50,11 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 
 - **Windows** (`.exe`, `.dll`, `.pyd`, `.node` and so on) and **macOS** binaries (programs, `.dylib`, `.so`, `.bundle`), also universal ones. The content counts, not the name.
 - **Linux** programs and libraries, for all common processors.
-- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.msi`, `.dmg`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, of the `.rpm` files all but very old ones, which are packed with LZMA, and of the `.dmg` files those with the file systems APFS and HFS+, unless they are encrypted or packed with the very old compression ADC.
+- **Packages:** `.zip`, `.whl`, `.gem`, `.jar`, `.nupkg`, `.vsix`, `.deb`, `.rpm`, `.AppImage`, `.msi`, `.dmg`, `.7z`, `.tar`, `.tar.gz` (`.tgz`, also those of npm), `.tar.xz` (`.txz`), `.tar.zst` (`.tzst`) and `.tar.bz2` (`.tbz2`). Packages inside packages are opened, too, up to three levels deep. Of the AppImages, Crossbin opens those with a SquashFS image, which most have, of the `.rpm` files all but very old ones, which are packed with LZMA, and of the `.dmg` files those with the file systems APFS and HFS+, unless they are encrypted or packed with the very old compression ADC. Of the `.7z` files, it opens those without a password, except for the compression PPMd, which is for texts.
 - **Programs made with [PyInstaller](https://pyinstaller.org)**, also with `--onefile`, which puts Python and all libraries into the program.
 - **Directories** with any of these, including subdirectories. Other files are skipped. Symbolic links are not followed.
 
-Other installers and disk images, and archives such as `.7z`, have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
+Other installers and disk images have to be unpacked first, for example with [7-Zip](https://www.7-zip.org). In directories and packages, Crossbin skips them and lists them on the standard error output, without changing the exit code. An installer that is a program, such as `setup.exe`, is checked like any other program, with a line `not checked` for the files inside it.
 
 Sometimes, Crossbin cannot see what a program needs. Then the report has a line `not checked`, and `needs` in the JSON output is empty:
 
@@ -91,7 +91,7 @@ Errors come before warnings. Among them, problems of programs come first, along 
 
 `crossbin check` never runs the files that it checks, and writes nothing but its report. It is meant to survive files that somebody damaged or built to do harm:
 
-- It unpacks only into memory, and gives up if a package grows to more than a hundred times its size and 1 GB. It needs little more than the size of the largest program or library as memory, at most about 1 GB for files in packages. It also gives up if the names of all files, and what they name themselves, need more than 256 MB. LibreOffice, one of the largest packages, needs 34 MB.
+- It unpacks only into memory, and gives up if a package grows to more than a hundred times its size and 1 GB. It needs little more than the size of the largest program or library as memory, at most about 1 GB for files in packages. For a `.7z` file that was packed with a large dictionary, it needs memory for this dictionary, too, and it skips files with more than 512 MB. It also gives up if the names of all files, and what they name themselves, need more than 256 MB. LibreOffice, one of the largest packages, needs 34 MB.
 - It gives up on files that name more than 2,000 libraries, for example, or whose names are much longer than the file because many entries share them, and says so. The same goes for a package whose files look for others millions of times.
 - Names of files, libraries and functions can contain anything. The text shows control characters as `\u{1b}`, for example, and lines to copy have quotes where a shell needs them. The JSON output has the exact names.
 

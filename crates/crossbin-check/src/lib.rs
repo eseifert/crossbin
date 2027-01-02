@@ -32,6 +32,7 @@ mod pyinstaller;
 mod qt;
 mod rpm;
 mod rules;
+mod sevenz;
 mod similar;
 mod sparse;
 mod squashfs;

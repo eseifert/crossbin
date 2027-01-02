@@ -698,7 +698,7 @@ fn read(
 fn is_package(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let name = name.to_ascii_lowercase();
-    [".7z", ".appx", ".flatpak", ".msix", ".pkg", ".rar", ".snap"]
+    [".appx", ".flatpak", ".msix", ".pkg", ".rar", ".snap"]
         .iter()
         .any(|suffix| name.ends_with(suffix))
         || Archive::of(path).is_some()

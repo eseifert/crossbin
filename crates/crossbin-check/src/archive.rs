@@ -13,15 +13,15 @@ use std::{
 };
 
 use bzip2::bufread::MultiBzDecoder;
-use flate2::bufread::{MultiGzDecoder, ZlibDecoder};
-use lzma_rust2::XzReader;
+use flate2::bufread::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
+use lzma_rust2::{LzmaReader, XzReader};
 use object::{Endianness, FileKind, elf, read::elf::FileHeader};
 use ruzstd::decoding::{
     BlockDecodingStrategy, FrameDecoder,
     errors::{FrameDecoderError, ReadFrameHeaderError},
 };
 
-use crate::{Error, dmg, msi, rpm, sparse::Sparse, squashfs::Squashfs};
+use crate::{Error, dmg, msi, rpm, sevenz, sparse::Sparse, squashfs::Squashfs};
 
 /// Gets the name of each file, and what the package has of it.
 pub(crate) type Visit<'a> = &'a mut dyn FnMut(&Path, Item<'_>);
@@ -73,6 +73,7 @@ pub(crate) enum Archive {
     Gem,
     Msi,
     Rpm,
+    SevenZip,
     Tar(Compression),
     Zip,
 }
@@ -80,6 +81,7 @@ pub(crate) enum Archive {
 #[derive(Clone, Copy)]
 pub(crate) enum Compression {
     Bzip2,
+    Deflate,
     Gzip,
     None,
     Xz,
@@ -119,13 +121,19 @@ impl Compression {
     }
 
     pub fn unpack<'a>(self, data: impl BufRead + 'a) -> Box<dyn Read + 'a> {
+        self.unpack_any(Box::new(data))
+    }
+
+    /// Takes only one type, or the program would contain each decoder several times.
+    fn unpack_any<'a>(self, data: Box<dyn BufRead + 'a>) -> Box<dyn Read + 'a> {
         /// In kilobytes. `xz -9` needs a quarter of it. A damaged file could ask for more
         /// than there is.
         const MOST_MEMORY: u32 = 1 << 18;
         match self {
             Self::Bzip2 => Box::new(MultiBzDecoder::new(data)),
+            Self::Deflate => Box::new(DeflateDecoder::new(data)),
             Self::Gzip => Box::new(MultiGzDecoder::new(data)),
-            Self::None => Box::new(data),
+            Self::None => data,
             Self::Xz => Box::new(XzReader::new_mem_limit(data, true, MOST_MEMORY)),
             Self::Zlib => Box::new(ZlibDecoder::new(data)),
             Self::Zstd => Box::new(Zstd {
@@ -134,6 +142,23 @@ impl Compression {
             }),
         }
     }
+}
+
+/// Unpacks LZMA without a header. `settings` has one byte for its kind, and the size of its
+/// window.
+pub(crate) fn lzma<'a>(
+    data: Box<dyn Read + 'a>,
+    settings: [u8; 5],
+    size: Option<u64>,
+    largest_window: u32,
+) -> io::Result<Box<dyn Read + 'a>> {
+    let [kind, window @ ..] = settings;
+    let window = u32::from_le_bytes(window).min(largest_window);
+    // This stands for an unknown size.
+    let size = size.unwrap_or(u64::MAX);
+    Ok(Box::new(LzmaReader::new_with_props(
+        data, size, kind, window, None,
+    )?))
 }
 
 /// A file for Zstandard can have several parts, but the decoder stops after one.
@@ -219,6 +244,7 @@ impl Archive {
             "gem" => Some(Self::Gem),
             "msi" => Some(Self::Msi),
             "rpm" => Some(Self::Rpm),
+            "7z" => Some(Self::SevenZip),
             "jar" | "nupkg" | "vsix" | "whl" | "zip" => Some(Self::Zip),
             _ => None,
         }
@@ -247,6 +273,7 @@ impl Archive {
             Self::Dmg => dmg::each_file(source.seek()?, budget, visit),
             Self::Msi => msi::each_file(source.seek()?, budget, visit),
             Self::Rpm => rpm::each_file(source.read(), budget, visit),
+            Self::SevenZip => sevenz::each_file(source.seek()?, budget, visit),
             Self::Tar(compression) => each_in_tar(compression.unpack(source.read()), budget, visit),
             Self::Zip => {
                 let mut zip = zip::ZipArchive::new(source.seek()?)?;
@@ -441,7 +468,11 @@ impl Budget {
     }
 
     pub fn meter<R: Read>(&self, data: R) -> Metered<'_, R> {
-        Metered { data, budget: self }
+        Metered {
+            data,
+            budget: self,
+            error: None,
+        }
     }
 
     pub fn file(&self) -> Result<(), Error> {
@@ -473,6 +504,10 @@ impl Budget {
     }
 }
 
+pub(crate) fn cut_off() -> Error {
+    Error::Malformed("it ends too early".into())
+}
+
 fn too_much() -> Error {
     Error::Malformed("it unpacks to much more than real packages do, so the rest is unread".into())
 }
@@ -480,11 +515,20 @@ fn too_much() -> Error {
 pub(crate) struct Metered<'a, R> {
     data: R,
     budget: &'a Budget,
+    /// Some decoders never return if somebody reads on after an error, for example to
+    /// get to the next file.
+    error: Option<(io::ErrorKind, String)>,
 }
 
 impl<R: Read> Read for Metered<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let count = self.data.read(buffer)?;
+        if let Some((kind, text)) = &self.error {
+            return Err(io::Error::new(*kind, text.clone()));
+        }
+        let count = self.data.read(buffer).inspect_err(|e| {
+            let error = Some((e.kind(), e.to_string()));
+            self.error = error.filter(|(kind, _)| *kind != io::ErrorKind::Interrupted);
+        })?;
         self.budget.spend(count).map_err(io::Error::other)?;
         Ok(count)
     }
@@ -528,7 +572,7 @@ mod tests {
                     let mut out = XzWriter::new(Vec::new(), XzOptions::with_preset(1)).unwrap();
                     out.write_all(text).and_then(|()| out.finish())
                 }
-                Compression::Zlib => unreachable!(),
+                Compression::Deflate | Compression::Zlib => unreachable!(),
                 Compression::Zstd => Ok(compress_to_vec(text, CompressionLevel::Fastest)),
             };
             written.unwrap()

@@ -161,6 +161,23 @@ fn compares_the_declared_windows_version() {
 }
 
 #[test]
+fn notices_programs_in_go_for_new_processors() {
+    let found = |level: char| {
+        let mut file = pe::build(&[], (6, 1));
+        let settings = format!("build\tGOARCH=amd64\nbuild\tGOAMD64=v{level}\n");
+        file.extend(b"\xff Go buildinf:\x08\x02");
+        file.extend([0; 16]);
+        file.extend(b"\x06go1.27");
+        file.push(settings.len() as u8);
+        file.extend(settings.bytes());
+        rules(&check_with(&file, &[], &Options::default()))
+    };
+    assert_eq!(found('1'), []);
+    assert_eq!(found('2'), [("win-cpu-too-new", Severity::Warning)]);
+    assert_eq!(found('3'), [("win-cpu-too-new", Severity::Error)]);
+}
+
+#[test]
 fn a_windows_version_without_a_build_is_its_first_release() {
     let imports: &[(&str, &[&str])] = &[("KERNEL32.dll", &["AcquireSRWLockExclusive"])];
     let vista = pe::build(imports, (6, 0));

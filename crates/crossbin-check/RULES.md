@@ -131,6 +131,12 @@ If there is no manifest yet, put the lines between `<assembly xmlns="urn:schemas
 
 *error.* The file itself says that it needs a newer Windows than `--min-windows`. Windows refuses to start it on anything older, and says that it "is not a valid Win32 application". PowerShell says "The specified executable is not a valid application for this OS platform". Lower the version with the linker's option `/SUBSYSTEM`, for example `/SUBSYSTEM:CONSOLE,10.0`.
 
+## `win-cpu-too-new`
+
+*error* or *warning*. The program is written in Go, and was built with `GOAMD64=v3` or `v4`, for processors with AVX2 or AVX-512. Windows 10 and 11 also run on computers without them, among them newer ones with an Intel Celeron or Pentium. There, the program stops right away: "This program can only be run on AMD64 processors with v3 microarchitecture support." It is only a *warning* for `v2`, as nearly all processors since 2011 have that. Build with `GOAMD64=v1`, which is also what Go does by itself, or offer both and say so in the names of the files.
+
+Crossbin only sees this setting of Go. Programs in other languages can need a new processor, too, and then stop with the error 0xc000001d.
+
 ## `mac-min-version`
 
 *error*, *warning* or *info*. The file asks for a certain version of macOS. This is
@@ -411,9 +417,11 @@ Or pass `-Wl,-z,noexecstack` when linking. For a finished file, use `patchelf --
 
 ## `linux-cpu-too-new`
 
-*error* or *warning*. The file asks for a processor that not everybody has. On all others, glibc 2.33 and later refuse to load it: "CPU ISA level is lower than required". It is an *error* if the processor needs AVX2 (`x86-64-v3`) or AVX-512 (`x86-64-v4`), which many computers do not have, among them small servers with an Intel Celeron. It is only a *warning* for `x86-64-v2`, as nearly all processors since 2011 have that, but some virtual machines do not offer it.
+*error* or *warning*. The file asks for a processor that not everybody has. On all others, glibc 2.33 and later refuse to load it: "CPU ISA level is lower than required". Programs in Go check it themselves: "This program can only be run on AMD64 processors with v3 microarchitecture support." It is an *error* if the processor needs AVX2 (`x86-64-v3`) or AVX-512 (`x86-64-v4`), which many computers do not have, among them small servers with an Intel Celeron. It is only a *warning* for `x86-64-v2`, as nearly all processors since 2011 have that, but some virtual machines do not offer it.
 
-Most often, nobody asked for this. The linker takes the mark from any part of the program, and some systems have it in the few lines that start every C program. On GitHub, this is so for `ubuntu-26.04`, and with it `ubuntu-latest` [since November 2026](https://github.com/actions/runner-images/issues/15409). Programs in Go, Rust and Python get the mark there, too, if they link the C library. Build on an older image, which also makes the program run with an older glibc:
+In Go, this comes from the setting `GOAMD64`. Build with `GOAMD64=v1`, which is also what Go does by itself.
+
+In other languages, most often nobody asked for this. The linker takes the mark from any part of the program, and some systems have it in the few lines that start every C program. On GitHub, this is so for `ubuntu-26.04`, and with it `ubuntu-latest` [since November 2026](https://github.com/actions/runner-images/issues/15409). Programs in Go, Rust and Python get the mark there, too, if they link the C library. Build on an older image, which also makes the program run with an older glibc:
 
 ```yaml
 runs-on: ubuntu-24.04

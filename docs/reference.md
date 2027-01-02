@@ -132,6 +132,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`win-missing-qt-plugin`](../crates/crossbin-check/RULES.md#win-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 | [`win-api-too-new`](../crates/crossbin-check/RULES.md#win-api-too-new) | error | A function is newer than `--min-windows` |
 | [`win-subsystem-version`](../crates/crossbin-check/RULES.md#win-subsystem-version) | error | The file asks for a newer Windows than `--min-windows` |
+| [`win-cpu-too-new`](../crates/crossbin-check/RULES.md#win-cpu-too-new) | error, warning | A program in Go only runs on processors with AVX2, for example |
 | [`mac-min-version`](../crates/crossbin-check/RULES.md#mac-min-version) | any | The file needs a newer macOS than it should |
 | [`mac-api-too-new`](../crates/crossbin-check/RULES.md#mac-api-too-new) | error, warning | The oldest macOS lacks a part of the C++ library or a library of Swift that the file uses |
 | [`mac-no-version`](../crates/crossbin-check/RULES.md#mac-no-version) | warning | The file does not say which macOS it needs |
@@ -157,7 +158,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`linux-misleading-name`](../crates/crossbin-check/RULES.md#linux-misleading-name) | warning | The name promises another processor than the program is for |
 | [`linux-not-executable`](../crates/crossbin-check/RULES.md#linux-not-executable) | error, warning | The package does not mark the program as executable |
 | [`linux-executable-stack`](../crates/crossbin-check/RULES.md#linux-executable-stack) | error, warning | New versions of glibc refuse to load the library |
-| [`linux-cpu-too-new`](../crates/crossbin-check/RULES.md#linux-cpu-too-new) | error, warning | glibc refuses to load the file on processors without AVX2, for example |
+| [`linux-cpu-too-new`](../crates/crossbin-check/RULES.md#linux-cpu-too-new) | error, warning | The file does not start on processors without AVX2, for example |
 | [`linux-page-size`](../crates/crossbin-check/RULES.md#linux-page-size) | error | An arm64 file does not work with large memory pages |
 | [`linux-missing-qt-plugin`](../crates/crossbin-check/RULES.md#linux-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 

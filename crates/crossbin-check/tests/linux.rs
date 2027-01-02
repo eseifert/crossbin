@@ -555,6 +555,39 @@ fn notices_what_the_loader_refuses() {
 }
 
 #[test]
+fn believes_what_go_says_about_the_processor() {
+    let check = |level: char, instructions| {
+        let mut file = File {
+            interpreter: LOADER,
+            needed: C_LIBRARY,
+            instructions,
+            ..File::default()
+        }
+        .build();
+        let settings = format!("build\tGOAMD64=v{level}\n");
+        file.extend(b"\xff Go buildinf:\x08\x02");
+        file.extend([0; 16]);
+        file.extend(b"\x06go1.27");
+        file.push(settings.len() as u8);
+        file.extend(settings.bytes());
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("app"), file).unwrap();
+        let checked = check_all(dir.path(), &Options::default());
+        let findings = checked.reports[0].findings.iter();
+        let lines = findings.map(|f| (f.severity, f.fix.as_ref().unwrap().line.clone()));
+        lines.collect::<Vec<_>>()
+    };
+    let go = |severity| vec![(severity, "GOAMD64=v1".to_owned())];
+    assert_eq!(check('1', 0), []);
+    assert_eq!(check('2', 0), go(Severity::Warning));
+    assert_eq!(check('3', 0), go(Severity::Error));
+    assert_eq!(check('3', 0b111), go(Severity::Error));
+    // The parts in C need more than those in Go.
+    let of_system = [(Severity::Error, "runs-on: ubuntu-24.04".to_owned())];
+    assert_eq!(check('1', 0b111), of_system);
+}
+
+#[test]
 fn notices_what_only_new_processors_can_run() {
     let app = |instructions| File {
         interpreter: LOADER,

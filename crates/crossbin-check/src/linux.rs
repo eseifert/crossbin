@@ -21,7 +21,7 @@ use crate::{
     host::Host,
     names::{self, Limit, check_number},
     package::{Package, normalize},
-    qt,
+    qt, toolchain,
 };
 
 /// The parts of the file that decide whether it starts.
@@ -44,6 +44,8 @@ pub(crate) struct Facts {
     executable_stack: bool,
     /// The largest memory pages that it works with.
     largest_page: u64,
+    /// The version of x86-64 that a program in Go asks for.
+    go_processor: Option<u32>,
     /// What the file says about them.
     alignment: u64,
     /// What the processor must have, as bits of `GNU_PROPERTY_X86_ISA_1_NEEDED`.
@@ -141,6 +143,7 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     found.loads_fuse2 = found.app_image && memmem::find(data, b"libfuse.so.2\0").is_some();
     found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
     found.largest_page = largest_page;
+    found.go_processor = toolchain::go_processor(data);
     found.alignment = alignment;
 
     // The loader finds everything through this table. Files with debug symbols
@@ -738,27 +741,31 @@ impl File<'_> {
         let is_alone = self.facts.program && self.facts.interpreter.is_none();
         let needed = self.facts.instructions.filter(|_| !is_alone && !self.musl);
         let has = |level| needed.is_some_and(|needed| needed & level != 0);
-        let (severity, level) = if has(elf::GNU_PROPERTY_X86_ISA_1_V4) {
-            (Severity::Error, "AVX-512 (x86-64-v4)")
+        let level = if has(elf::GNU_PROPERTY_X86_ISA_1_V4) {
+            4
         } else if has(elf::GNU_PROPERTY_X86_ISA_1_V3) {
-            (Severity::Error, "AVX2 (x86-64-v3)")
+            3
         } else if has(elf::GNU_PROPERTY_X86_ISA_1_V2) {
-            // Only very old processors and some virtual ones lack this.
-            (Severity::Warning, "SSE4.2 (x86-64-v2)")
+            2
         } else {
-            return;
+            1
         };
-        report.findings.push(finding(
-            "linux-cpu-too-new",
-            severity,
-            format!("needs a processor with {level}; glibc refuses to load it on others"),
-            "build it for all processors, on a system that is made for them, too",
-            Some(Fix {
-                toolchain: None,
-                how: "for example on GitHub, whose newer Ubuntu asks for x86-64-v3",
-                line: "runs-on: ubuntu-24.04".into(),
-            }),
-        ));
+        let of_go = self.facts.go_processor.unwrap_or(1);
+        report.findings.extend(if of_go >= level {
+            toolchain::new_processor_for_go("linux-cpu-too-new", of_go)
+        } else {
+            toolchain::new_processor(
+                "linux-cpu-too-new",
+                level,
+                "glibc refuses to load it on others",
+                "build it for all processors, on a system that is made for them, too",
+                Fix {
+                    toolchain: None,
+                    how: "for example on GitHub, whose newer Ubuntu asks for x86-64-v3",
+                    line: "runs-on: ubuntu-24.04".into(),
+                },
+            )
+        });
     }
 
     /// Whether the system can put the file into its memory.

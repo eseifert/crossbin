@@ -10,7 +10,7 @@ It does not see:
 - when a function appeared in Windows, if Microsoft's data does not say so. The report counts these functions as "not checked", including those of DLLs that are not part of Windows
 - functions that a file imports by number instead of by name. They are not counted
 - when a function appeared in macOS, because there is no free data about it. There are two exceptions: LLVM documents the changes in the C++ library, and the open source project of Swift says when most of its libraries came. Crossbin does not know when single functions of Swift appeared
-- which instructions of the processor a program uses. Crossbin only notices if a file for Linux says that it needs a newer processor
+- which instructions of the processor a program uses. Crossbin only notices if a file for Linux, or a program in Go, says that it needs a newer processor
 - the libraries of Linux that a program loads by itself, and whether those that every distribution offers, such as `libX11.so.6`, are installed. The report lists them as "not checked"
 - whether a script tells a Linux program where its libraries are. The report says so if it matters
 - who has signed a macOS file. Crossbin only notices if there is no signature, if the file was changed afterwards, if only a part of an app is signed, or if a program may not load a library because somebody else has signed it

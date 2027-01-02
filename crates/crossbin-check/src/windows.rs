@@ -21,7 +21,7 @@ use crate::{
     host::Host,
     manifest::{self, Manifest},
     names::{self, Limit, Names, check_number},
-    qt, shorten,
+    qt, shorten, toolchain,
 };
 
 pub(crate) fn arch(data: &[u8]) -> Option<String> {
@@ -53,6 +53,8 @@ pub(crate) struct Facts {
     pub assemblies: Option<Vec<String>>,
     /// A program rather than a library.
     pub program: bool,
+    /// The version of x86-64 that a program in Go asks for.
+    go_processor: Option<u32>,
 }
 
 struct Imported {
@@ -89,6 +91,7 @@ pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
         _ => read_file(&PeFile64::parse(data)?),
     }?;
     facts.version = file_version(data);
+    facts.go_processor = toolchain::go_processor(data);
     facts.packed &= facts.program;
     Ok(facts)
 }
@@ -100,6 +103,7 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
     let manifest = manifest(file, if program { 1 } else { 2 });
     let exports = exports(file).ok();
     Ok(Facts {
+        go_processor: None,
         declared: Version::new(
             header.major_subsystem_version().into(),
             header.minor_subsystem_version().into(),
@@ -145,6 +149,10 @@ pub(crate) fn judge<'a>(
             fix: None,
         });
     }
+
+    let go = facts.go_processor.unwrap_or(1);
+    let too_new = toolchain::new_processor_for_go("win-cpu-too-new", go);
+    report.findings.extend(too_new);
 
     let host = facts
         .imports

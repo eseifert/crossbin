@@ -745,10 +745,13 @@ fn libraries_use_the_rpaths_of_the_program() {
             macho::library(X86_64, std::slice::from_ref(&system)),
         ),
     ];
-    let missing = |severity| expect("App/PlugIns/plugin.dylib", "mac-missing-dylib", severity);
+    let missing = expect(
+        "App/PlugIns/plugin.dylib",
+        "mac-missing-dylib",
+        Severity::Warning,
+    );
     // Without a program, something else may have loaded it before.
-    assert!(found(&files).contains(&missing(Severity::Warning)));
-    let missing = missing(Severity::Error);
+    assert!(found(&files).contains(&missing));
     // What a helper finds in macOS says nothing about other libraries.
     let swift = macho::path(RPATH, "/usr/lib/swift");
     let helper = macho::build(X86_64, &[system.clone(), swift]);
@@ -813,9 +816,27 @@ fn ignores_the_part_of_a_library_that_no_program_uses() {
         [expect(
             "lib/liba.dylib",
             "mac-missing-dylib",
-            Severity::Error
+            Severity::Warning
         )]
     );
+}
+
+#[test]
+fn only_warns_about_plugins_that_lack_a_library() {
+    let load = |path| macho::path(macho::LOAD_DYLIB, path);
+    let commands = |path| [macho::min_version(11), macho::signature(), load(path)];
+    let plugin = macho::library(macho::ARM64, &commands("@loader_path/libgone.dylib"));
+    let program = |path| macho::build(macho::ARM64, &commands(path));
+    let severity = |program| {
+        let found = found(&[("app", program), ("plugin.so", plugin.clone())]);
+        let mut found = found.into_iter().filter(|f| f.1 == "mac-missing-dylib");
+        found.next().unwrap().2
+    };
+    let system = "/usr/lib/libSystem.B.dylib";
+    assert_eq!(severity(program(system)), Severity::Warning);
+    // The program does not start without it.
+    let linked = program("@executable_path/plugin.so");
+    assert_eq!(severity(linked), Severity::Error);
 }
 
 #[test]

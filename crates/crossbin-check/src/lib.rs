@@ -705,10 +705,15 @@ fn judge(
             .zip(links::roles(package, &shipped))
             .zip(&package.binaries)
         {
-            // Everything that is linked with this library loads the other file.
-            if role == Role::Unlinked && dylibs.is_spare(binary) {
+            if role == Role::Unlinked {
+                // Everything that is linked with this library loads the other file.
+                let is_spare = dylibs.is_spare(binary);
                 for finding in &mut report.findings {
-                    finding.severity = finding.severity.max(Severity::Warning);
+                    // What is missing everywhere is missing for its developers, too. So
+                    // it is most often a part that they left out on purpose.
+                    if is_spare || finding.rule == "mac-missing-dylib" {
+                        finding.severity = finding.severity.max(Severity::Warning);
+                    }
                 }
             }
             report.role = role;

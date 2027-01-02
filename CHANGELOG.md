@@ -17,6 +17,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - New rule `win-cpu-too-new`, and `linux-cpu-too-new` finds more: programs in Go that were built with `GOAMD64=v3` stop on processors without AVX2.
 - `linux-page-size` finds programs for arm64 whose jemalloc gives up on computers with larger memory pages, such as the Raspberry Pi 5.
 - `linux-page-size` finds libraries that `strip` has damaged, so that no system can load them.
+- **Changed:** `mac-missing-dylib` only warns about files that no program links, such as plugins. It did so for Windows and Linux before.
 - The explanations of `mac-unsigned` and `mac-broken-signature` say that tests on GitHub's Macs do not notice these problems.
 
 ## 0.8.0 (2026-12-31)

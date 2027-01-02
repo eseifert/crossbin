@@ -44,8 +44,8 @@ pub(crate) struct Facts {
     version: Option<Version>,
     /// Runs as arm64 and as x86-64 code, as the DLLs of Windows on ARM do.
     pub hybrid: bool,
-    /// Has files packed into it, as installers do.
-    pub packed: bool,
+    /// Where the files begin that are packed into it, as installers have them.
+    pub packed: Option<usize>,
     /// The names of the functions that others can use, if they are readable.
     exports: Option<Names>,
     pub unread_names: bool,
@@ -92,7 +92,7 @@ pub(crate) fn read(data: &[u8]) -> Result<Facts, Error> {
     }?;
     facts.version = file_version(data);
     facts.go_processor = toolchain::go_processor(data);
-    facts.packed &= facts.program;
+    facts.packed = facts.packed.filter(|_| facts.program);
     Ok(facts)
 }
 
@@ -117,7 +117,7 @@ fn read_file<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Result<Facts, Error> 
         ),
         version: None,
         hybrid: is_hybrid(file).unwrap_or_default(),
-        packed: is_packed(file),
+        packed: packed_files(file),
         unread_names: exports.is_none(),
         exports,
         assemblies: manifest.map(|xml| Manifest::parse(xml).needs),
@@ -612,23 +612,25 @@ fn file_version(data: &[u8]) -> Option<Version> {
     Some(Version::new(number(10)?.into(), number(8)?.into(), 0))
 }
 
-/// Whether an archive follows the program. That is how installers and programs
-/// that unpack themselves are made.
-fn is_packed<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> bool {
+/// Returns the end of the program if an archive follows. That is how installers and
+/// programs that unpack themselves are made.
+fn packed_files<Pe: ImageNtHeaders>(file: &PeFile<'_, Pe>) -> Option<usize> {
     let ends = file.section_table().iter().map(|section| {
         let start = section.pointer_to_raw_data.get(LE);
         start.saturating_add(section.size_of_raw_data.get(LE)) as usize
     });
-    let rest = ends.max().and_then(|end| file.data().get(end..));
-    let start = rest.map_or(&[][..], |rest| &rest[..rest.len().min(1024)]);
+    let end = ends.max()?;
+    let rest = file.data().get(end..)?;
+    let start = &rest[..rest.len().min(1024)];
     // NSIS stores some numbers and 7-Zip its settings before the archive.
-    [&b"NullsoftInst"[..], b";!@Install@!UTF-8!"]
+    let found = [&b"NullsoftInst"[..], b";!@Install@!UTF-8!"]
         .iter()
         .any(|text| memchr::memmem::find(start, text).is_some())
         // Inno Setup, cabinets as in WiX, 7-Zip, zip.
         || [&b"zlb\x1a"[..], b"MSCF\0\0\0\0", b"7z\xbc\xaf\x27\x1c", b"PK\x03\x04"]
             .iter()
-            .any(|magic| start.starts_with(magic))
+            .any(|magic| start.starts_with(magic));
+    found.then_some(end)
 }
 
 /// Only such files have a description of their second half.

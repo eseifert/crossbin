@@ -61,7 +61,7 @@ missed	meta/prophet#2255	-	92a7b5833e0293f877e4c8cd4b2ee172be98b01e1644703f2081e
 found	sqlc-dev/sqlc#3612	win-mingw-runtime	c8cf88fea4a1e2784c6cb6ba2510c36c6f05458ea7225c3c7d36fa3716248bab	https://github.com/sqlc-dev/sqlc/releases/download/v1.27.0/sqlc_1.27.0_windows_amd64.zip
 solved	sqlc-dev/sqlc#3612	-	1f18956ac8b38740420d5ab275df3425ee62e154310aee2dc42d5457181a2c06	https://github.com/sqlc-dev/sqlc/releases/download/v1.30.0/sqlc_1.30.0_windows_amd64.zip
 found	alacritty/alacritty#7561	win-vc-runtime	034b61c31a64fa715caa4f0554e31249ea277f3492aa49e8b514fdc95c8cf8ff	https://github.com/alacritty/alacritty/releases/download/v0.13.0/Alacritty-v0.13.0-installer.msi
-missed	crow-translate/crow-translate#209	-	4e9f9b191f9f2956e8520a43050bfe6bd187d40861429f8efaf905329ec41d23	https://github.com/crow-translate/crow-translate/releases/download/2.6.1/crow-translate-2.6.1-win64.exe
+found	crow-translate/crow-translate#209	win-vc-runtime	4e9f9b191f9f2956e8520a43050bfe6bd187d40861429f8efaf905329ec41d23	https://github.com/crow-translate/crow-translate/releases/download/2.6.1/crow-translate-2.6.1-win64.exe
 found	merbanan/rtl_433#2298	win-mingw-runtime win-missing-function win-vc-runtime	6f196f0b20e11493f61fb2773a27e5cfda0f000c67db2bd248eb02ccd1e0e2f6	https://github.com/merbanan/rtl_433/releases/download/22.11/rtl_433-win-x64-22.11.zip
 found	TudbuT/qft#6	win-mingw-runtime win-old-common-controls	8a7f5dbdff45592973e3a72875385abc1ef94bd066b3aa8d4f41cfb34401631e	https://github.com/TudbuT/qft/releases/download/v0.5.4/qft.exe
 found	mikf/gallery-dl#3331	win-vc-runtime	c66921965efbcd9992f546f3d9bd12aa358601621e96e3e23e6e6f90716b7255	https://github.com/mikf/gallery-dl/releases/download/v1.24.0/gallery-dl.exe

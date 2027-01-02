@@ -197,6 +197,7 @@ pub(crate) enum Source<'a> {
     File(File),
     /// Another package.
     Stream(&'a mut dyn Read),
+    Memory(Vec<u8>),
 }
 
 pub(crate) trait Seekable: Read + Seek {}
@@ -207,6 +208,7 @@ impl<'a> Source<'a> {
         match self {
             Self::File(file) => Box::new(BufReader::new(file)),
             Self::Stream(data) => Box::new(BufReader::new(data)),
+            Self::Memory(bytes) => Box::new(Cursor::new(bytes)),
         }
     }
 
@@ -222,6 +224,7 @@ impl<'a> Source<'a> {
                 }
                 Ok(Box::new(Cursor::new(bytes)))
             }
+            Self::Memory(bytes) => Ok(Box::new(Cursor::new(bytes))),
         }
     }
 }

@@ -14,7 +14,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - The explanations of 20 rules quote the messages of Windows, macOS and Linux, or quote them more exactly, so that a search for a message finds the rule.
 - Errors in left-over copies of a macOS library, such as `libfoo.dylib` beside `libfoo.1.dylib`, are only warnings if nothing loads them. Before, they counted as needed by a program.
 - **Changed:** `mac-min-version` only warns if a file needs a newer macOS than `Info.plist` or the name of a wheel says. The main program of an app and `--min-macos` still give errors.
-- `crossbin check` and `compare` open `.7z` files.
+- `crossbin check` and `compare` open `.7z` files and installers made with NSIS, as those of Tauri and electron-builder. Before, they had to be unpacked first.
 - New rule `win-cpu-too-new`, and `linux-cpu-too-new` finds more: programs in Go that were built with `GOAMD64=v3` stop on processors without AVX2.
 - `linux-page-size` finds programs for arm64 whose jemalloc gives up on computers with larger memory pages, such as the Raspberry Pi 5.
 - `linux-page-size` finds libraries that `strip` has damaged, so that no system can load them.

@@ -139,5 +139,5 @@ fn is_open(binary: &Binary) -> bool {
     // any look the same, and so do many installers. Libraries for .NET on Linux and macOS
     // have numbers of their own for the processor.
     let mut arches = binary.identity.arches.iter();
-    facts.hybrid || facts.packed || arches.any(|arch| arch == "i386" || arch == "unknown")
+    facts.hybrid || facts.packed.is_some() || arches.any(|arch| arch == "i386" || arch == "unknown")
 }

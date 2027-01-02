@@ -27,19 +27,19 @@ In December 2026 we searched GitHub for reports since 2020 that were solved, and
 - The problem also shows on the oldest systems that Crossbin includes by default, Windows 10 1809 and those with glibc 2.28.
 - The project has small downloads.
 
-Crossbin reports an error for the problem in 23 of these 31 releases. At first, it was two less. Then it learned to look into programs made with PyInstaller, such as Duino-Coin, and into `.msi` files, such as that of Alacritty.
+Crossbin reports an error for the problem in 24 of these 31 releases. At first, it was three less. Then it learned to look into programs made with PyInstaller, such as Duino-Coin, into `.msi` files, such as that of Alacritty, and into installers made with NSIS, such as that of Crow Translate.
 
 | System | Reports | Found | What was missing in those |
 |---|---|---|---|
 | Linux | 10 | 10 | a newer glibc: [mediasoup](https://github.com/versatica/mediasoup/issues/1089), [libxmljs](https://github.com/libxmljs/libxmljs/issues/596), [Topgrade](https://github.com/topgrade-rs/topgrade/issues/1095), [Neovim](https://github.com/neovim/neovim/issues/21261), [Algernon](https://github.com/xyproto/algernon/issues/53), [Viceroy](https://github.com/fastly/cli/issues/513), [ord](https://github.com/ordinals/ord/issues/1430), [Himalaya](https://github.com/pimalaya/himalaya/issues/356), [MuhammaraJS](https://github.com/julianhille/MuhammaraJS/issues/333), [Duino-Coin](https://github.com/duino-coin/duino-coin/issues/386) |
 | macOS | 11 | 6 | a library of Homebrew: [MUSCLE](https://github.com/rcedgar/muscle/issues/21), [LabRecorder](https://github.com/labstreaminglayer/App-LabRecorder/issues/63), [SimpleX Chat](https://github.com/simplex-chat/simplex-chat/issues/1673), [ponyup](https://github.com/ponylang/ponyup/issues/117), [WABT](https://github.com/WebAssembly/wabt/issues/2413), [GitUI](https://github.com/gitui-org/gitui/issues/772) |
-| Windows | 10 | 7 | the Visual C++ runtime: [ksnip](https://github.com/ksnip/ksnip/issues/743), [AppleWin](https://github.com/AppleWin/AppleWin/issues/962), [gallery-dl](https://github.com/mikf/gallery-dl/issues/3331), [Alacritty](https://github.com/alacritty/alacritty/issues/7561); libraries of MinGW: [sqlc](https://github.com/sqlc-dev/sqlc/issues/3612), [qft](https://github.com/TudbuT/qft/issues/6); functions in a DLL of the package: [rtl_433](https://github.com/merbanan/rtl_433/issues/2298) |
+| Windows | 10 | 8 | the Visual C++ runtime: [ksnip](https://github.com/ksnip/ksnip/issues/743), [AppleWin](https://github.com/AppleWin/AppleWin/issues/962), [gallery-dl](https://github.com/mikf/gallery-dl/issues/3331), [Alacritty](https://github.com/alacritty/alacritty/issues/7561), [Crow Translate](https://github.com/crow-translate/crow-translate/issues/209); libraries of MinGW: [sqlc](https://github.com/sqlc-dev/sqlc/issues/3612), [qft](https://github.com/TudbuT/qft/issues/6); functions in a DLL of the package: [rtl_433](https://github.com/merbanan/rtl_433/issues/2298) |
 
-It does not find the other eight:
+It does not find the other seven:
 
 | Report | Why the program did not start | What Crossbin says |
 |---|---|---|
-| [Uni Control Hub](https://github.com/rohitsangwan01/uni_control_hub/issues/7), [Crow Translate](https://github.com/crow-translate/crow-translate/issues/209) | The installer does not bring the Visual C++ runtime | that it does not look into installers that are programs. For the unpacked files of Crow Translate, it reports the error |
+| [Uni Control Hub](https://github.com/rohitsangwan01/uni_control_hub/issues/7) | The installer does not bring the Visual C++ runtime | that it does not look into this installer, which was made with Inno Setup |
 | [Prophet](https://github.com/meta/prophet/issues/2255) | The program finds the `tbb.dll` of another program | a warning that `tbb.dll` is missing |
 | [AppleLoopEditor](https://github.com/Creme74/AppleLoopEditor/issues/1) | It is for Apple silicon, and the user had a Mac with Intel | the architecture. With `--contains macos-x64`, it reports an error |
 | [NodeGui](https://github.com/nodegui/nodegui/issues/391) | It needs macOS 10.15, and the user had 10.13 | that it needs 10.15. With `--min-macos 10.13`, it reports an error |

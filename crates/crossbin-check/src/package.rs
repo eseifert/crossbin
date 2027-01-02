@@ -10,19 +10,20 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read},
+    mem,
     path::{Component, Path, PathBuf},
     rc::Rc,
 };
 
 use crate::{
-    Binary, Error, Options, Version,
+    Binary, Error, Inside, Options, Version,
     archive::{Archive, Budget, CONTROL, Item, Source, Visit},
     distributions::gcc_of,
     host::Host,
     image,
     linux::glibc_version,
     manifest::{self, Manifest},
-    msi, names, pyinstaller,
+    msi, names, nsis, pyinstaller,
 };
 
 /// What `Info.plist` says about an app for macOS.
@@ -53,6 +54,8 @@ pub(crate) struct Package {
     pub depends: Option<Rc<Depends>>,
     /// A wheel that needs other packages for Python.
     pub needs_wheels: bool,
+    /// What an installer for Windows with a program of its own unpacks.
+    of_installer: bool,
     /// An installer that says something about the Visual C++ runtime. It may install it,
     /// or ask for it.
     pub names_runtime: bool,
@@ -125,8 +128,13 @@ impl Package {
 
     /// Where an installer puts DLLs for all programs.
     pub fn system_dirs(&self) -> impl Iterator<Item = PathBuf> {
-        let root = self.root.iter().filter(|_| self.is_msi());
-        root.flat_map(|root| msi::SYSTEM_DIRS.map(|dir| root.join(dir)))
+        let dirs: &[&str] = match self.is_msi() {
+            true => &msi::SYSTEM_DIRS,
+            false if self.of_installer => &[nsis::SYSTEM_DIR],
+            false => &[],
+        };
+        let root = self.root.iter();
+        root.flat_map(move |root| dirs.iter().map(|dir| root.join(dir)))
     }
 
     pub fn is_npm(&self) -> bool {
@@ -164,7 +172,7 @@ impl Package {
             let requirements = String::from_utf8_lossy(&requirements);
             self.depends = Some(Depends::of_rpm(&requirements).into());
         }
-        if self.is_msi() && self.root.as_deref() == Some(path) {
+        if (self.is_msi() || self.of_installer) && self.root.as_deref() == Some(path) {
             let mut notes = Vec::new();
             data.take(1 << 21).read_to_end(&mut notes)?;
             let notes = String::from_utf8_lossy(&notes).to_ascii_lowercase();
@@ -483,6 +491,7 @@ pub(crate) fn with_slashes(path: PathBuf) -> PathBuf {
 enum Contents<'a> {
     Archive(Archive, Source<'a>),
     PyInstaller(pyinstaller::Archive, &'a [u8]),
+    Nsis(nsis::Installer, &'a [u8]),
 }
 
 impl Contents<'_> {
@@ -490,6 +499,7 @@ impl Contents<'_> {
         match self {
             Self::Archive(archive, source) => archive.each_file(source, budget, visit),
             Self::PyInstaller(archive, program) => archive.each_file(program, budget, visit),
+            Self::Nsis(installer, program) => installer.each_file(program, budget, visit),
         }
     }
 }
@@ -540,9 +550,9 @@ impl Found {
         }
     }
 
-    /// Adds a file to its package, and opens it if PyInstaller has made it. Then, the
-    /// libraries inside belong to this program only. `depth` and `budget` are those of
-    /// a package in the same place.
+    /// Adds a file to its package, and opens it if it is a program with files inside.
+    /// Then, these belong to this program only. `depth` and `budget` are those of a
+    /// package in the same place.
     fn add(
         &mut self,
         file: Option<(Binary, Vec<u8>)>,
@@ -550,25 +560,35 @@ impl Found {
         budget: Option<&Budget>,
         depth: usize,
     ) {
-        let Some((mut program, data)) = file else {
+        let Some((mut program, mut data)) = file else {
             return;
         };
         if budget.is_some_and(|budget| !budget.keep(program.size())) {
             return;
         }
-        let can_open = |archive: &mut pyinstaller::Archive| depth <= DEEPEST && !archive.incomplete;
-        let Some(archive) = program.inside.take_if(can_open) else {
+        let can_open = |inside: &mut Inside| match inside {
+            _ if depth > DEEPEST => false,
+            Inside::PyInstaller(archive) => !archive.incomplete,
+            Inside::Nsis(_) | Inside::SevenZip(_) => true,
+            Inside::Unknown => false,
+        };
+        let Some(inside) = program.inside.take_if(can_open) else {
             return package.binaries.push(program);
         };
         let own = Budget::new(data.len() as u64);
         let budget = budget.unwrap_or(&own);
-        let contents = Contents::PyInstaller(archive, &data);
-        self.open_package(
-            Package::of_program(program, package),
-            contents,
-            budget,
-            depth,
-        );
+        let mut package = Package::of_program(program, package);
+        package.of_installer = !matches!(inside, Inside::PyInstaller(_));
+        let contents = match inside {
+            Inside::PyInstaller(archive) => Contents::PyInstaller(archive, &data),
+            Inside::Nsis(installer) => Contents::Nsis(installer, &data),
+            Inside::SevenZip(start) => {
+                let archive = mem::take(&mut data).split_off(start);
+                Contents::Archive(Archive::SevenZip, Source::Memory(archive))
+            }
+            Inside::Unknown => return self.packages.push(package),
+        };
+        self.open_package(package, contents, budget, depth);
     }
 
     /// `depth` says how many packages this one is inside of.
@@ -634,6 +654,12 @@ impl Found {
         });
         match result.and_then(|()| budget.check()) {
             Ok(()) => {}
+            // The report about the program says so.
+            Err(Error::Unopened) if package.of_installer => {
+                if let Some(program) = package.binaries.first_mut() {
+                    program.inside = Some(Inside::Unknown);
+                }
+            }
             Err(Error::Unopened) => self.unopened.push(package_path.clone()),
             Err(e) => self.failures.push((package_path.clone(), e)),
         }

@@ -25,6 +25,7 @@ mod macos;
 mod manifest;
 mod msi;
 mod names;
+mod nsis;
 mod package;
 mod permissions;
 mod processors;
@@ -313,7 +314,7 @@ impl fmt::Display for Gap {
                 "whether the oldest macOS version has every system function it uses, apart from C++",
             ),
             Self::PackedFiles => f.write_str(
-                "the files packed into an installer; check them before packing, or unpack it, for example with 7-Zip",
+                "the files packed into an installer; check them before packing, or unpack it, for example with innoextract or 7-Zip",
             ),
             Self::InstallerRuntime => f.write_str(
                 "whether the installer takes care of the Visual C++ runtime, which it mentions",
@@ -454,14 +455,38 @@ struct Binary {
     toolchain: Option<Toolchain>,
     /// UPX hides what the file needs.
     upx: bool,
-    /// The libraries that PyInstaller has put into the program, unless they belong to
-    /// the same package.
-    inside: Option<pyinstaller::Archive>,
+    /// The files that are packed into the program, until they are opened.
+    inside: Option<Inside>,
     /// Where the loader of PyInstaller makes the system look for libraries.
     folder: Option<PathBuf>,
     facts: Facts,
     /// Whether people can start it after unpacking its package, if that is known.
     executable: Option<bool>,
+}
+
+/// Files that a program unpacks when it starts.
+enum Inside {
+    /// The libraries, unless they are next to the program.
+    PyInstaller(pyinstaller::Archive),
+    Nsis(nsis::Installer),
+    /// An archive of 7-Zip, which begins here.
+    SevenZip(usize),
+    /// Something else, or damaged.
+    Unknown,
+}
+
+impl Inside {
+    fn of_windows(data: &[u8], end: usize) -> Self {
+        /// 7-Zip allows some settings before the archive.
+        const LONGEST_SETTINGS: usize = 1 << 14;
+        if let Some(installer) = nsis::read(data, end) {
+            return Self::Nsis(installer);
+        }
+        let rest = data.get(end..).unwrap_or_default();
+        let start = &rest[..rest.len().min(LONGEST_SETTINGS)];
+        let archive = memchr::memmem::find(start, sevenz::MAGIC);
+        archive.map_or(Self::Unknown, |at| Self::SevenZip(end + at))
+    }
 }
 
 enum Facts {
@@ -520,7 +545,10 @@ impl Binary {
                 None => binary.dir().to_owned(),
             };
             binary.folder = Some(folder);
-            binary.inside = Some(archive).filter(pyinstaller::Archive::has_files);
+            let archive = Some(archive).filter(pyinstaller::Archive::has_files);
+            binary.inside = archive.map(Inside::PyInstaller);
+        } else if let Some(end) = binary.windows().and_then(|facts| facts.packed) {
+            binary.inside = Some(Inside::of_windows(data, end));
         }
         Ok(binary)
     }
@@ -648,9 +676,6 @@ fn judge(
                     if facts.unread_names {
                         report.not_checked.push(Gap::Names);
                     }
-                    if facts.packed {
-                        report.not_checked.push(Gap::PackedFiles);
-                    }
                     let shipped = |dll: &str| dlls.find(dll, binary, facts.program);
                     windows::judge(facts, &shipped, package.host, options, &mut report);
                     if package.names_runtime {
@@ -687,10 +712,11 @@ fn judge(
                     linux::judge(facts, binary, package, libraries, options, &mut report);
                 }
             }
-            let hidden = [
-                (binary.upx, Gap::Upx),
-                (binary.inside.is_some(), Gap::PyInstaller),
-            ];
+            let of_python = matches!(binary.inside, Some(Inside::PyInstaller(_)));
+            if binary.inside.is_some() && !of_python {
+                report.not_checked.push(Gap::PackedFiles);
+            }
+            let hidden = [(binary.upx, Gap::Upx), (of_python, Gap::PyInstaller)];
             for (_, gap) in hidden.into_iter().filter(|(is_so, _)| *is_so) {
                 // What is left are the needs of the part that unpacks the rest.
                 report.needs.clear();

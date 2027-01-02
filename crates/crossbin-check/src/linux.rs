@@ -44,6 +44,8 @@ pub(crate) struct Facts {
     executable_stack: bool,
     /// The largest memory pages that it works with.
     largest_page: u64,
+    /// The same for the parts that are empty in the file, which not everything reads.
+    largest_empty_page: u64,
     /// The version of x86-64 that a program in Go asks for.
     go_processor: Option<u32>,
     /// What the file says about them.
@@ -107,6 +109,7 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
     let mut found = Facts::default();
     let (mut largest_page, mut alignment) = (u64::MAX, u64::MAX);
+    let mut largest_empty_page = u64::MAX;
     let mut dynamics = None;
     let mut stack = None;
     for segment in segments {
@@ -128,7 +131,12 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
                 let start: u64 = segment.p_vaddr(endian).into();
                 let distance = start.abs_diff(segment.p_offset(endian).into());
                 let page = 1_u64.checked_shl(distance.trailing_zeros());
-                largest_page = largest_page.min(page.unwrap_or(u64::MAX));
+                let page = page.unwrap_or(u64::MAX);
+                if segment.p_filesz(endian).into() == 0 {
+                    largest_empty_page = largest_empty_page.min(page);
+                } else {
+                    largest_page = largest_page.min(page);
+                }
                 alignment = alignment.min(segment.p_align(endian).into());
             }
             _ => {}
@@ -143,6 +151,7 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     found.loads_fuse2 = found.app_image && memmem::find(data, b"libfuse.so.2\0").is_some();
     found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
     found.largest_page = largest_page;
+    found.largest_empty_page = largest_empty_page;
     found.go_processor = toolchain::go_processor(data);
     found.alignment = alignment;
 
@@ -793,6 +802,23 @@ impl File<'_> {
             ));
         }
         let mut largest_page = facts.largest_page;
+        // Linux itself leaves out empty parts when it starts a program, and musl does
+        // not mind them either.
+        if !facts.program && !self.musl {
+            largest_page = largest_page.min(facts.largest_empty_page);
+        }
+        // No system has smaller pages.
+        if largest_page < 1 << 12 {
+            report.findings.push(finding(
+                "linux-page-size",
+                Severity::Error,
+                "is damaged: a part is not at a place from which Linux can load it into memory"
+                    .into(),
+                "take the file as it was built; most often, strip has damaged it after patchelf",
+                None,
+            ));
+            return;
+        }
         // Older versions of glibc also refuse libraries that only say so.
         if !facts.program && !self.musl && oldest < Version::new(2, 35, 0) {
             largest_page = largest_page.min(facts.alignment);

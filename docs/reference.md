@@ -159,7 +159,7 @@ There is no limit for the time. If strangers can upload files, use `timeout 60 c
 | [`linux-not-executable`](../crates/crossbin-check/RULES.md#linux-not-executable) | error, warning | The package does not mark the program as executable |
 | [`linux-executable-stack`](../crates/crossbin-check/RULES.md#linux-executable-stack) | error, warning | New versions of glibc refuse to load the library |
 | [`linux-cpu-too-new`](../crates/crossbin-check/RULES.md#linux-cpu-too-new) | error, warning | The file does not start on processors without AVX2, for example |
-| [`linux-page-size`](../crates/crossbin-check/RULES.md#linux-page-size) | error | An arm64 file does not work with large memory pages |
+| [`linux-page-size`](../crates/crossbin-check/RULES.md#linux-page-size) | error | An arm64 file does not work with large memory pages, or a file is damaged |
 | [`linux-missing-qt-plugin`](../crates/crossbin-check/RULES.md#linux-missing-qt-plugin) | error | The plugin that every Qt program needs is missing |
 
 ## JSON output

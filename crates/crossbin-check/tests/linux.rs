@@ -555,6 +555,33 @@ fn notices_what_the_loader_refuses() {
 }
 
 #[test]
+fn notices_parts_that_no_system_can_load() {
+    let library = || File {
+        needed: C_LIBRARY,
+        empty_part: Some(0x1000 + 0x68),
+        ..File::default()
+    };
+    let error = [("linux-page-size", Severity::Error)];
+    assert_eq!(rules(library()), error);
+    let whole = File {
+        empty_part: Some(0x3000),
+        ..library()
+    };
+    assert_eq!(rules(whole), []);
+    // Linux itself and musl leave out the parts that are empty.
+    let program = File {
+        interpreter: LOADER,
+        ..library()
+    };
+    assert_eq!(rules(program), []);
+    let musl = File {
+        needed: &["libc.musl-x86_64.so.1"],
+        ..library()
+    };
+    assert_eq!(rules(musl), [("linux-needs-musl", Severity::Warning)]);
+}
+
+#[test]
 fn believes_what_go_says_about_the_processor() {
     let check = |level: char, instructions| {
         let mut file = File {

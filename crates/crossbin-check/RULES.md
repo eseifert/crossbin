@@ -441,6 +441,8 @@ export LDFLAGS="-Wl,-z,max-page-size=65536"
 
 GCC and Clang do this by themselves for arm64, unless the build says something else.
 
+If the message says that the file *is damaged*, no system can load it, whatever its processor. For a library, glibc says "ELF load command address/offset not page-aligned". This happens if `strip` changes a file after `patchelf`, for example the libraries in wheels of numpy. Versions 2.40 and 2.41 of `strip` do it, and 2.42 no longer does. Leave such files as they are. In PyInstaller, turn off the option `strip`.
+
 ## `linux-missing-qt-plugin`
 
 *error.* The program uses Qt, and the package has Qt's libraries, but not one of the plugins `libqxcb.so` and `libqwayland.so`. Qt loads them by itself when the program starts, so no file mentions them. Without them, it stops with "no Qt platform plugin could be initialized". Copy the directory `plugins/platforms` of Qt, or use a tool that does it, such as [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) with its plugin for Qt.

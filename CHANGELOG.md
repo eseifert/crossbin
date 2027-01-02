@@ -15,6 +15,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - Errors in left-over copies of a macOS library, such as `libfoo.dylib` beside `libfoo.1.dylib`, are only warnings if nothing loads them. Before, they counted as needed by a program.
 - **Changed:** `mac-min-version` only warns if a file needs a newer macOS than `Info.plist` or the name of a wheel says. The main program of an app and `--min-macos` still give errors.
 - New rule `win-cpu-too-new`, and `linux-cpu-too-new` finds more: programs in Go that were built with `GOAMD64=v3` stop on processors without AVX2.
+- `linux-page-size` finds libraries that `strip` has damaged, so that no system can load them.
 - The explanations of `mac-unsigned` and `mac-broken-signature` say that tests on GitHub's Macs do not notice these problems.
 
 ## 0.8.0 (2026-12-31)

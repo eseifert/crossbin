@@ -369,6 +369,8 @@ pub mod elf {
         pub functions: &'a [(&'a str, usize)],
         pub executable_stack: bool,
         pub page: u64,
+        /// Adds a part that is empty in the file, this far from the right place.
+        pub empty_part: Option<u64>,
         /// What the processor must have. 0 leaves the note out.
         pub instructions: u32,
         /// Which system it is for. Linux has 0 or 3.
@@ -388,6 +390,7 @@ pub mod elf {
                 functions: &[],
                 executable_stack: false,
                 page: 0x10000,
+                empty_part: None,
                 instructions: 0,
                 abi: 0,
             }
@@ -446,8 +449,8 @@ pub mod elf {
                 numbers.extend((*version as u16 + 2).to_le_bytes());
             }
 
-            // The header, up to five entries for parts, and then the tables.
-            let mut file = vec![0; 64 + 5 * 56];
+            // The header, up to six entries for parts, and then the tables.
+            let mut file = vec![0; 64 + 6 * 56];
             let mut place = |table: &[u8]| {
                 file.resize(file.len().next_multiple_of(8), 0);
                 let start = file.len() as u64;
@@ -512,9 +515,16 @@ pub mod elf {
             if self.instructions != 0 {
                 parts.push((0x6474_e553, 4, note, 8));
             }
+            let places = parts.len();
+            if self.empty_part.is_some() {
+                parts.push((1, 6, (0, 0), 0x1000));
+            }
             for (index, (kind, flags, (start, size), align)) in parts.iter().enumerate() {
                 let words = [*kind, *flags].map(u32::to_le_bytes);
-                let numbers = [*start, *start, *start, *size, *size, *align].map(u64::to_le_bytes);
+                let moved = self.empty_part.filter(|_| index == places).unwrap_or(0);
+                let address = start + moved;
+                let numbers =
+                    [*start, address, address, *size, *size, *align].map(u64::to_le_bytes);
                 let entry = [words.as_flattened(), numbers.as_flattened()].concat();
                 file[64 + 56 * index..][..56].copy_from_slice(&entry);
             }

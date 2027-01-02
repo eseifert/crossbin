@@ -441,6 +441,8 @@ export LDFLAGS="-Wl,-z,max-page-size=65536"
 
 GCC and Clang do this by themselves for arm64, unless the build says something else.
 
+Many programs contain [jemalloc](https://jemalloc.net), which manages their memory. It is built for one size, and ends the program if the system has larger pages: "<jemalloc>: Unsupported system page size". Without a setting, it takes the size of the computer that builds it, which is 4 KiB on GitHub's ARM machines. For the crate `tikv-jemallocator`, set `JEMALLOC_SYS_WITH_LG_PAGE=16`, and otherwise pass `--with-lg-page=16` to its script `configure`. Crossbin reads the size from the code that compares it.
+
 If the message says that the file *is damaged*, no system can load it, whatever its processor. For a library, glibc says "ELF load command address/offset not page-aligned". This happens if `strip` changes a file after `patchelf`, for example the libraries in wheels of numpy. Versions 2.40 and 2.41 of `strip` do it, and 2.42 no longer does. Leave such files as they are. In PyInstaller, turn off the option `strip`.
 
 ## `linux-missing-qt-plugin`

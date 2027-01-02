@@ -15,6 +15,7 @@ mod dmg;
 mod hfs;
 mod host;
 mod image;
+mod jemalloc;
 mod libcxx;
 mod links;
 mod linux;

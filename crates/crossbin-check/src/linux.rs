@@ -19,6 +19,7 @@ use crate::{
     Binary, Error, Finding, Fix, Format, Gap, Needs, Options, Report, Severity, Toolchain, Version,
     distributions,
     host::Host,
+    jemalloc,
     names::{self, Limit, check_number},
     package::{Package, normalize},
     qt, toolchain,
@@ -46,6 +47,8 @@ pub(crate) struct Facts {
     largest_page: u64,
     /// The same for the parts that are empty in the file, which not everything reads.
     largest_empty_page: u64,
+    /// The same for jemalloc, if it is inside.
+    allocator_page: Option<u64>,
     /// The version of x86-64 that a program in Go asks for.
     go_processor: Option<u32>,
     /// What the file says about them.
@@ -112,6 +115,7 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     let mut largest_empty_page = u64::MAX;
     let mut dynamics = None;
     let mut stack = None;
+    let mut parts = Vec::new();
     for segment in segments {
         match segment.p_type(endian) {
             // Linux takes the first one, too.
@@ -138,6 +142,11 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
                     largest_page = largest_page.min(page);
                 }
                 alignment = alignment.min(segment.p_align(endian).into());
+                parts.push(jemalloc::Part {
+                    address: start,
+                    data: segment.data(endian, data).unwrap_or_default(),
+                    is_code: segment.p_flags(endian).0 & elf::PF_X.0 != 0,
+                });
             }
             _ => {}
         }
@@ -152,6 +161,9 @@ fn read_file<Elf: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts,
     found.program = kind == elf::ET_EXEC || found.interpreter.is_some();
     found.largest_page = largest_page;
     found.largest_empty_page = largest_empty_page;
+    if header.e_machine(endian) == elf::EM_AARCH64 && header.is_little_endian() {
+        found.allocator_page = jemalloc::largest_page(&parts);
+    }
     found.go_processor = toolchain::go_processor(data);
     found.alignment = alignment;
 
@@ -818,6 +830,32 @@ impl File<'_> {
                 None,
             ));
             return;
+        }
+        if let Some(page) = facts.allocator_page.filter(|page| *page < 1 << 16) {
+            let (how, line) = match report.toolchain {
+                Some(Toolchain::Rust) => (
+                    "set this environment variable when building",
+                    "JEMALLOC_SYS_WITH_LG_PAGE=16",
+                ),
+                _ => (
+                    "pass this to the script configure of jemalloc",
+                    "--with-lg-page=16",
+                ),
+            };
+            report.findings.push(finding(
+                "linux-page-size",
+                Severity::Error,
+                format!(
+                    "contains jemalloc for memory pages of up to {} KiB, but some ARM systems have up to 64 KiB",
+                    page >> 10
+                ),
+                "build it for the largest pages, which work everywhere",
+                Some(Fix {
+                    toolchain: report.toolchain.filter(|t| *t == Toolchain::Rust),
+                    how,
+                    line: line.into(),
+                }),
+            ));
         }
         // Older versions of glibc also refuse libraries that only say so.
         if !facts.program && !self.musl && oldest < Version::new(2, 35, 0) {

@@ -582,6 +582,49 @@ fn notices_parts_that_no_system_can_load() {
 }
 
 #[test]
+fn notices_an_allocator_for_small_pages() {
+    let check = |machine, pages: u32| {
+        // cmp x0, #pages, lsl #12; b.ls behind; adrp x0, here; add x0, x0, #text
+        let mut file = File {
+            machine,
+            needed: C_LIBRARY,
+            ..File::default()
+        }
+        .build();
+        let text = file.len() as u32;
+        file.extend(b"<jemalloc>: Unsupported system page size\n");
+        file.resize(file.len().next_multiple_of(4), 0);
+        assert!(file.len() < 0xff0);
+        let code = [
+            0xf140_001f | pages << 10,
+            0x5400_0069,
+            0x9000_0000,
+            0x9100_0000 | text << 10,
+        ];
+        file.extend(code.map(u32::to_le_bytes).as_flattened());
+        let size = file.len() as u64;
+        for at in [64 + 32, 64 + 40] {
+            file[at..at + 8].copy_from_slice(&size.to_le_bytes());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.so"), file).unwrap();
+        let checked = check_all(dir.path(), &Options::default());
+        let findings = checked.reports[0].findings.iter();
+        findings
+            .map(|finding| finding.message.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        check(ARM64, 1),
+        [
+            "contains jemalloc for memory pages of up to 4 KiB, but some ARM systems have up to 64 KiB"
+        ]
+    );
+    assert_eq!(check(ARM64, 16), [""; 0]);
+    assert_eq!(check(binaries::elf::X86_64, 1), [""; 0]);
+}
+
+#[test]
 fn believes_what_go_says_about_the_processor() {
     let check = |level: char, instructions| {
         let mut file = File {

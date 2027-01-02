@@ -31,6 +31,8 @@ pub struct Checked {
     pub reports: Vec<Report>,
     /// Problems that the project knows. They are not in the reports.
     pub accepted: Vec<Accepted>,
+    /// Whether to leave them out.
+    pub omit_accepted: bool,
     /// What the check took for granted, because the user did not say.
     pub assumed: Vec<String>,
     /// What could not be checked, and why.
@@ -40,6 +42,14 @@ pub struct Checked {
 }
 
 impl Checked {
+    /// Those to list.
+    fn accepted(&self) -> &[Accepted] {
+        match self.omit_accepted {
+            true => &[],
+            false => &self.accepted,
+        }
+    }
+
     /// Whether the user has to look into it, because something is damaged or missing.
     pub fn is_incomplete(&self) -> bool {
         self.reports.is_empty() || !self.failures.is_empty()
@@ -123,7 +133,7 @@ fn text_of(checked: &Checked) -> Vec<String> {
             }
         }
     }
-    lines.extend(accepted(&checked.accepted, &checked.path, str::to_owned));
+    lines.extend(accepted(checked.accepted(), &checked.path, str::to_owned));
     lines.extend(
         checked
             .assumed
@@ -335,7 +345,7 @@ pub fn json(checked: &[Checked], missing: &Missing) -> serde_json::Result<String
         version: 1,
         assumed: checked.iter().flat_map(|c| &c.assumed).collect(),
         missing: missing.systems.iter().map(System::to_string).collect(),
-        accepted: checked.iter().flat_map(|c| &c.accepted).collect(),
+        accepted: checked.iter().flat_map(Checked::accepted).collect(),
         files,
     };
     Ok(serde_json::to_string_pretty(&all)? + "\n")
@@ -448,7 +458,7 @@ pub fn github_summary(checked: &[Checked], missing: &Missing) -> String {
                 }
             }
         }
-        for line in accepted(&checked.accepted, &checked.path, markdown) {
+        for line in accepted(checked.accepted(), &checked.path, markdown) {
             out += &format!("\n- {}\n", line.trim_start());
         }
         for (path, reason) in checked.not_checked().take(10) {

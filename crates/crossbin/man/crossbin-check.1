@@ -6,7 +6,7 @@ crossbin\-check \- Find reasons why binaries would not start on a user\*(Aqs mac
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBcrossbin check\fR [\fB\-\-min\-windows\fR] [\fB\-\-min\-macos\fR] [\fB\-\-min\-glibc\fR] [\fB\-\-config\fR] [\fB\-\-ignore\fR] [\fB\-\-contains\fR] [\fB\-\-strict\fR] [\fB\-\-format\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPATHS\fR> 
+\fBcrossbin check\fR [\fB\-\-min\-windows\fR] [\fB\-\-min\-macos\fR] [\fB\-\-min\-glibc\fR] [\fB\-\-config\fR] [\fB\-\-ignore\fR] [\fB\-\-contains\fR] [\fB\-\-strict\fR] [\fB\-\-omit\-accepted\fR] [\fB\-\-format\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPATHS\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -37,6 +37,9 @@ Fail if there is nothing for this system, such as windows\-x86_64 or macos\-arm6
 .TP
 \fB\-\-strict\fR
 Exit with 1 for warnings, too
+.TP
+\fB\-\-omit\-accepted\fR
+Do not list the problems that crossbin.toml accepts
 .TP
 \fB\-\-format\fR \fI<FORMAT>\fR [default: text]
 How to report the results

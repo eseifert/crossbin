@@ -37,6 +37,7 @@ Finds reasons why binaries would not start on a user's computer. Nothing is exec
 | `--ignore <RULE>` | Leave out what this [rule](#rules) finds. Can be used several times | |
 | `--contains <SYSTEM>` | Fail if there is nothing for this [system](#complete-releases), such as `windows-x86_64` or `macos-arm64`. Can be used several times | `contains` in `crossbin.toml` |
 | `--strict` | Exit with 1 for warnings, too | |
+| `--omit-accepted` | Do not list the problems that `crossbin.toml` [accepts](#exceptions) | |
 | `--format <FORMAT>` | `text` for people and AI agents, [`json`](#json-output) for scripts, [`github`](#reports-for-github-and-gitlab) or [`gitlab`](#reports-for-github-and-gitlab) for their pages, [`sarif`](#reports-in-sarif) for other programs that compare reports | `text` |
 | `--output <FILE>` | Write the report to this file, and the text to the screen | the report goes to the screen |
 
@@ -516,7 +517,7 @@ Files that Crossbin cannot open, such as `.pkg`, do not count either. The messag
 
 ### Exceptions
 
-An accepted problem does not change the exit code. The report still lists it, with the word `accepted` and the reason, and so does the field `accepted` of the JSON output. The report [in SARIF](#reports-in-sarif) marks it. Unlike `--ignore`, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
+An accepted problem does not change the exit code. The report still lists it, with the word `accepted` and the reason, and so does the field `accepted` of the JSON output. The report [in SARIF](#reports-in-sarif) marks it. With `--omit-accepted`, no report lists it. Unlike `--ignore`, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
 
 - `files` contains names of files, directories or packages, at any depth. A directory or a package counts with everything in it. `*` stands for any text in a name, and `**` for any number of directories, as in `mytool-*.zip/**/helper.exe`. Upper and lower case matter.
 - An exception for a rule about versions, such as `linux-glibc-too-new`, accepts any version, also one that is even newer later. If possible, change the oldest version instead.

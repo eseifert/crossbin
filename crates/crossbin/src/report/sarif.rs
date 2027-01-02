@@ -83,7 +83,7 @@ pub fn sarif(checked: &[Checked], missing: &Missing) -> serde_json::Result<Strin
             }
         }
         // Without these, a problem would look solved once a project accepts it.
-        for accepted in &checked.accepted {
+        for accepted in checked.accepted() {
             let suppression = json!({
                 "kind": "external",
                 "status": "accepted",

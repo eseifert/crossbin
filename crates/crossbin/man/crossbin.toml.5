@@ -53,7 +53,7 @@ A system is \fBwindows\fR, \fBmacos\fR or \fBlinux\fR with a processor, such as 
 .PP
 Files that Crossbin cannot open, such as \fB\&.pkg\fR, do not count either. The message then says that some files were not checked. If a job only sees the files for one system, give it another file with \fB\-\-config\fR, or name the system with \fB\-\-contains\fR, which replaces the setting.
 .SS "Exceptions"
-An accepted problem does not change the exit code. The report still lists it, with the word \fBaccepted\fR and the reason, and so does the field \fBaccepted\fR of the JSON output. The report in SARIF marks it. Unlike \fB\-\-ignore\fR, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
+An accepted problem does not change the exit code. The report still lists it, with the word \fBaccepted\fR and the reason, and so does the field \fBaccepted\fR of the JSON output. The report in SARIF marks it. With \fB\-\-omit\-accepted\fR, no report lists it. Unlike \fB\-\-ignore\fR, an exception can be limited to the files and the library that you know about, so that Crossbin still reports the same problem elsewhere.
 .IP \(bu 2
 \fBfiles\fR contains names of files, directories or packages, at any depth. A directory or a package counts with everything in it. \fB*\fR stands for any text in a name, and \fB**\fR for any number of directories, as in \fBmytool\-*.zip/**/helper.exe\fR\&. Upper and lower case matter.
 .IP \(bu 2

@@ -19,6 +19,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `linux-page-size` finds programs for arm64 whose jemalloc gives up on computers with larger memory pages, such as the Raspberry Pi 5.
 - `linux-page-size` finds libraries that `strip` has damaged, so that no system can load them.
 - **Changed:** `mac-missing-dylib` only warns about files that no program links, such as plugins. It did so for Windows and Linux before.
+- `crossbin check --omit-accepted` does not list the problems that `crossbin.toml` accepts. The guide uses this for GitHub's list of problems, which no longer needs `jq`.
 - The explanations of `mac-unsigned` and `mac-broken-signature` say that tests on GitHub's Macs do not notice these problems.
 
 ## 0.8.0 (2026-12-31)

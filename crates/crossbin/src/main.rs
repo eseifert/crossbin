@@ -130,6 +130,9 @@ enum Command {
         /// Exit with 1 for warnings, too.
         #[arg(long)]
         strict: bool,
+        /// Do not list the problems that crossbin.toml accepts.
+        #[arg(long)]
+        omit_accepted: bool,
         /// How to report the results.
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
@@ -251,6 +254,7 @@ fn main() -> ExitCode {
             ignore,
             contains,
             strict,
+            omit_accepted,
             format,
             output,
         } => {
@@ -271,6 +275,7 @@ fn main() -> ExitCode {
             };
             let mut checked = check_paths(&paths, &options, &ignore, &config);
             for checked in &mut checked {
+                checked.omit_accepted = omit_accepted;
                 let assumed = [
                     (System::Pe, config.origin(
                         min_windows,
@@ -528,6 +533,7 @@ fn check_paths(
             failures: checked.failures,
             unopened: checked.unopened,
             accepted,
+            omit_accepted: false,
             assumed: Vec::new(),
         }
     };

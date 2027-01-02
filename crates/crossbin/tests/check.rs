@@ -397,6 +397,14 @@ fn reports_in_sarif() {
         "justification": "The {setup} installs it",
     }]);
     assert_eq!(results[3]["suppressions"], suppression);
+    let (code, out, _) = check(dir.path(), &[&["--omit-accepted"], &args[..]].concat());
+    assert_eq!(code, Some(1));
+    let log_without: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let without = log_without["runs"][0]["results"].as_array().unwrap();
+    assert_eq!(without[..], results[..3]);
+    let (_, text, _) = check(dir.path(), &["--omit-accepted", "dist/known.dll"]);
+    assert!(text.contains(": only accepted problems"), "{text}");
+    assert!(!text.contains("accepted: "), "{text}");
     for result in results {
         let index = usize::try_from(result["ruleIndex"].as_u64().unwrap()).unwrap();
         assert_eq!(rules[index]["id"], result["ruleId"]);

@@ -154,8 +154,8 @@ Add these steps to its end:
 ```yaml
       - if: ${{ !cancelled() }}
         run: |
-          crossbin check --format sarif --output all.sarif --min-macos 11.0 dist || true
-          jq 'del(.runs[].results[] | select(.suppressions != []))' all.sarif > crossbin.sarif
+          crossbin check --format sarif --output crossbin.sarif --omit-accepted \
+            --min-macos 11.0 dist || true
       - if: ${{ !cancelled() }}
         uses: github/codeql-action/upload-sarif@v4
         with:
@@ -163,7 +163,7 @@ Add these steps to its end:
           category: crossbin
 ```
 
-`|| true` lets the upload take place although there are problems. The job still fails, because of the step with the action. The line with `jq` takes out the problems that your `crossbin.toml` accepts, because GitHub would show them as open. Let it run for your main branch, because the list shows what is there. In pull requests, GitHub only shows problems in lines that the request changes, so the notes of the action remain important there. If the name of a package contains its version, GitHub lists all of its problems again for each new version.
+`|| true` lets the upload take place although there are problems. The job still fails, because of the step with the action. `--omit-accepted` leaves out the problems that your `crossbin.toml` accepts, because GitHub would show them as open. Let it run for your main branch, because the list shows what is there. In pull requests, GitHub only shows problems in lines that the request changes, so the notes of the action remain important there. If the name of a package contains its version, GitHub lists all of its problems again for each new version.
 
 ### In GoReleaser, dist, cibuildwheel and maturin
 
